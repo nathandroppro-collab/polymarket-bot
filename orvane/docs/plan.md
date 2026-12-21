@@ -43,7 +43,7 @@ Les prix ne sont pas donnés ici, car ils n'ont pas été vérifiés.
 Le travail continue avec la valeur par défaut tant qu'il n'y a pas de réponse.
 
 1. **Système principal ?** Par défaut : Windows 11.
-2. **Première bourse crypto ?** Par défaut : Binance spot, sous réserve d'accès depuis ton pays ; sinon Bybit.
+2. **Première bourse crypto ?** Par défaut : Binance spot, sous réserve d'accès depuis ton pays ; sinon Bybit. Adresses publiques sans clé : `data-api.binance.vision` et `data-stream.binance.vision`, documentées par Binance.
 3. **Espace disque pour l'enregistrement ?** Par défaut : 50 Go, les plus anciennes données étant effacées d'abord.
 4. **Budget mensuel de données ?** Par défaut : 0 €, donc sources gratuites jusqu'à la phase 4.
 5. **Orvane garde-t-il ce dépôt, ou en veux-tu un séparé ?** Par défaut : il reste dans `orvane/`, à côté du bot existant.
