@@ -2,27 +2,27 @@
 
 Ce qui suit n'existe pas dans l'application et n'y apparaît dans aucun menu. Taper une commande prévue indique seulement sa phase.
 
-## Phase 1 : tranche verticale crypto (prochaine)
+## Phase 2 : order flow (prochaine)
 
-- Un connecteur public, BTC et ETH : transactions et carnet L2, avec contrôle de séquence et reconnexion.
-- `crates/core` : événements normalisés, prix en ticks entiers, instruments.
-- `GRAPH`, `TAPE`, `DOM`, enregistrement Parquet, indicateur de qualité par panneau.
-- Moteur de rendu : WebGPU si présent, sinon WebGL2. Le rendu doit aussi marcher sur le fil principal, car WebKitGTK n'offre pas WebGL2 hors écran (mesuré).
-- `SOURCES` : état réel, latence, débit, pertes.
-- `DIAG` : mémoire, files, latence événement → affichage.
+Dans cet ordre, car chaque étape sert à la suivante :
 
-## Reporté depuis la phase 0
+1. Volume par prix dans chaque barre, puis footprint, delta, CVD et VWAP, avec des cas vérifiés à la main.
+2. Profils de volume et value area ; déséquilibres ; grosses transactions.
+3. Heatmap de liquidité à partir de l'enregistrement local. Elle commence là où l'enregistrement commence et le dit.
+4. `DOM` : ajouts et retraits, profil de session, delta. `TAPE` : regroupement des exécutions simultanées, vitesse, alertes sonores.
+5. Rendu dans un worker à réexaminer selon les mesures de la heatmap (décision 0003).
 
-| Fonction                                                          | Phase | Raison                                              |
-| ----------------------------------------------------------------- | ----- | --------------------------------------------------- |
-| Groupes de liaison par couleur, symbole dans la barre de commande | 1     | Aucun panneau n'a encore de symbole                 |
-| Palette pour daltoniens                                           | 1     | Aucune donnée d'achat ou de vente à colorer         |
-| Export et import d'un espace de travail                           | 1     | Non demandé pour valider la phase 0                 |
-| Fenêtres multiples et écrans multiples                            | 1     | À concevoir avec le canal de données                |
-| Trousseau du système pour les clés API                            | 4     | Les flux publics de la phase 1 n'en demandent pas   |
-| Listes de surveillance, captures, notes                           | 1 à 3 | Demandent des données                               |
-| Installeur signé, macOS testé                                     | 10    | Certificats payants ; aucune machine macOS utilisée |
+## Reporté depuis les phases 0 et 1
+
+| Fonction                                | Phase | Raison                                                              |
+| --------------------------------------- | ----- | ------------------------------------------------------------------- |
+| Export et import d'un espace de travail | 3     | Ne sert pas à valider les phases 1 et 2                             |
+| Fenêtres et écrans multiples            | 3     | Chaque fenêtre aura sa propre demande au moteur ; à mesurer d'abord |
+| Listes de surveillance                  | 4     | Deux symboles seulement pour l'instant                              |
+| Captures et notes                       | 3     | Vont avec le journal                                                |
+| Trousseau du système pour les clés API  | 4     | Les flux publics n'en demandent pas                                 |
+| Installeur signé, macOS testé           | 10    | Certificats payants ; aucune machine macOS utilisée                 |
 
 ## Phases suivantes
 
-2 order flow · 3 replay et simulation · 4 multi-actifs · 5 laboratoire quant · 6 options · 7 terminal d'information · 8 L3 · 9 exécution réelle · 10 finition. Le détail est dans la section 17 de [SPEC.md](SPEC.md).
+3 replay et simulation · 4 multi-actifs · 5 laboratoire quant · 6 options · 7 terminal d'information · 8 L3 · 9 exécution réelle · 10 finition. Le détail est dans la section 17 de [SPEC.md](SPEC.md).

@@ -2,7 +2,7 @@ import { describe, expect, test } from "vitest";
 import { parseCommand } from "./commands/parse";
 import { PLANNED } from "./commands/planned";
 import { score } from "./commands/search";
-import { formatNumber, formatTime, zoneLabel, zoneOffset } from "./format";
+import { formatNumber, formatQuantity, formatTime, zoneLabel, zoneOffset } from "./format";
 import { DICTIONARIES } from "./i18n";
 import { Bars, parseFrame } from "./market/frame";
 import { parseMarketArgs, parseParams } from "./market/instruments";
@@ -164,6 +164,13 @@ describe("données de marché", () => {
     const params = parseParams({ symbol: "XXX", interval: "5m", link: 9, group: "10" });
     expect(params).toEqual({ ...parseParams(null), interval: "5m" });
   });
+});
+
+test("une petite quantité ne s'affiche jamais comme zéro", () => {
+  const q = (v: number, digits: number) =>
+    formatQuantity(v, { timeZone: "UTC", format: "fr-FR" }, digits);
+  const shown = [q(0.00012, 3), q(-0.00012, 3), q(0, 3), q(100 * 0.00001, 3), q(0.45, 0)];
+  expect(shown).toEqual(["<0,001", ">-0,001", "0,000", "0,001", "<1"]);
 });
 
 describe("axes", () => {

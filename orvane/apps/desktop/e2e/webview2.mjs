@@ -22,7 +22,11 @@ export async function connect(binary, env) {
           env: { ...env, WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-port=${PORT}` },
         });
       }
-      browser = await chromium.connectOverCDP(`http://127.0.0.1:${PORT}`, { timeout: 3000 });
+      // La webview s'ouvre d'abord sur une page vide : s'y accrocher à cet instant
+      // bloque Playwright. Il faut attendre la page de l'application.
+      const pages = await fetch(`http://127.0.0.1:${PORT}/json/list`).then((r) => r.json());
+      if (!pages.some((p) => p.type === "page" && p.url.includes("tauri.localhost"))) return false;
+      browser = await chromium.connectOverCDP(`http://127.0.0.1:${PORT}`, { timeout: 15000 });
       page = browser.contexts()[0]?.pages()[0] ?? null;
       return page !== null;
     },

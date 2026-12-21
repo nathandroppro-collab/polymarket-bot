@@ -65,3 +65,11 @@ export function zoneOffset(ms: number, s: Style): number {
 export function formatNumber(value: number, s: Style, digits = 0): string {
   return numberFormat(`${s.format}|${digits}`).format(value);
 }
+
+/** Une quantité trop petite pour la précision affichée n'est pas zéro : « <0,001 ». */
+export function formatQuantity(value: number, s: Style, digits = 0): string {
+  const least = 10 ** -digits;
+  // Marge : 0,001 calculé en virgule flottante peut tomber juste au-dessous.
+  if (value === 0 || Math.abs(value) >= least * (1 - 1e-9)) return formatNumber(value, s, digits);
+  return value > 0 ? `<${formatNumber(least, s, digits)}` : `>${formatNumber(-least, s, digits)}`;
+}

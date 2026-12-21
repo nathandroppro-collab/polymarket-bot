@@ -1,5 +1,5 @@
 import { createRenderer, RectBatch, type Api, type RectRenderer } from "@orvane/renderer";
-import { formatNumber, formatTime, zoneOffset } from "../format";
+import { formatNumber, formatQuantity, formatTime, zoneOffset } from "../format";
 import { app } from "../state";
 import { Bars, type ViewData, type ViewRequest } from "./frame";
 import type { MarketParams } from "./instruments";
@@ -264,7 +264,7 @@ export class ChartView extends Surface {
       if (cursor.y < volumeTop - 6)
         this.tag(cursor.y, price(high - (cursor.y / (volumeTop - 6)) * (high - low)), "raised");
     }
-    const quantity = (ticks: number) => formatNumber(ticks * info.qtyStep, settings, 3);
+    const quantity = (ticks: number) => formatQuantity(ticks * info.qtyStep, settings, 3);
     const at = (field: number) => bars.at(index, field);
     this.events.onReadout(
       `${formatTime(at(START), settings, "full")}   O ${price(at(OPEN))}   H ${price(at(HIGH))}` +

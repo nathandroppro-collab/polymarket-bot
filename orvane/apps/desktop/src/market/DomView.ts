@@ -1,4 +1,4 @@
-import { formatNumber } from "../format";
+import { formatNumber, formatQuantity } from "../format";
 import { app } from "../state";
 import { DOM_HEADER, ROW, type ViewData, type ViewRequest } from "./frame";
 import type { MarketParams } from "./instruments";
@@ -88,7 +88,7 @@ export class DomView extends Surface {
     // Ventes échangées, achat au carnet, prix, vente au carnet, achats échangés
     const edges = [0, 0.17, 0.39, 0.61, 0.83, 1].map((e) => Math.round(e * width));
     const digits = Math.min(3, info.qtyDecimals);
-    const quantity = (q: number) => formatNumber(q * info.qtyStep, settings, digits);
+    const quantity = (q: number) => formatQuantity(q * info.qtyStep, settings, digits);
     const lastRow = Math.round((top - last) / step);
     for (let r = 0; r < count; r++) {
       const y = r * rowHeight;

@@ -52,7 +52,8 @@ async function same(what, read, expected) {
 
 async function open() {
   const start = performance.now();
-  await until("ouverture", () => app.open());
+  // Le tout premier lancement de WebView2 a pris 7,5 s sur une machine de GitHub.
+  await until("ouverture", () => app.open(), 60000);
   await until("premier affichage", async () => (await tabs()).length > 0);
   return performance.now() - start;
 }

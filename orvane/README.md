@@ -2,7 +2,23 @@
 
 Terminal de marché de bureau, mono-utilisateur. Le cahier des charges est dans [SPEC.md](SPEC.md), l'état réel dans [PROGRESS.md](PROGRESS.md), la suite dans [ROADMAP.md](ROADMAP.md).
 
-La version actuelle est la phase 0 : la coque de l'application. **Elle ne contient aucune donnée de marché.**
+La version actuelle est la phase 1 : Bitcoin et Ether au comptant, en direct de Binance, avec graphique, carnet, transactions et enregistrement local. Les données sont publiques et gratuites, sans clé ni compte. **Aucun ordre ne peut être passé.**
+
+## Utiliser
+
+Tape une commande n'importe où, ou ouvre la barre avec `Ctrl K`.
+
+| Commande                 | Effet                                                               |
+| ------------------------ | ------------------------------------------------------------------- |
+| `BTC GRAPH 5m`, `ETH 1h` | Graphique d'un symbole et d'une période (1m, 5m, 15m, 1h, 4h, 1d)   |
+| `BTC DOM`                | Carnet d'ordres                                                     |
+| `BTC TAPE`               | Transactions                                                        |
+| `SOURCES`                | État réel de la source : délai, coupures, pertes                    |
+| `DIAG`                   | Mesures du moteur et de l'affichage                                 |
+| `REGLAGES`               | Langue, thème, palette pour daltoniens, enregistrement et sa limite |
+| `AIDE`                   | Toutes les commandes et tous les raccourcis                         |
+
+Les panneaux d'un même groupe de couleur changent de symbole ensemble. L'interface annonce toujours la qualité de la donnée, sa source et son heure ; sans connexion, elle affiche « Source non connectée » ou `INTERROMPU`.
 
 ## Installer
 
@@ -28,7 +44,14 @@ Sous Linux sans écran : `apps/desktop/e2e/linux.sh`.
 
 ## Où sont les données
 
-Les espaces de travail et les réglages sont dans `orvane.db`, dans le dossier de données de l'application. La commande `DIAG` affiche le chemin exact. La variable `ORVANE_DATA_DIR` permet d'en choisir un autre.
+Les espaces de travail et les réglages sont dans `orvane.db`, dans le dossier de données de l'application. Le marché est enregistré en Parquet dans le sous-dossier `marche`, avec une limite de 50 Go par défaut. La commande `DIAG` affiche le chemin exact. La variable `ORVANE_DATA_DIR` permet d'en choisir un autre.
+
+## Mesurer
+
+- `cargo run --release -p orvane-recorder --example soak -- <minutes> <dossier>` compare le carnet et les barres à ceux de la bourse.
+- `cargo run --release -p orvane-engine --example throughput -- <dossier vide>` mesure le débit du moteur sur des événements fabriqués.
+- `node apps/desktop/e2e/endurance.mjs <programme> <minutes> <dossier>` relève les mesures de l'application installée (Linux).
+- L'adresse `?donnees-de-test`, dans un navigateur seulement, affiche des données fabriquées sous un bandeau permanent « DONNÉES DE TEST ».
 
 ## Ajouter un panneau
 

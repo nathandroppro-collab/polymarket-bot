@@ -1,4 +1,4 @@
-import { formatNumber, formatTime } from "../format";
+import { formatNumber, formatQuantity, formatTime } from "../format";
 import { app } from "../state";
 import { TRADE, type ViewData, type ViewRequest } from "./frame";
 import type { MarketParams } from "./instruments";
@@ -128,7 +128,7 @@ export class TapeView extends Surface {
       const cells = [
         formatNumber(t.price * info.priceStep, settings, info.priceDecimals),
         formatNumber(t.qty * info.qtyStep, settings, info.qtyDecimals),
-        formatNumber(value, settings),
+        formatQuantity(value, settings),
       ];
       this.text(cells[0]!, right[0]!, middle, ink, "right");
       this.text(cells[1]!, right[1]!, middle, "text", "right");
