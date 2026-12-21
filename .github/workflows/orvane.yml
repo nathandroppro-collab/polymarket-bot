@@ -65,14 +65,15 @@ jobs:
       - uses: actions/setup-node@v4
         with: { node-version: 22, cache: pnpm, cache-dependency-path: orvane/pnpm-lock.yaml }
       - uses: Swatinem/rust-cache@v2
-        with: { workspaces: orvane, key: "${{ matrix.os }}" }
+        with: { workspaces: orvane, key: "${{ matrix.os }}", cache-on-failure: true }
       - name: Bibliothèques système
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
           sudo apt-get install -y libwebkit2gtk-4.1-dev webkit2gtk-driver xvfb dbus-x11 openbox wmctrl
       - run: pnpm install --frozen-lockfile
-      - run: cargo install tauri-driver --version 2.2.0 --locked
+      - if: runner.os == 'Linux'
+        run: cargo install tauri-driver --version 2.2.0 --locked
       - name: Construire l'installeur
         run: pnpm app:build --bundles ${{ runner.os == 'Windows' && 'nsis' || 'deb' }}
       - name: Installer puis tester l'application installée (Linux)
@@ -86,7 +87,9 @@ jobs:
         run: |
           $setup = Get-ChildItem target/release/bundle/nsis/*-setup.exe | Select-Object -First 1
           Start-Process $setup.FullName -ArgumentList '/S' -Wait
-          $env:NATIVE_DRIVER = "$env:EDGEWEBDRIVER\msedgedriver.exe"
+          $key = 'HKLM:\Software\Policies\Microsoft\Edge\WebView2\AdditionalBrowserArguments'
+          New-Item $key -Force | Out-Null
+          New-ItemProperty $key -Name orvane.exe -Value '--remote-debugging-port=9222' | Out-Null
           node apps/desktop/e2e/app.mjs "$env:LOCALAPPDATA\Orvane\orvane.exe"
           exit $LASTEXITCODE
       - uses: actions/upload-artifact@v4

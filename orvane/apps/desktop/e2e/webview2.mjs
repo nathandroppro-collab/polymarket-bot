@@ -26,11 +26,9 @@ export async function connect(binary, env) {
       page = browser.contexts()[0]?.pages()[0] ?? null;
       return page !== null;
     },
+    // Une chaîne passe par le débogueur : la CSP de l'application interdit `eval`.
     js: (script, ...args) =>
-      page.evaluate(
-        ([body, values]) => new Function(`return (${body})`)(...values),
-        [script, args],
-      ),
+      page.evaluate(`(function () { return (${script}); }).apply(null, ${JSON.stringify(args)})`),
     async keys(...strokes) {
       for (const [mods, key] of strokes) await page.keyboard.press([...mods, key].join("+"));
     },
