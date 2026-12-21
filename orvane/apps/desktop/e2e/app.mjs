@@ -87,6 +87,9 @@ const qualities = () =>
   js(`[...document.querySelectorAll(".market")].map(m =>
     m.querySelector(".quality").dataset.quality + (m.querySelector(".missing strong") ? " non connectée" : ""))`);
 
+const connection = () =>
+  js(`document.querySelector("footer [data-connection]").dataset.connection`);
+
 /** Soit les trois panneaux sont en direct, soit ils disent qu'ils ne le sont pas. */
 async function market() {
   let seen = [];
@@ -95,7 +98,8 @@ async function market() {
     "état du marché",
     async () => {
       seen = await qualities();
-      return all("live") || all("none non connectée");
+      // « Non connectée » s'affiche aussi pendant la connexion : seul un échec compte.
+      return all("live") || (all("none non connectée") && (await connection()) === "interrupted");
     },
     60000,
   );
@@ -195,12 +199,8 @@ try {
   const nowhere = "http://127.0.0.1:9";
   app = await connect(binary, { ...env, HTTPS_PROXY: nowhere, https_proxy: nowhere });
   await open();
+  await same("la coupure est affichée", connection, "interrupted");
   await same("aucune donnée inventée", qualities, Array(2).fill("none non connectée"));
-  await same(
-    "la coupure est affichée",
-    () => js(`document.querySelector("footer [data-connection]").dataset.connection`),
-    "interrupted",
-  );
   await capture("sans-reseau");
   await app.close();
   console.log("Tout est validé.");
