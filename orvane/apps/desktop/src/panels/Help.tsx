@@ -24,6 +24,7 @@ function Panel() {
               <th scope="row">
                 {c.code}
                 {c.takesArgs && ` <${t.argName}>`}
+                {c.market && ` [${t.help.marketArgs}]`}
               </th>
               <td>{t.title[c.code]}</td>
               <td className="dim">{c.aliases.join(", ")}</td>
@@ -45,6 +46,7 @@ function Panel() {
         </tbody>
       </table>
       <p className="dim">{t.help.change}</p>
+      <p className="dim">{t.help.market}</p>
     </>
   );
 }

@@ -1,0 +1,129 @@
+import { parseColor, type Color } from "@orvane/renderer";
+import { useApp } from "../state";
+import { subscribe, type Subscriber } from "./feed";
+import type { ViewData, ViewRequest } from "./frame";
+
+const INKS = [
+  "ground",
+  "panel",
+  "raised",
+  "line",
+  "text",
+  "muted",
+  "accent",
+  "buy",
+  "sell",
+] as const;
+export type Ink = (typeof INKS)[number];
+
+/** Canevas 2D à la taille du panneau, abonné aux images d'état. */
+export abstract class Surface implements Subscriber {
+  dirty = true;
+  protected readonly ctx: CanvasRenderingContext2D;
+  protected width = 0;
+  protected height = 0;
+  protected scale = 1;
+  protected ink = {} as Record<Ink, string>;
+  protected rowHeight = 20;
+  private readonly canvas = document.createElement("canvas");
+  private readonly cleanup: (() => void)[] = [];
+
+  constructor(
+    protected readonly host: HTMLElement,
+    private readonly onView: (view: ViewData) => void,
+  ) {
+    host.append(this.canvas);
+    this.ctx = this.canvas.getContext("2d")!;
+    const observer = new ResizeObserver(() => this.measure());
+    observer.observe(host);
+    this.cleanup.push(
+      () => observer.disconnect(),
+      subscribe(this),
+      useApp.subscribe((s, before) => {
+        if (s.settings !== before.settings) this.restyle();
+      }),
+    );
+    void document.fonts.ready.then(() => (this.dirty = true));
+    this.measure();
+    this.restyle();
+  }
+
+  protected abstract ask(): ViewRequest;
+  protected abstract read(body: Float64Array): void;
+  protected abstract paint(): void;
+
+  request(): ViewRequest | null {
+    return this.visible() ? this.ask() : null;
+  }
+  receive(view: ViewData): void {
+    this.onView(view);
+    if (view.quality !== "none") this.read(view.body);
+  }
+  draw(): void {
+    if (!this.visible()) {
+      this.dirty = true;
+      return;
+    }
+    this.ctx.setTransform(this.scale, 0, 0, this.scale, 0, 0);
+    this.ctx.clearRect(0, 0, this.width, this.height);
+    this.paint();
+  }
+  dispose(): void {
+    for (const end of this.cleanup) end();
+    this.canvas.remove();
+  }
+
+  protected listen<K extends keyof HTMLElementEventMap>(
+    type: K,
+    handler: (e: HTMLElementEventMap[K]) => void,
+    target: HTMLElement = this.host,
+  ): void {
+    target.addEventListener(type, handler, { passive: false });
+    this.cleanup.push(() => target.removeEventListener(type, handler));
+  }
+  protected color(name: Ink, alpha = 1): Color {
+    return parseColor(this.ink[name], alpha);
+  }
+  protected text(
+    text: string,
+    x: number,
+    y: number,
+    ink: Ink,
+    align: CanvasTextAlign = "left",
+  ): void {
+    this.ctx.fillStyle = this.ink[ink];
+    this.ctx.textAlign = align;
+    this.ctx.fillText(text, x, y);
+  }
+
+  protected resized(): void {
+    // Rien de plus pour un canevas 2D seul.
+  }
+  private visible(): boolean {
+    return this.width > 0 && this.height > 0 && this.host.isConnected;
+  }
+  private measure(): void {
+    this.scale = window.devicePixelRatio || 1;
+    this.width = this.host.clientWidth;
+    this.height = this.host.clientHeight;
+    this.canvas.width = Math.round(this.width * this.scale);
+    this.canvas.height = Math.round(this.height * this.scale);
+    this.resized();
+    this.style();
+    this.dirty = true;
+  }
+  private restyle(): void {
+    const css = getComputedStyle(document.documentElement);
+    for (const name of INKS) this.ink[name] = css.getPropertyValue(`--${name}`).trim();
+    this.rowHeight = Number.parseFloat(css.getPropertyValue("--row")) - 4;
+    this.style();
+    this.dirty = true;
+  }
+  /** Changer la taille d'un canevas efface aussi sa police. */
+  private style(): void {
+    const css = getComputedStyle(document.documentElement);
+    this.ctx.font = `${css.getPropertyValue("--font").trim()} "IBM Plex Sans Condensed", sans-serif`;
+    this.ctx.textBaseline = "middle";
+    this.ctx.fontKerning = "none";
+  }
+}

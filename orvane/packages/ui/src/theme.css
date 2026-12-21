@@ -29,6 +29,15 @@
   --sell: #a62838;
   --warn: #685000;
 }
+/* Bleu et orange : distincts pour les daltonismes rouge-vert. */
+[data-palette="colorblind"] {
+  --buy: #6cb2f2;
+  --sell: #f0a03c;
+}
+[data-palette="colorblind"][data-theme="light"] {
+  --buy: #0a5695;
+  --sell: #854400;
+}
 [data-density="compact"] {
   --font: 12px;
   --row: 20px;

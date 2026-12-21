@@ -43,6 +43,32 @@ impl Scale {
         }
     }
 
+    /// Au pas le plus proche. Réservé aux données agrégées anciennes, dont les
+    /// volumes peuvent être plus fins que le pas actuel de l'instrument.
+    pub fn parse_nearest(&self, text: &str) -> Result<i64, ScaleError> {
+        let digits = text.split_once('.').map_or(0, |(_, f)| f.len());
+        let fine = u32::try_from(digits)
+            .map_err(|_| ScaleError::Overflow)?
+            .max(self.decimals);
+        let step = 10i64
+            .checked_pow(fine - self.decimals)
+            .and_then(|p| p.checked_mul(self.step))
+            .ok_or(ScaleError::Overflow)?;
+        let value = units(text, fine)?;
+        Ok(value / step + i64::from(value % step >= step - value % step))
+    }
+
+    /// Le pas, sous forme décimale exacte.
+    pub fn step_text(&self) -> String {
+        let digits = format!("{:0>1$}", self.step, self.decimals as usize + 1);
+        let (whole, fraction) = digits.split_at(digits.len() - self.decimals as usize);
+        if fraction.is_empty() {
+            whole.to_owned()
+        } else {
+            format!("{whole}.{fraction}")
+        }
+    }
+
     pub fn decimals(&self) -> u32 {
         self.decimals
     }
@@ -99,6 +125,25 @@ mod tests {
         assert_eq!(s.parse("5000.75"), Ok(20_003));
         assert_eq!(s.parse("5000.80"), Err(ScaleError::OffStep));
         assert_eq!(Scale::from_step("10").unwrap().parse("120"), Ok(12));
+    }
+
+    #[test]
+    fn the_step_survives_a_round_trip() {
+        for step in ["0.01", "0.25", "10", "1", "0.00001", "2.5"] {
+            assert_eq!(Scale::from_step(step).unwrap().step_text(), step);
+        }
+    }
+
+    #[test]
+    fn nearest_step() {
+        let s = Scale::from_step("0.01").unwrap();
+        for (text, want) in [("1.004", 100), ("1.005", 101), ("1.01", 101), ("7", 700)] {
+            assert_eq!(s.parse_nearest(text), Ok(want), "{text}");
+        }
+        assert_eq!(
+            Scale::from_step("0.25").unwrap().parse_nearest("1.13"),
+            Ok(5)
+        );
     }
 
     #[test]

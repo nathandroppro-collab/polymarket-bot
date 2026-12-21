@@ -1,5 +1,6 @@
 import { errorText, type Dictionary } from "../i18n";
 import { activate, closePanel, createWorkspace, openPanel } from "../dock";
+import { parseMarketArgs } from "../market/instruments";
 import { MODULES } from "../modules";
 import { app, dictionary, remember, updateSettings } from "../state";
 import { parseCommand, type CommandName } from "./parse";
@@ -10,6 +11,7 @@ export interface Command extends CommandName {
   code: keyof Dictionary["title"];
   /** La commande attend un texte après son code. */
   takesArgs: boolean;
+  market: boolean;
   run(args: string): void | Promise<void>;
 }
 
@@ -26,12 +28,18 @@ const build = (): readonly Command[] => [
     code: m.code,
     aliases: m.aliases,
     takesArgs: false,
-    run: () => openPanel(m.code),
+    market: m.market === true,
+    run(args: string) {
+      const wanted = parseMarketArgs(args);
+      if (!wanted) throw new Error("MARKET_ARGS");
+      openPanel(m.code, wanted);
+    },
   })),
   {
     code: "ESPACE",
     aliases: ["WORKSPACE"],
     takesArgs: true,
+    market: false,
     run(name) {
       const found = app.get().workspaces.find((w) => fold(w.name) === fold(name));
       return found ? activate(found.id) : createWorkspace(name);
@@ -41,9 +49,10 @@ const build = (): readonly Command[] => [
     code: "THEME",
     aliases: [],
     takesArgs: false,
+    market: false,
     run: () => updateSettings({ theme: app.get().settings.theme === "dark" ? "light" : "dark" }),
   },
-  { code: "FERMER", aliases: ["CLOSE"], takesArgs: false, run: closePanel },
+  { code: "FERMER", aliases: ["CLOSE"], takesArgs: false, market: false, run: closePanel },
 ];
 
 /** Exécute une ligne. Renvoie le message à afficher si elle n'a pas abouti. */
@@ -59,7 +68,7 @@ export async function execute(line: string): Promise<string | null> {
       return t.noMatch(parsed.text);
     case "command": {
       const command = commands().find((c) => c.code === parsed.code)!;
-      if (parsed.args && !command.takesArgs) return t.noMatch(line.trim());
+      if (parsed.args && !command.takesArgs && !command.market) return t.noMatch(line.trim());
       try {
         await command.run(parsed.args);
       } catch (e) {

@@ -63,7 +63,7 @@ function Panel() {
                   w.name
                 )}
               </th>
-              <td className="nowrap">{formatTime(w.updatedAtMs, settings, true)}</td>
+              <td className="nowrap">{formatTime(w.updatedAtMs, settings, "full")}</td>
               <td className="nowrap">
                 {mode?.id === w.id && mode.kind === "delete" ? (
                   <>

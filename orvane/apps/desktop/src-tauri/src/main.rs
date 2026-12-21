@@ -6,11 +6,13 @@ use std::path::PathBuf;
 use std::sync::Mutex;
 use std::time::Instant;
 
+use orvane_engine::Engine;
 use orvane_storage::Store;
-use tauri::Manager;
+use tauri::{Manager, RunEvent};
 
 pub struct App {
     pub store: Mutex<Store>,
+    pub engine: Engine,
     pub quarantined: Option<String>,
     pub started: Instant,
 }
@@ -43,7 +45,10 @@ fn main() {
                 None => app.path().app_data_dir()?,
             };
             let opened = Store::open_or_recover(&dir.join("orvane.db"))?;
+            let settings = opened.store.state()?.settings;
+            let engine = Engine::start(dir.join("marche"), commands::recording(&settings))?;
             app.manage(App {
+                engine,
                 store: Mutex::new(opened.store),
                 quarantined: opened.quarantined.map(|p| p.display().to_string()),
                 started,
@@ -59,14 +64,26 @@ fn main() {
             commands::rename_workspace,
             commands::delete_workspace,
             commands::set_active_workspace,
+            commands::market_frame,
+            commands::market_status,
             commands::diagnostics,
             commands::uptime_ms,
             commands::channel_benchmark,
         ])
-        .run(tauri::generate_context!());
+        .build(tauri::generate_context!());
 
-    if let Err(e) = result {
-        eprintln!("Orvane n'a pas pu démarrer : {e}");
-        std::process::exit(1);
+    match result {
+        Ok(app) => app.run(|handle, event| {
+            // Les derniers événements reçus sont écrits avant de quitter.
+            if let RunEvent::Exit = event
+                && let Some(app) = handle.try_state::<App>()
+            {
+                app.engine.stop();
+            }
+        }),
+        Err(e) => {
+            eprintln!("Orvane n'a pas pu démarrer : {e}");
+            std::process::exit(1);
+        }
     }
 }

@@ -1,10 +1,11 @@
 use std::sync::MutexGuard;
 
+use orvane_engine::{Recording, Status, View};
 use orvane_storage::{State as StoredState, Store, Workspace};
 use serde::Serialize;
 use serde_json::Value;
 use tauri::State;
-use tauri::ipc::{Channel, InvokeResponseBody};
+use tauri::ipc::{Channel, InvokeResponseBody, Response};
 
 use crate::App;
 
@@ -37,7 +38,28 @@ pub fn load_state(app: State<'_, App>) -> Reply<Loaded> {
 
 #[tauri::command]
 pub fn save_settings(app: State<'_, App>, settings: Value) -> Reply<()> {
-    store(&app).save_settings(&settings).map_err(text)
+    store(&app).save_settings(&settings).map_err(text)?;
+    app.engine.configure(recording(&settings));
+    Ok(())
+}
+
+/// Réglages d'enregistrement ; absents ou illisibles, ceux d'origine.
+pub fn recording(settings: &Value) -> Recording {
+    settings
+        .get("recording")
+        .and_then(|r| serde_json::from_value(r.clone()).ok())
+        .unwrap_or_default()
+}
+
+/// Image d'état binaire des vues demandées. L'interface en demande une à la fois.
+#[tauri::command]
+pub async fn market_frame(app: State<'_, App>, views: Vec<View>) -> Reply<Response> {
+    Ok(Response::new(app.engine.frame(&views)))
+}
+
+#[tauri::command]
+pub async fn market_status(app: State<'_, App>) -> Reply<Status> {
+    Ok(app.engine.status())
 }
 
 #[tauri::command]

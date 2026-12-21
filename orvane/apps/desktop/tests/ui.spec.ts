@@ -55,8 +55,8 @@ test("une commande future ou inconnue s'explique sans ouvrir de panneau", async 
 test("historique et complétion", async ({ page }) => {
   await command(page, "ESPACES");
   await page.keyboard.press("Control+k");
-  await expect(page.getByRole("option").first()).toContainText("ESPACES");
-  await expect(page.getByRole("option").first()).toContainText("Récentes");
+  await expect(page.locator(".command [role=option]").first()).toContainText("ESPACES");
+  await expect(page.locator(".command [role=option]").first()).toContainText("Récentes");
   await bar(page).fill("dia");
   await page.keyboard.press("Tab");
   await expect(bar(page)).toHaveValue("DIAG");
@@ -76,27 +76,27 @@ test("la disposition revient après rechargement", async ({ page }) => {
 
 test("glisser un onglet change la disposition", async ({ page }) => {
   const groups = page.locator(".dv-groupview");
-  await expect(groups).toHaveCount(3);
-  const from = (await tab(page, "Aide").boundingBox())!;
-  const to = (await page.locator("[data-panel=DIAG]").boundingBox())!;
+  await expect(groups).toHaveCount(4);
+  const from = (await tab(page, "Transactions").boundingBox())!;
+  const to = (await page.locator("[data-panel=SOURCES]").boundingBox())!;
   await page.mouse.move(from.x + 20, from.y + 10);
   await page.mouse.down();
   await page.mouse.move(from.x + 60, from.y + 60, { steps: 5 });
   await page.mouse.move(to.x + to.width / 2, to.y + to.height / 2, { steps: 15 });
   await page.mouse.up();
-  await expect(groups).toHaveCount(2);
+  await expect(groups).toHaveCount(3);
 });
 
 test("focus, déplacement et agrandissement au clavier", async ({ page }) => {
   const active = page.locator(".dv-active-group .dv-active-tab");
-  await tab(page, "Sources de données").click();
+  await tab(page, "Graphique").click();
   await page.keyboard.press("Alt+ArrowRight");
-  await expect(active).toHaveText("Aide");
+  await expect(active).toHaveText("BTC · Carnet d'ordres");
   await page.keyboard.press("Alt+Shift+ArrowLeft");
-  await expect(page.locator(".dv-groupview")).toHaveCount(2);
-  await page.keyboard.press("Alt+Shift+ArrowRight");
   await expect(page.locator(".dv-groupview")).toHaveCount(3);
-  const width = async () => (await page.locator("[data-panel=AIDE]").boundingBox())!.width;
+  await page.keyboard.press("Alt+Shift+ArrowLeft");
+  await expect(page.locator(".dv-groupview")).toHaveCount(4);
+  const width = async () => (await page.locator("[data-panel=DOM]").boundingBox())!.width;
   await page.keyboard.press("Alt+Enter");
   await expect.poll(width).toBeGreaterThan(1400);
   await page.keyboard.press("Alt+Enter");
@@ -183,7 +183,7 @@ test("un échec d'enregistrement est signalé", async ({ page }) => {
 });
 
 test("tout panneau vide propose la frappe", async ({ page }) => {
-  for (let i = 0; i < 3; i += 1) await command(page, "FERMER");
+  for (let i = 0; i < 6; i += 1) await command(page, "FERMER");
   await expect(page.getByRole("heading", { name: "Espace vide" })).toBeVisible();
   await page.keyboard.type("aide");
   await page.keyboard.press("Enter");

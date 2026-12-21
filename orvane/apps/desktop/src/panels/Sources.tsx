@@ -1,3 +1,6 @@
+import type { ReactNode } from "react";
+import { formatNumber, formatTime } from "../format";
+import { SOURCE_NAME, useStatus } from "../market/status";
 import type { PanelModule } from "../modules";
 import { useApp, useT } from "../state";
 
@@ -11,17 +14,17 @@ interface Row {
 }
 const same = (s: string): Text => ({ fr: s, en: s });
 
-/** Sources prévues par la section 4 de SPEC.md. Aucune n'est connectée. */
+/** Sources prévues par la section 4 de SPEC.md. Aucune n'est encore connectée. */
 const ROWS: Row[] = [
   {
-    market: same("Crypto"),
-    free: same("Binance, Bybit, OKX, Coinbase, Hyperliquid"),
+    market: { fr: "Autres bourses crypto", en: "Other crypto exchanges" },
+    free: same("Bybit, OKX, Coinbase, Hyperliquid"),
     pro: { fr: "Historique L2/L3", en: "L2/L3 history" },
     limit: {
       fr: "L'historique du carnet doit être enregistré ou acheté",
       en: "Order book history must be recorded or bought",
     },
-    phase: 1,
+    phase: 2,
   },
   {
     market: { fr: "Futures, or, énergie, indices", en: "Futures, gold, energy, indices" },
@@ -109,16 +112,77 @@ const ROWS: Row[] = [
   },
 ];
 
+function Open() {
+  const t = useT();
+  const s = t.sources;
+  const settings = useApp((state) => state.settings);
+  const status = useStatus((state) => state.status);
+  if (!status) return <p className="dim">{s.none}</p>;
+  const n = (value: number | null, digits = 0) =>
+    value === null ? "—" : formatNumber(value, settings, digits);
+  const lines: [string, ReactNode][] = [
+    [
+      s.state,
+      <span key="state" className={status.connection === "interrupted" ? "alert" : ""}>
+        {t.connection[status.connection]}, {s.since(formatTime(status.sinceMs, settings))}
+        {status.reason && ` : ${status.reason}`}
+      </span>,
+    ],
+    [s.rate, n(status.messagesPerSecond, 1)],
+    [s.delay, `${n(status.delayP50Ms)} / ${n(status.delayP95Ms)} ms`],
+    [s.interruptions, n(status.interruptions)],
+    [s.lost, s.lostValue(n(status.lostTrades), n(status.lostBookUpdates))],
+    ...status.markets.map((m): [string, ReactNode] => [
+      m.symbol,
+      m.bookSynced ? s.synced(n(m.bookLevels)) : s.waiting,
+    ]),
+    [s.gives, s.givesValue],
+    [s.cost, s.free0],
+  ];
+  return (
+    <>
+      <table className="facts">
+        <caption>
+          {s.connected} : {SOURCE_NAME}
+        </caption>
+        <tbody>
+          {lines.map(([label, value]) => (
+            <tr key={label}>
+              <td className="dim">{label}</td>
+              <td className="value">{value}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      {status.losses.length > 0 && (
+        <table className="facts">
+          <caption>{s.lastLosses}</caption>
+          <tbody>
+            {status.losses.slice(0, 20).map((l, i) => (
+              <tr key={i}>
+                <td>{formatTime(l.atMs, settings, "full")}</td>
+                <td>
+                  {l.symbol} : {n(l.missing)} ({s[l.stream]})
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+      <p className="dim">{s.delayNote}</p>
+    </>
+  );
+}
+
 function Panel() {
   const t = useT();
   const language = useApp((s) => s.settings.language);
   const s = t.sources;
   return (
     <>
-      <p>
-        <strong>{s.none}</strong> {s.none2}
-      </p>
+      <Open />
       <table>
+        <caption>{s.planned}</caption>
         <thead>
           <tr>
             <th>{s.market}</th>

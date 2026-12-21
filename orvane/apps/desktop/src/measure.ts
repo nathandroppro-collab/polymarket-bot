@@ -32,16 +32,24 @@ export interface Graphics {
 }
 
 function webglName(canvas: OffscreenCanvas | HTMLCanvasElement): string | null {
-  const gl = canvas.getContext("webgl2") as WebGL2RenderingContext | null;
+  const gl = (canvas as HTMLCanvasElement).getContext("webgl2");
   if (!gl) return null;
   const info = gl.getExtension("WEBGL_debug_renderer_info");
   const name = String(gl.getParameter(info ? info.UNMASKED_RENDERER_WEBGL : gl.RENDERER));
-  gl.getExtension("WEBGL_lose_context")?.loseContext();
   return name;
 }
 
-/** Nom du pilote si la capacité existe vraiment, sinon `null`. */
-export async function detectGraphics(): Promise<Graphics> {
+let detected: Promise<Graphics> | undefined;
+/**
+ * Nom du pilote si la capacité existe vraiment, sinon `null`. Un seul essai par
+ * session : libérer de force un contexte WebGL ferait perdre leur carte aux
+ * graphiques déjà affichés en WebGPU (constaté avec Chromium).
+ */
+export function detectGraphics(): Promise<Graphics> {
+  return (detected ??= detect());
+}
+
+async function detect(): Promise<Graphics> {
   const gpu = (navigator as { gpu?: { requestAdapter(): Promise<GpuAdapter | null> } }).gpu;
   const adapter = await gpu?.requestAdapter().catch(() => null);
   return {

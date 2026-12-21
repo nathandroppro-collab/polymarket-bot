@@ -1,0 +1,692 @@
+//! Moteur de marché : un connecteur, un fil de calcul, un fil d'enregistrement.
+//!
+//! L'interface demande une image d'état quand elle est prête à dessiner. Les
+//! calculs voient donc tous les événements, et l'affichage n'en accumule aucun.
+
+mod frame;
+mod market;
+mod recording;
+
+use std::collections::VecDeque;
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::thread::JoinHandle;
+use std::time::Duration;
+
+use crossbeam_channel::{Receiver, RecvTimeoutError, bounded};
+use orvane_connectors::binance;
+use orvane_core::{ConnectionState, Event, Instrument, InstrumentId, Source, Stream, now_ns};
+use serde::Serialize;
+use tokio::sync::mpsc;
+
+pub use frame::View;
+use market::{Market, NeedsBook};
+use recording::{Order, Writer};
+pub use recording::{Recording, RecordingStatus};
+
+pub const SYMBOLS: [&str; 2] = ["BTCUSDT", "ETHUSDT"];
+const QUEUE: usize = 65_536;
+const BATCH: usize = 1024;
+const DELAYS: usize = 2000;
+const LOSSES: usize = 100;
+const RATE_SECONDS: usize = 10;
+const SECOND: i64 = 1_000_000_000;
+const SILENCE: i64 = 5 * SECOND;
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Loss {
+    at_ms: f64,
+    symbol: String,
+    stream: &'static str,
+    missing: f64,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MarketStatus {
+    symbol: String,
+    price_step: f64,
+    price_decimals: u32,
+    qty_step: f64,
+    qty_decimals: u32,
+    book_synced: bool,
+    book_sequence: f64,
+    book_levels: usize,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Status {
+    source: &'static str,
+    /// « connecting », « live » ou « interrupted ».
+    connection: &'static str,
+    reason: Option<String>,
+    since_ms: f64,
+    last_message_ms: f64,
+    messages_per_second: f64,
+    /// Heure de réception moins heure de la bourse : contient l'écart des horloges.
+    delay_p50_ms: Option<f64>,
+    delay_p95_ms: Option<f64>,
+    events: f64,
+    interruptions: u64,
+    lost_trades: f64,
+    lost_book_updates: f64,
+    losses: Vec<Loss>,
+    markets: Vec<MarketStatus>,
+    queue: usize,
+    queue_max: usize,
+    queue_capacity: usize,
+    recorder_queue: usize,
+    recording: RecordingStatus,
+    memory_bytes: Option<usize>,
+}
+
+impl Status {
+    pub fn recording_status(&self) -> &RecordingStatus {
+        &self.recording
+    }
+}
+
+/// Tout ce que l'interface peut lire.
+struct State {
+    connection: ConnectionState,
+    since_ns: i64,
+    markets: Vec<Market>,
+    /// Réception du plus ancien événement absent de la dernière image.
+    oldest_unseen_ns: Option<i64>,
+    last_message_ns: i64,
+    events: u64,
+    /// Messages reçus par seconde entière, la plus récente à la fin.
+    rate: VecDeque<(i64, u64)>,
+    delays: VecDeque<i64>,
+    interruptions: u64,
+    lost_trades: u64,
+    lost_book_updates: u64,
+    losses: VecDeque<Loss>,
+    queue_max: usize,
+}
+
+impl State {
+    fn new() -> Self {
+        Self {
+            connection: ConnectionState::Connecting,
+            since_ns: now_ns(),
+            markets: Vec::new(),
+            oldest_unseen_ns: None,
+            last_message_ns: 0,
+            events: 0,
+            rate: VecDeque::new(),
+            delays: VecDeque::new(),
+            interruptions: 0,
+            lost_trades: 0,
+            lost_book_updates: 0,
+            losses: VecDeque::new(),
+            queue_max: 0,
+        }
+    }
+
+    fn market(&mut self, id: InstrumentId) -> Option<&mut Market> {
+        self.markets.iter_mut().find(|m| m.instrument.id == id)
+    }
+
+    /// Renvoie l'instrument dont le carnet est à redemander.
+    fn on_event(&mut self, event: &Event) -> Option<InstrumentId> {
+        self.events += 1;
+        let (id, received) = match event {
+            Event::Instruments(list) => {
+                self.markets = list.iter().cloned().map(Market::new).collect();
+                return None;
+            }
+            Event::Connection(_, state) => {
+                self.on_connection(state);
+                return None;
+            }
+            Event::Trade(t) => {
+                if self.delays.len() == DELAYS {
+                    self.delays.pop_front();
+                }
+                self.delays
+                    .push_back(t.meta.ts_received_ns - t.meta.ts_exchange_ns);
+                (t.meta.instrument, t.meta.ts_received_ns)
+            }
+            Event::BookSnapshot(s) => (s.meta.instrument, s.meta.ts_received_ns),
+            Event::BookDelta(d) => (d.meta.instrument, d.meta.ts_received_ns),
+            Event::Bar(b) => (b.meta.instrument, b.meta.ts_received_ns),
+            Event::History(id, ..) => (*id, now_ns()),
+            Event::Gap(g) => {
+                self.on_loss(g);
+                (g.instrument, now_ns())
+            }
+        };
+        self.last_message_ns = received;
+        self.oldest_unseen_ns.get_or_insert(received);
+        self.count(received / SECOND);
+        match self.market(id)?.on_event(event) {
+            Ok(()) => None,
+            Err(NeedsBook) => Some(id),
+        }
+    }
+
+    fn count(&mut self, second: i64) {
+        match self.rate.back_mut() {
+            Some((s, n)) if *s >= second => *n += 1,
+            _ => self.rate.push_back((second, 1)),
+        }
+        while self.rate.len() > RATE_SECONDS + 1 {
+            self.rate.pop_front();
+        }
+    }
+
+    fn on_connection(&mut self, state: &ConnectionState) {
+        if self.connection != *state {
+            self.since_ns = now_ns();
+        }
+        if matches!(state, ConnectionState::Interrupted { .. }) {
+            self.interruptions += 1;
+            self.markets.iter_mut().for_each(Market::interrupt);
+            self.connection = state.clone();
+        } else if *state == ConnectionState::Live || self.interruptions == 0 {
+            // Pendant une nouvelle tentative, la cause de la coupure reste affichée.
+            self.connection = state.clone();
+        }
+    }
+
+    fn on_loss(&mut self, g: &orvane_core::Gap) {
+        let stream = match g.stream {
+            Stream::Trades => {
+                self.lost_trades += g.missing;
+                "trades"
+            }
+            Stream::Book => {
+                self.lost_book_updates += g.missing;
+                "book"
+            }
+        };
+        let symbol = self
+            .market(g.instrument)
+            .map_or_else(String::new, |m| m.instrument.symbol.clone());
+        if self.losses.len() == LOSSES {
+            self.losses.pop_front();
+        }
+        self.losses.push_back(Loss {
+            at_ms: frame::ms(now_ns()),
+            symbol,
+            stream,
+            missing: g.missing as f64,
+        });
+    }
+
+    fn frame(&mut self, views: &[View]) -> Vec<f64> {
+        let oldest = self.oldest_unseen_ns.take().map_or(0.0, frame::ms);
+        let mut out = vec![frame::ms(now_ns()), oldest];
+        // Sans message depuis 5 s, la liaison n'est plus présumée vivante.
+        let silent = now_ns() - self.last_message_ns > SILENCE;
+        let live = self.connection == ConnectionState::Live && !silent;
+        for view in views {
+            let market = self
+                .markets
+                .iter()
+                .find(|m| m.instrument.symbol == view.symbol());
+            frame::encode(&mut out, market, live, view);
+        }
+        out
+    }
+}
+
+fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
+    m.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+pub struct Engine {
+    state: Arc<Mutex<State>>,
+    events: Receiver<Event>,
+    writer_orders: crossbeam_channel::Sender<Order>,
+    recording: Arc<Mutex<RecordingStatus>>,
+    stop: Arc<AtomicBool>,
+    threads: Mutex<Vec<JoinHandle<()>>>,
+}
+
+impl Engine {
+    /// Ouvre la source et commence à enregistrer dans `root`.
+    pub fn start(root: PathBuf, config: Recording) -> std::io::Result<Self> {
+        let (tx, events) = bounded(QUEUE);
+        let (resync, wanted) = mpsc::unbounded_channel();
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()?;
+        // Ce fil s'arrête seul quand le moteur ne lit plus.
+        std::thread::Builder::new().name("binance".into()).spawn(
+            move || match binance::client() {
+                Ok(http) => runtime.block_on(binance::run(http, &SYMBOLS, tx, wanted)),
+                Err(e) => {
+                    let reason = e.to_string();
+                    let state = ConnectionState::Interrupted { reason };
+                    let _ = tx.send(Event::Connection(Source::BinanceSpot, state));
+                }
+            },
+        )?;
+        Self::run(events, resync, root, config)
+    }
+
+    /// Même moteur, alimenté par n'importe quelle suite d'événements.
+    pub fn run(
+        events: Receiver<Event>,
+        resync: mpsc::UnboundedSender<InstrumentId>,
+        root: PathBuf,
+        config: Recording,
+    ) -> std::io::Result<Self> {
+        let state = Arc::new(Mutex::new(State::new()));
+        let stop = Arc::new(AtomicBool::new(false));
+        let Writer {
+            orders,
+            status: recording,
+            thread: writer,
+        } = recording::spawn(root, config)?;
+        let calculation = {
+            let (state, stop) = (Arc::clone(&state), Arc::clone(&stop));
+            let (events, orders) = (events.clone(), orders.clone());
+            std::thread::Builder::new()
+                .name("calcul".into())
+                .spawn(move || work(&state, &events, &orders, &resync, &stop))?
+        };
+        Ok(Self {
+            state,
+            events,
+            writer_orders: orders,
+            recording,
+            stop,
+            threads: Mutex::new(vec![calculation, writer]),
+        })
+    }
+
+    pub fn configure(&self, config: Recording) {
+        let _ = self.writer_orders.send(Order::Configure(config));
+    }
+
+    /// Voir [`frame`] pour le format.
+    pub fn frame(&self, views: &[View]) -> Vec<u8> {
+        let numbers = lock(&self.state).frame(views);
+        numbers.iter().flat_map(|n| n.to_le_bytes()).collect()
+    }
+
+    pub fn status(&self) -> Status {
+        let recording = lock(&self.recording).clone();
+        let s = lock(&self.state);
+        let mut delays: Vec<_> = s.delays.iter().copied().collect();
+        delays.sort_unstable();
+        let percentile = |p: usize| {
+            let rank = (delays.len() * p).div_ceil(100).max(1);
+            delays.get(rank - 1).map(|d| frame::ms(*d))
+        };
+        let (connection, reason) = match &s.connection {
+            ConnectionState::Connecting => ("connecting", None),
+            ConnectionState::Live => ("live", None),
+            ConnectionState::Interrupted { reason } => ("interrupted", Some(reason.clone())),
+        };
+        // Seules les secondes entières écoulées comptent.
+        let now = now_ns() / SECOND;
+        let window = now - RATE_SECONDS as i64;
+        let recent = s.rate.iter().filter(|(t, _)| (window..now).contains(t));
+        Status {
+            source: Source::BinanceSpot.code(),
+            connection,
+            reason,
+            since_ms: frame::ms(s.since_ns),
+            last_message_ms: frame::ms(s.last_message_ns),
+            messages_per_second: recent.map(|r| r.1).sum::<u64>() as f64 / RATE_SECONDS as f64,
+            delay_p50_ms: percentile(50),
+            delay_p95_ms: percentile(95),
+            events: s.events as f64,
+            interruptions: s.interruptions,
+            lost_trades: s.lost_trades as f64,
+            lost_book_updates: s.lost_book_updates as f64,
+            losses: s.losses.iter().rev().cloned().collect(),
+            markets: s.markets.iter().map(market_status).collect(),
+            queue: self.events.len(),
+            queue_max: s.queue_max,
+            queue_capacity: QUEUE,
+            recorder_queue: self.writer_orders.len(),
+            recording,
+            memory_bytes: memory_stats::memory_stats().map(|m| m.physical_mem),
+        }
+    }
+
+    /// Termine les calculs et écrit sur le disque ce qui est encore en mémoire.
+    pub fn stop(&self) {
+        self.stop.store(true, Ordering::Relaxed);
+        let threads = std::mem::take(&mut *lock(&self.threads));
+        for t in threads {
+            let _ = t.join();
+        }
+    }
+}
+
+fn market_status(m: &Market) -> MarketStatus {
+    let Instrument {
+        symbol, price, qty, ..
+    } = &m.instrument;
+    MarketStatus {
+        symbol: symbol.clone(),
+        price_step: price.to_f64(1),
+        price_decimals: price.decimals(),
+        qty_step: qty.to_f64(1),
+        qty_decimals: qty.decimals(),
+        book_synced: m.book.is_some(),
+        book_sequence: m.book.as_ref().map_or(0.0, |b| b.sequence() as f64),
+        book_levels: m
+            .book
+            .as_ref()
+            .map_or(0, |b| b.bids().count() + b.asks().count()),
+    }
+}
+
+fn work(
+    state: &Mutex<State>,
+    events: &Receiver<Event>,
+    orders: &crossbeam_channel::Sender<Order>,
+    resync: &mpsc::UnboundedSender<InstrumentId>,
+    stop: &AtomicBool,
+) {
+    let mut batch = Vec::with_capacity(BATCH);
+    loop {
+        match events.recv_timeout(Duration::from_millis(50)) {
+            Ok(e) => batch.push(e),
+            Err(RecvTimeoutError::Timeout) => {}
+            Err(RecvTimeoutError::Disconnected) if stop.load(Ordering::Relaxed) => break,
+            Err(RecvTimeoutError::Disconnected) => std::thread::sleep(Duration::from_millis(50)),
+        }
+        batch.extend(events.try_iter().take(BATCH - 1));
+        {
+            let mut s = lock(state);
+            s.queue_max = s.queue_max.max(events.len() + batch.len());
+            for e in &batch {
+                if let Some(id) = s.on_event(e) {
+                    let _ = resync.send(id);
+                }
+            }
+        }
+        let empty = batch.is_empty();
+        for e in batch.drain(..) {
+            let order = match e {
+                Event::Instruments(list) => Order::Start(list),
+                other => Order::Record(other),
+            };
+            // La file pleine fait attendre : rien n'est jeté.
+            if orders.send(order).is_err() {
+                return;
+            }
+        }
+        if stop.load(Ordering::Relaxed) && (empty || events.is_empty()) {
+            break;
+        }
+    }
+    let _ = orders.send(Order::Stop);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use orvane_core::{
+        Aggressor, Bar, BookDelta, BookSnapshot, Gap, Interval, Level, Meta, Price, Qty, Quality,
+        Scale, Trade,
+    };
+
+    const ID: InstrumentId = InstrumentId(0);
+
+    fn meta(sequence: u64, ts: i64) -> Meta {
+        Meta {
+            instrument: ID,
+            source: Source::BinanceSpot,
+            ts_exchange_ns: ts,
+            ts_received_ns: ts + 1_000_000,
+            sequence,
+            quality: Quality::Live,
+        }
+    }
+    fn instruments() -> Event {
+        Event::Instruments(vec![Instrument {
+            id: ID,
+            source: Source::BinanceSpot,
+            symbol: "BTCUSDT".into(),
+            price: Scale::from_step("0.01").unwrap(),
+            qty: Scale::from_step("0.001").unwrap(),
+        }])
+    }
+    fn live() -> Event {
+        Event::Connection(Source::BinanceSpot, ConnectionState::Live)
+    }
+    fn levels(l: &[(i64, i64)]) -> Vec<Level> {
+        l.iter()
+            .map(|&(p, q)| Level {
+                price: Price(p),
+                qty: Qty(q),
+            })
+            .collect()
+    }
+    fn snapshot(sequence: u64, bids: &[(i64, i64)], asks: &[(i64, i64)]) -> Event {
+        Event::BookSnapshot(BookSnapshot {
+            meta: meta(sequence, 1_000_000),
+            bids: levels(bids),
+            asks: levels(asks),
+        })
+    }
+    fn trade(id: u64, ts: i64, price: i64, qty: i64, aggressor: Aggressor) -> Event {
+        Event::Trade(Trade {
+            meta: meta(id, ts),
+            price: Price(price),
+            qty: Qty(qty),
+            aggressor,
+        })
+    }
+    fn dom(rows: usize, group: i64, top: Option<f64>) -> View {
+        View::Dom {
+            symbol: "BTCUSDT".into(),
+            rows,
+            group,
+            top,
+        }
+    }
+    fn state(events: &[Event]) -> State {
+        let mut s = State::new();
+        for e in events {
+            assert_eq!(s.on_event(e), None);
+            s.last_message_ns = now_ns();
+        }
+        s
+    }
+    /// Contenu de la seule vue demandée : qualité puis nombres propres à la vue.
+    fn view(s: &mut State, v: View) -> (f64, Vec<f64>) {
+        let f = s.frame(&[v]);
+        assert_eq!(f[2] as usize, f.len() - 2);
+        (f[3], f[5..].to_vec())
+    }
+
+    #[test]
+    fn ladder_checked_by_hand() {
+        let mut s = state(&[
+            instruments(),
+            live(),
+            snapshot(
+                1,
+                &[(1009, 5), (1005, 1), (999, 2), (980, 9)],
+                &[(1011, 7), (1020, 3), (1021, 4), (1040, 9)],
+            ),
+            trade(1, 5, 1011, 6, Aggressor::Buy),
+            trade(2, 6, 1009, 2, Aggressor::Sell),
+            trade(3, 7, 1009, 1, Aggressor::Sell),
+        ]);
+        let (quality, v) = view(&mut s, dom(5, 10, Some(1034.0)));
+        assert_eq!(quality, 1.0);
+        assert_eq!(v[..5], [1030.0, 10.0, 1009.0, 1011.0, 1009.0]);
+        // Lignes 1030, 1020, 1010, 1000, 990.
+        let rows: Vec<_> = v[6..].chunks(4).collect();
+        assert_eq!(
+            rows,
+            [
+                [0.0, 4.0, 0.0, 0.0],
+                [0.0, 10.0, 6.0, 0.0],
+                [0.0, 0.0, 0.0, 0.0],
+                [6.0, 0.0, 0.0, 3.0],
+                [2.0, 0.0, 0.0, 0.0],
+            ]
+        );
+        // Au-delà de l'instantané, la quantité n'est pas nulle : elle est inconnue.
+        let (_, v) = view(&mut s, dom(2, 10, Some(980.0)));
+        assert_eq!(v[6], 9.0);
+        assert!(v[10].is_nan());
+    }
+
+    #[test]
+    fn an_interruption_is_visible_everywhere() {
+        let mut s = state(&[
+            instruments(),
+            live(),
+            snapshot(1, &[(10, 5)], &[(11, 7)]),
+            trade(1, 5, 10, 6, Aggressor::Buy),
+        ]);
+        let reason = "test".to_owned();
+        s.on_event(&Event::Connection(
+            Source::BinanceSpot,
+            ConnectionState::Interrupted { reason },
+        ));
+        let (quality, v) = view(&mut s, dom(3, 1, None));
+        assert_eq!(quality, 5.0);
+        assert!(v[6].is_nan(), "aucune ancienne quantité affichée");
+        let after = View::Tape {
+            symbol: "BTCUSDT".into(),
+            after: 0.0,
+        };
+        assert_eq!(view(&mut s, after).0, 5.0);
+        assert_eq!(s.interruptions, 1);
+        // Une nouvelle tentative garde la cause affichée.
+        s.on_event(&Event::Connection(
+            Source::BinanceSpot,
+            ConnectionState::Connecting,
+        ));
+        assert!(matches!(s.connection, ConnectionState::Interrupted { .. }));
+    }
+
+    #[test]
+    fn an_unknown_market_has_no_data() {
+        let mut s = State::new();
+        assert_eq!(s.frame(&[dom(3, 1, None)])[2..], [3.0, 0.0, 0.0]);
+    }
+
+    #[test]
+    fn losses_are_counted_and_the_book_waits() {
+        let mut s = state(&[instruments(), live(), snapshot(1, &[(10, 5)], &[(11, 7)])]);
+        let gap = |stream, missing| {
+            Event::Gap(Gap {
+                instrument: ID,
+                stream,
+                missing,
+            })
+        };
+        s.on_event(&gap(Stream::Book, 4));
+        s.on_event(&gap(Stream::Trades, 3));
+        assert_eq!((s.lost_book_updates, s.lost_trades), (4, 3));
+        assert_eq!(s.losses.len(), 2);
+        assert_eq!(view(&mut s, dom(3, 1, None)).0, 5.0);
+    }
+
+    #[test]
+    fn a_crossed_book_is_dropped_and_requested_again() {
+        let mut s = state(&[instruments(), live(), snapshot(1, &[(10, 5)], &[(11, 7)])]);
+        let crossed = Event::BookDelta(BookDelta {
+            meta: meta(2, 9),
+            first_sequence: 2,
+            bids: levels(&[(12, 1)]),
+            asks: vec![],
+        });
+        assert_eq!(s.on_event(&crossed), Some(ID));
+        assert!(s.markets[0].book.is_none());
+    }
+
+    #[test]
+    fn a_short_known_depth_asks_once_for_a_new_book() {
+        let mut s = state(&[
+            instruments(),
+            live(),
+            snapshot(1, &[(100, 5), (0, 1)], &[(101, 7), (120, 1), (200, 1)]),
+        ]);
+        let mut sold_out = |sequence, price| {
+            s.on_event(&Event::BookDelta(BookDelta {
+                meta: meta(sequence, 9),
+                first_sequence: sequence,
+                bids: vec![],
+                asks: levels(&[(price, 0)]),
+            }))
+        };
+        // Reste 80 ticks connus au-dessus de la meilleure vente, puis plus aucun.
+        assert_eq!(sold_out(2, 101), None);
+        assert_eq!(sold_out(3, 120), Some(ID));
+        assert_eq!(sold_out(4, 121), None, "une seule demande");
+        assert!(s.markets[0].book.is_some());
+    }
+
+    #[test]
+    fn graph_and_tape_send_only_what_is_new() {
+        let bar = Bar {
+            meta: meta(1, 0),
+            interval: Interval::M1,
+            start_ns: 0,
+            open: Price(10),
+            high: Price(12),
+            low: Price(9),
+            close: Price(11),
+            buy: Qty(3),
+            sell: Qty(1),
+            trades: 1,
+        };
+        let mut s = state(&[
+            instruments(),
+            live(),
+            Event::Bar(bar),
+            trade(2, 1_000_000, 13, 2, Aggressor::Sell),
+            trade(3, Interval::M1.nanos(), 14, 1, Aggressor::Buy),
+        ]);
+        let graph = |epoch, from| View::Graph {
+            symbol: "BTCUSDT".into(),
+            interval: "1m".into(),
+            epoch,
+            from,
+        };
+        let (quality, all) = view(&mut s, graph(-1.0, 0.0));
+        assert_eq!(quality, 1.0);
+        let first = [0.0, 10.0, 13.0, 9.0, 13.0, 3.0, 3.0, 2.0];
+        let second = [60_000.0, 14.0, 14.0, 14.0, 14.0, 1.0, 0.0, 1.0];
+        assert_eq!(all, [&[0.0, 1.0][..], &first, &second].concat());
+        let (_, tail) = view(&mut s, graph(0.0, 60_000.0));
+        assert_eq!(tail, [&[0.0, 0.0][..], &second].concat());
+
+        let tape = |after| View::Tape {
+            symbol: "BTCUSDT".into(),
+            after,
+        };
+        let (_, new) = view(&mut s, tape(2.0));
+        assert_eq!(new, [3.0, 60_000.0, 14.0, 1.0, 1.0]);
+        assert!(view(&mut s, tape(3.0)).1.is_empty());
+    }
+
+    #[test]
+    fn stopping_writes_what_is_in_memory() {
+        let dir = tempfile::tempdir().unwrap();
+        let (tx, rx) = bounded(100);
+        let (resync, _wanted) = mpsc::unbounded_channel();
+        let config = Recording::default();
+        let engine = Engine::run(rx, resync, dir.path().to_owned(), config).unwrap();
+        tx.send(instruments()).unwrap();
+        for n in 1..=50 {
+            tx.send(trade(n, 5, 10, 1, Aggressor::Buy)).unwrap();
+        }
+        engine.stop();
+        let Event::Instruments(list) = instruments() else {
+            unreachable!()
+        };
+        let files = orvane_recorder::list(dir.path(), &list[0], "trades").unwrap();
+        let trades = orvane_recorder::read_trades(&files[0], &list[0]).unwrap();
+        assert_eq!(trades.len(), 50);
+    }
+}

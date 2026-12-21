@@ -1,8 +1,11 @@
+import { findSymbol, INTERVALS } from "../market/instruments";
 import { fold } from "./search";
 
 export interface CommandName {
   code: string;
   aliases: readonly string[];
+  /** La commande accepte un symbole et une période. */
+  market?: boolean;
 }
 export type Parsed =
   | { kind: "empty" }
@@ -11,8 +14,8 @@ export type Parsed =
   | { kind: "unknown"; text: string };
 
 /**
- * Lit « COMMANDE arguments ». Une commande prévue est aussi reconnue après un
- * symbole (« XAUUSD FLOW »), la forme que prendront les commandes de marché.
+ * Lit « COMMANDE arguments » ou « SYMBOLE COMMANDE période ». Un symbole seul
+ * ouvre son graphique. Une commande prévue est reconnue après n'importe quel mot.
  */
 export function parseCommand(
   input: string,
@@ -22,9 +25,22 @@ export function parseCommand(
   const text = input.trim();
   if (!text) return { kind: "empty" };
   const [head = "", ...rest] = text.split(/\s+/);
-  const wanted = fold(head);
-  const command = commands.find((c) => [c.code, ...c.aliases].some((n) => fold(n) === wanted));
+  const named = (word: string) =>
+    commands.find((c) => [c.code, ...c.aliases].some((n) => fold(n) === fold(word)));
+  const command = named(head);
   if (command) return { kind: "command", code: command.code, args: rest.join(" ") };
+  if (findSymbol(head)) {
+    const [next = "", ...others] = rest;
+    const market = named(next);
+    if (market?.market)
+      return { kind: "command", code: market.code, args: [head, ...others].join(" ") };
+    if (!next || INTERVALS.some((i) => i === next.toLowerCase()))
+      return {
+        kind: "command",
+        code: "GRAPH",
+        args: rest.length ? `${head} ${rest.join(" ")}` : head,
+      };
+  }
   for (const token of [head, rest[0] ?? ""]) {
     const code = fold(token).toUpperCase();
     if (Object.hasOwn(planned, code)) return { kind: "planned", code, phase: planned[code]! };

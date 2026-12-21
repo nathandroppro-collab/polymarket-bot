@@ -1,6 +1,8 @@
 import { Channel, invoke, isTauri } from "@tauri-apps/api/core";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import type { SerializedDockview } from "dockview-react";
+import type { ViewRequest } from "./market/frame";
+import type { MarketStatus } from "./market/status";
 
 export interface Workspace {
   id: number;
@@ -30,6 +32,8 @@ export interface ChannelResult {
 /** `null` : la mesure n'existe pas hors de l'application de bureau. */
 export interface Backend {
   desktop: boolean;
+  /** Données fabriquées pour les tests de l'interface, jamais dans l'application. */
+  testData: boolean;
   load(): Promise<Loaded>;
   saveSettings(settings: unknown): Promise<void>;
   saveLayout(id: number, layout: SerializedDockview): Promise<number>;
@@ -40,6 +44,9 @@ export interface Backend {
   setActive(id: number): Promise<void>;
   diagnostics(): Promise<Diagnostics>;
   uptimeMs(): Promise<number>;
+  /** `null` : aucun moteur. */
+  marketFrame(views: ViewRequest[]): Promise<Float64Array | null>;
+  marketStatus(): Promise<MarketStatus | null>;
   channelBenchmark(blocks: number, blockBytes: number): Promise<ChannelResult | null>;
   toggleFullscreen(): Promise<void>;
   beforeClose(flush: () => Promise<void>): Promise<void>;
@@ -47,6 +54,7 @@ export interface Backend {
 
 const desktop: Backend = {
   desktop: true,
+  testData: false,
   load: () => invoke("load_state"),
   saveSettings: (settings) => invoke("save_settings", { settings }),
   saveLayout: (id, layout) => invoke("save_layout", { id, layout }),
@@ -58,6 +66,9 @@ const desktop: Backend = {
   setActive: (id) => invoke("set_active_workspace", { id }),
   diagnostics: () => invoke("diagnostics"),
   uptimeMs: () => invoke("uptime_ms"),
+  marketFrame: async (views) =>
+    new Float64Array(await invoke<ArrayBuffer>("market_frame", { views })),
+  marketStatus: () => invoke("market_status"),
   async channelBenchmark(blocks, blockBytes) {
     const channel = new Channel<ArrayBuffer>();
     let received = 0;
@@ -91,6 +102,8 @@ const desktop: Backend = {
 /** Même contrat dans un navigateur, pour développer l'interface sans compiler le moteur. */
 function browserBackend(): Backend {
   const KEY = "orvane.dev";
+  const testData = new URLSearchParams(location.search).has("donnees-de-test");
+  const engine = testData ? import("./market/testData") : Promise.resolve(null);
   type Db = Omit<Loaded, "quarantined"> & { nextId: number };
   const read = (): Db => {
     const text = localStorage.getItem(KEY);
@@ -123,6 +136,7 @@ function browserBackend(): Backend {
   };
   return {
     desktop: false,
+    testData,
     load: () => Promise.resolve({ ...read(), quarantined: null }),
     saveSettings: (settings) => change((db) => void (db.settings = settings)),
     saveLayout: (id, layout) =>
@@ -159,6 +173,8 @@ function browserBackend(): Backend {
         databaseBytes: new Blob([localStorage.getItem(KEY) ?? ""]).size,
       }),
     uptimeMs: () => Promise.resolve(performance.now()),
+    marketFrame: async (views) => (await engine)?.frame(views) ?? null,
+    marketStatus: async () => (await engine)?.status() ?? null,
     channelBenchmark: () => Promise.resolve(null),
     async toggleFullscreen() {
       if (document.fullscreenElement) await document.exitFullscreen();

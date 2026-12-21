@@ -317,6 +317,137 @@ fieldset {
   color: var(--accent);
 }
 
+/* Panneaux de marché */
+.panel.flush {
+  padding: 0;
+  overflow: hidden;
+  align-items: stretch;
+  gap: 0;
+}
+.panel > .market {
+  flex: 1;
+  min-height: 0;
+}
+.market {
+  display: flex;
+  flex-direction: column;
+}
+.tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  padding: 3px var(--pad);
+  border-bottom: 1px solid var(--line);
+}
+.segments {
+  display: flex;
+}
+.segments button {
+  border: 0;
+  background: none;
+  color: var(--muted);
+  padding: 0 7px;
+}
+.segments button[aria-pressed="true"] {
+  color: var(--text);
+  box-shadow: inset 0 -2px var(--accent);
+}
+.link-group {
+  display: flex;
+  border-left: 3px solid transparent;
+}
+.link-group[data-link="1"] {
+  border-color: #b48ee0;
+}
+.link-group[data-link="2"] {
+  border-color: #7fa650;
+}
+.link-group[data-link="3"] {
+  border-color: #6d8fd6;
+}
+.quality {
+  margin-left: auto;
+  color: var(--muted);
+  white-space: nowrap;
+}
+.quality:is([data-quality="interrupted"], [data-quality="delayed"], [data-quality="estimated"]),
+.alert {
+  color: var(--warn);
+}
+.readout {
+  padding: 2px var(--pad);
+  min-height: calc(1.4em + 4px);
+  white-space: pre;
+  overflow: hidden;
+  color: var(--muted);
+}
+.heads {
+  display: grid;
+  color: var(--muted);
+  padding: 2px 8px;
+  border-bottom: 1px solid var(--line);
+  white-space: nowrap;
+  overflow: hidden;
+}
+.tape-heads {
+  grid-template-columns: 26fr 26fr 22fr 26fr;
+  text-align: right;
+}
+.tape-heads :first-child {
+  text-align: left;
+}
+.dom-heads {
+  grid-template-columns: 17fr 22fr 22fr 22fr 17fr;
+  text-align: center;
+  padding-inline: 0;
+}
+.dom-heads small {
+  grid-column: 1 / -1;
+  min-height: 1.4em;
+  font-size: 0.9em;
+}
+.surface {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+  touch-action: none;
+}
+.surface canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+.missing {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  padding: var(--pad);
+  text-align: center;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+.missing strong {
+  color: var(--warn);
+}
+.test-data {
+  flex: none;
+  padding: 3px var(--pad);
+  text-align: center;
+  font-weight: 600;
+  background: var(--warn);
+  color: var(--ground);
+}
+.facts td:first-child {
+  width: 20em;
+}
+
 /* Barre de commande */
 .veil {
   position: fixed;

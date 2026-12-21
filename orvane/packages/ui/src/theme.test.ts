@@ -1,11 +1,11 @@
 import { readFileSync } from "node:fs";
 import { expect, test } from "vitest";
-import { THEMES } from "./index";
+import { PALETTES, THEMES } from "./index";
 
 const css = readFileSync(new URL("./theme.css", import.meta.url), "utf8");
 
-function tokens(theme: string): Record<string, string> {
-  const block = css.split(`[data-theme="${theme}"] {`)[1]?.split("}")[0] ?? "";
+function tokens(selector: string): Record<string, string> {
+  const block = css.split(`\n${selector} {`)[1]?.split("}")[0] ?? "";
   return Object.fromEntries(
     [...block.matchAll(/--([\w-]+): (#[0-9a-f]{6})/g)].map((m) => [m[1]!, m[2]!]),
   );
@@ -26,8 +26,15 @@ test("le calcul de contraste donne 21 pour noir sur blanc", () => {
   expect(contrast("#000000", "#ffffff")).toBeCloseTo(21, 5);
 });
 
-test.each(THEMES)("thème %s : tout texte atteint 4,5:1 sur tous les fonds", (theme) => {
-  const t = tokens(theme);
+const looks = THEMES.flatMap((theme) => PALETTES.map((palette) => ({ theme, palette })));
+test.each(looks)("$theme, $palette : tout texte atteint 4,5:1 sur tous les fonds", (look) => {
+  const t = tokens(`[data-theme="${look.theme}"]`);
+  if (look.palette === "colorblind") {
+    const selector = '[data-palette="colorblind"]';
+    const colors = tokens(selector + (look.theme === "light" ? '[data-theme="light"]' : ""));
+    expect(Object.keys(colors)).toEqual(["buy", "sell"]);
+    Object.assign(t, colors);
+  }
   for (const ink of ["text", "muted", "accent", "buy", "sell", "warn"]) {
     for (const surface of ["ground", "panel", "raised"]) {
       expect(contrast(t[ink]!, t[surface]!), `${ink} sur ${surface}`).toBeGreaterThanOrEqual(4.5);

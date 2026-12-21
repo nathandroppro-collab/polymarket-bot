@@ -3,10 +3,17 @@ import type { Dictionary } from "./i18n";
 
 export type ModuleCode = Exclude<keyof Dictionary["title"], "ESPACE" | "THEME" | "FERMER">;
 
+export interface PanelProps {
+  id: string;
+  /** Réglages propres au panneau, enregistrés avec la disposition. */
+  params: unknown;
+}
 export interface PanelModule {
   code: ModuleCode;
   aliases: readonly string[];
-  Panel: FunctionComponent;
+  Panel: FunctionComponent<PanelProps>;
+  /** Le panneau montre un instrument et peut être ouvert plusieurs fois. */
+  market?: true;
 }
 
 /**

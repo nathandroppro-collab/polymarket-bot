@@ -3,6 +3,8 @@ import { defineConfig } from "@playwright/test";
 
 const local = "/opt/pw-browsers/chromium";
 
+export const launchOptions = existsSync(local) ? { executablePath: local } : {};
+
 export default defineConfig({
   testDir: "tests",
   fullyParallel: true,
@@ -12,7 +14,7 @@ export default defineConfig({
   use: {
     baseURL: "http://localhost:4173",
     viewport: { width: 1440, height: 900 },
-    launchOptions: existsSync(local) ? { executablePath: local } : {},
+    launchOptions,
   },
   webServer: { command: "pnpm exec vite preview --port 4173 --strictPort", port: 4173 },
 });

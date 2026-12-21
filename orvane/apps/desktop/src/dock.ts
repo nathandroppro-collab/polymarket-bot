@@ -1,7 +1,8 @@
-import type { DockviewApi, SerializedDockview } from "dockview-react";
+import type { DockviewApi, IDockviewPanel, SerializedDockview } from "dockview-react";
 import { backend, type Workspace } from "./backend";
 import { errorText } from "./i18n";
 import { MODULES, type ModuleCode } from "./modules";
+import { parseParams, SYMBOLS, type MarketParams } from "./market/instruments";
 import { app, dictionary, dismiss, notify } from "./state";
 
 const SAVE_DELAY_MS = 200;
@@ -63,18 +64,67 @@ function showDefault(): void {
   const add = (code: ModuleCode, position?: object): void => {
     dock!.addPanel({ id: code, component: code, title: t.title[code], ...position });
   };
-  add("SOURCES");
-  add("AIDE", {
-    position: { referencePanel: "SOURCES", direction: "right" },
-    initialWidth: Math.round(dock!.width * 0.36),
+  const { width, height } = dock!;
+  add("GRAPH", { params: parseParams({ link: 1 }) });
+  add("DOM", {
+    params: parseParams({ link: 1 }),
+    position: { referencePanel: "GRAPH", direction: "right" },
   });
-  add("DIAG", { position: { referencePanel: "SOURCES", direction: "below" } });
-  dock!.getPanel("SOURCES")?.api.setActive();
+  add("TAPE", {
+    params: parseParams({ link: 1 }),
+    position: { referencePanel: "DOM", direction: "right" },
+  });
+  add("SOURCES", {
+    position: { referencePanel: "GRAPH", direction: "below" },
+    initialHeight: Math.round(height * 0.32),
+  });
+  add("AIDE", { position: { referencePanel: "SOURCES" }, inactive: true });
+  add("DIAG", { position: { referencePanel: "SOURCES" }, inactive: true });
+  // De gauche à droite : chaque réglage prend ou rend sa place à la colonne suivante.
+  dock!.getPanel("GRAPH")?.api.setSize({ width: Math.round(width * 0.49) });
+  dock!.getPanel("DOM")?.api.setSize({ width: Math.round(width * 0.27) });
+  dock!.getPanel("GRAPH")?.api.setActive();
 }
 
 export function retitlePanels(): void {
-  const t = dictionary();
-  for (const p of dock?.panels ?? []) p.api.setTitle(t.title[p.id as ModuleCode]);
+  for (const p of dock?.panels ?? []) p.api.setTitle(titleOf(p));
+}
+
+function codeOf(p: IDockviewPanel): ModuleCode {
+  return p.view.contentComponent as ModuleCode;
+}
+function titleOf(p: IDockviewPanel): string {
+  const code = codeOf(p);
+  const title = dictionary().title[code];
+  if (!isMarket(code)) return title;
+  const { symbol, interval } = parseParams(p.params);
+  return `${SYMBOLS[symbol][0]}${code === "GRAPH" ? ` ${interval}` : ""} · ${title}`;
+}
+function isMarket(code: ModuleCode): boolean {
+  return MODULES.some((m) => m.code === code && m.market);
+}
+
+/** Change les réglages d'un panneau, et le symbole ou la période de son groupe. */
+export function updatePanel(id: string, change: Partial<MarketParams>): void {
+  const panel = dock?.getPanel(id);
+  if (!dock || !panel) return;
+  const next = parseParams({ ...parseParams(panel.params), ...change });
+  const others = dock.panels.filter(
+    (p) => p !== panel && isMarket(codeOf(p)) && parseParams(p.params).link === next.link,
+  );
+  if (next.link > 0 && change.link && others[0]) {
+    // En rejoignant un groupe, le panneau prend ce que le groupe montre.
+    const { symbol, interval } = parseParams(others[0].params);
+    Object.assign(next, { symbol, interval });
+  }
+  const targets: [IDockviewPanel, MarketParams][] = [[panel, next]];
+  if (next.link > 0) {
+    const { symbol, interval } = next;
+    for (const p of others) targets.push([p, { ...parseParams(p.params), symbol, interval }]);
+  }
+  for (const [p, params] of targets) p.api.updateParameters({ ...params });
+  retitlePanels();
+  scheduleSave();
 }
 
 function scheduleSave(): void {
@@ -111,14 +161,23 @@ export function flush(): Promise<void> {
   return queue;
 }
 
-export function openPanel(code: ModuleCode): void {
+/** Rejoint le panneau qui montre déjà ce qui est demandé, ou l'ouvre. */
+export function openPanel(code: ModuleCode, wanted: Partial<MarketParams> = {}): void {
   if (!dock) return;
-  const existing = dock.getPanel(code);
+  const existing = dock.panels.find((p) => {
+    const params = parseParams(p.params);
+    const same = (key: "symbol" | "interval") => !wanted[key] || wanted[key] === params[key];
+    return codeOf(p) === code && same("symbol") && (code !== "GRAPH" || same("interval"));
+  });
   if (existing) {
     if (dock.hasMaximizedGroup() && !existing.api.isMaximized()) dock.exitMaximizedGroup();
     existing.api.setActive();
   } else {
-    dock.addPanel({ id: code, component: code, title: dictionary().title[code] });
+    let id: string = code;
+    for (let n = 2; dock.getPanel(id); n++) id = `${code}-${n}`;
+    const params = isMarket(code) ? { params: { ...parseParams(wanted) } } : {};
+    dock.addPanel({ id, component: code, title: dictionary().title[code], ...params });
+    retitlePanels();
   }
   focusActivePanel();
 }
@@ -127,7 +186,7 @@ export function openPanel(code: ModuleCode): void {
 export function focusActivePanel(): void {
   if (app.get().commandText !== null) return;
   const id = dock?.activePanel?.id;
-  if (id) document.querySelector<HTMLElement>(`[data-panel="${id}"]`)?.focus();
+  if (id) document.querySelector<HTMLElement>(`[data-id="${id}"]`)?.focus();
 }
 
 export function closePanel(): void {

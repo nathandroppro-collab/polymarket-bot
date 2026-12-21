@@ -1,7 +1,7 @@
-import { DENSITIES, THEMES } from "@orvane/ui";
+import { DENSITIES, PALETTES, THEMES } from "@orvane/ui";
 import { useState } from "react";
 import type { PanelModule } from "../modules";
-import { FORMATS, LANGUAGES } from "../settings";
+import { FORMATS, LANGUAGES, RECORDING_LIMITS } from "../settings";
 import { ACTIONS, actionFor, comboFor, comboOf, displayCombo, isAssignable } from "../shortcuts";
 import type { ActionId } from "../shortcuts";
 import { updateSettings, useApp, useT } from "../state";
@@ -129,6 +129,12 @@ function Panel() {
           options={DENSITIES.map((v) => [v, l[v]] as const)}
           onChange={(density) => updateSettings({ density })}
         />
+        <Choice
+          label={l.palette}
+          value={s.palette}
+          options={PALETTES.map((v) => [v, l[v]] as const)}
+          onChange={(palette) => updateSettings({ palette })}
+        />
       </fieldset>
       <fieldset>
         <legend>{l.region}</legend>
@@ -150,6 +156,27 @@ function Panel() {
           options={FORMATS.map((f) => [f, `${(1234567.89).toLocaleString(f)}  (${f})`] as const)}
           onChange={(format) => updateSettings({ format })}
         />
+      </fieldset>
+      <fieldset>
+        <legend>{l.recording}</legend>
+        <Choice
+          label={l.recordTrades}
+          value={s.recording.enabled ? "on" : "off"}
+          options={[
+            ["on", l.on],
+            ["off", l.off],
+          ]}
+          onChange={(v) => updateSettings({ recording: { ...s.recording, enabled: v === "on" } })}
+        />
+        <Choice
+          label={l.limit}
+          value={String(s.recording.maxGigabytes)}
+          options={RECORDING_LIMITS.map((g) => [String(g), `${g} ${l.gigabytes}`] as const)}
+          onChange={(v) =>
+            updateSettings({ recording: { ...s.recording, maxGigabytes: Number(v) } })
+          }
+        />
+        <p className="dim">{l.recordingNote}</p>
       </fieldset>
       <Shortcuts />
     </>

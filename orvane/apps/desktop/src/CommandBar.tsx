@@ -3,6 +3,7 @@ import { commands, execute } from "./commands/run";
 import { score } from "./commands/search";
 import { focusActivePanel } from "./dock";
 import type { Dictionary } from "./i18n";
+import { findSymbol, parseMarketArgs } from "./market/instruments";
 import { app, useApp, useT } from "./state";
 
 interface Suggestion {
@@ -22,12 +23,26 @@ function suggest(text: string, t: Dictionary, workspaces: string[], history: str
       ...rest.map((c) => ({ line: c.code, label: t.title[c.code], ready: !c.takesArgs })),
     ];
   }
-  const [head = "", ...tail] = query.split(/\s+/);
+  const words = query.split(/\s+/);
+  // « BTC GRAPH 5m » se cherche comme « GRAPH BTC 5m », et garde sa forme.
+  const symbol = words.length > 1 && findSymbol(words[0]!) ? words.shift()!.toUpperCase() : "";
+  const [head = "", ...tail] = words;
   const args = tail.join(" ");
   const ranked: (Suggestion & { rank: number })[] = [];
   for (const c of commands()) {
     const rank = score(head, [c.code, ...c.aliases], t.title[c.code]);
-    if (rank === 0 || (args && !(c.takesArgs && rank === 100))) continue;
+    if (rank === 0 || (symbol && !c.market)) continue;
+    if (c.market && (symbol || args)) {
+      if (parseMarketArgs(`${symbol} ${args}`) && (rank === 100 || !args))
+        ranked.push({
+          line: [symbol, c.code, args].filter(Boolean).join(" "),
+          label: t.title[c.code],
+          ready: true,
+          rank,
+        });
+      continue;
+    }
+    if (args && !(c.takesArgs && rank === 100)) continue;
     ranked.push({
       line: args ? `${c.code} ${args}` : c.code,
       label: t.title[c.code],
@@ -43,6 +58,14 @@ function suggest(text: string, t: Dictionary, workspaces: string[], history: str
       }
     }
   }
+  if (!symbol && !args && findSymbol(head))
+    for (const c of commands().filter((x) => x.market))
+      ranked.push({
+        line: `${head.toUpperCase()} ${c.code}`,
+        label: t.title[c.code],
+        ready: true,
+        rank: c.code === "GRAPH" ? 102 : 101,
+      });
   return ranked.sort((a, b) => b.rank - a.rank);
 }
 

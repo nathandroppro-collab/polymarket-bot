@@ -1,0 +1,26 @@
+[package]
+name = "orvane-recorder"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+orvane-core.workspace = true
+bytes = "1"
+parquet = { version = "60", default-features = false, features = ["zstd"] }
+thiserror.workspace = true
+time = "0.3"
+
+[dev-dependencies]
+orvane-book.workspace = true
+orvane-connectors.workspace = true
+orvane-orderflow.workspace = true
+crossbeam-channel.workspace = true
+reqwest = { version = "0.13", features = ["json", "query"] }
+serde_json.workspace = true
+tempfile = "3"
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync", "time"] }
+
+[lints]
+workspace = true

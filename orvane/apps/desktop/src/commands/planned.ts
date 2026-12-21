@@ -3,9 +3,6 @@
  * dans aucun menu ; si on les tape, la barre indique la phase prévue.
  */
 export const PLANNED: Readonly<Record<string, number>> = {
-  GRAPH: 1,
-  TAPE: 1,
-  DOM: 1,
   FLOW: 2,
   HEAT: 2,
   PROFIL: 2,

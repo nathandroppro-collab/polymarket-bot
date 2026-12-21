@@ -12,6 +12,7 @@
   },
   "dependencies": {
     "@fontsource/ibm-plex-sans-condensed": "^5.3.1",
+    "@orvane/renderer": "workspace:*",
     "@orvane/ui": "workspace:*",
     "@tauri-apps/api": "^2.13.0",
     "dockview-react": "^8.11.1",

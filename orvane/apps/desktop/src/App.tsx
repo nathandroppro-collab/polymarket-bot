@@ -1,4 +1,4 @@
-import { DockviewReact, type DockviewTheme } from "dockview-react";
+import { DockviewReact, type DockviewTheme, type IDockviewPanelProps } from "dockview-react";
 import { useEffect, useState } from "react";
 import { backend } from "./backend";
 import { CommandBar } from "./CommandBar";
@@ -6,6 +6,7 @@ import { activate, attachDock, retitlePanels } from "./dock";
 import { formatTime, zoneLabel } from "./format";
 import { errorText } from "./i18n";
 import { listenKeyboard } from "./keyboard";
+import { SOURCE_NAME, useStatus, watchStatus } from "./market/status";
 import { MODULES } from "./modules";
 import { comboFor, displayCombo } from "./shortcuts";
 import { app, dictionary, dismiss, notify, useApp, useT } from "./state";
@@ -13,11 +14,16 @@ import { app, dictionary, dismiss, notify, useApp, useT } from "./state";
 const THEME: DockviewTheme = { name: "orvane", className: "orvane-dock", gap: 1 };
 
 const PANELS = Object.fromEntries(
-  MODULES.map(({ code, Panel }) => [
+  MODULES.map(({ code, Panel, market }) => [
     code,
-    () => (
-      <div className="panel" data-panel={code} tabIndex={-1}>
-        <Panel />
+    ({ api, params }: IDockviewPanelProps<Record<string, unknown>>) => (
+      <div
+        className={market ? "panel flush" : "panel"}
+        data-panel={code}
+        data-id={api.id}
+        tabIndex={-1}
+      >
+        <Panel id={api.id} params={params} />
       </div>
     ),
   ]),
@@ -80,7 +86,19 @@ function Clock() {
   }, []);
   return (
     <span>
-      <time>{formatTime(now, settings, true)}</time> {zoneLabel(now, settings)}
+      <time>{formatTime(now, settings, "full")}</time> {zoneLabel(now, settings)}
+    </span>
+  );
+}
+
+function Source() {
+  const t = useT();
+  const status = useStatus((s) => s.status);
+  if (!status) return <span>{t.noSource}</span>;
+  const { connection } = status;
+  return (
+    <span className={connection === "interrupted" ? "alert" : ""} data-connection={connection}>
+      {SOURCE_NAME} : {t.connection[connection]}
     </span>
   );
 }
@@ -91,7 +109,7 @@ function Status() {
   const settings = useApp((s) => s.settings);
   return (
     <footer>
-      <span>{t.noSource}</span>
+      <Source />
       <span className={save.kind === "failed" ? "bad" : ""} data-save={save.kind}>
         {save.kind === "idle" && t.notSaved}
         {save.kind === "saving" && t.saving}
@@ -108,11 +126,17 @@ export function App() {
   const notices = useApp((s) => s.notices);
   const commandText = useApp((s) => s.commandText);
   useEffect(listenKeyboard, []);
+  useEffect(watchStatus, []);
   useEffect(retitlePanels, [t]);
 
   return (
     <>
       <Header />
+      {backend.testData && (
+        <p className="test-data" role="status">
+          {t.testData}
+        </p>
+      )}
       {notices.map((n) => (
         <div className="notice" role="alert" key={n.id}>
           <p>{n.text}</p>

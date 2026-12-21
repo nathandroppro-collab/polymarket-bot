@@ -33,6 +33,14 @@ pub enum Source {
     BinanceSpot,
 }
 
+impl Source {
+    pub const fn code(self) -> &'static str {
+        match self {
+            Self::BinanceSpot => "binance-spot",
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Quality {
     Live,
@@ -90,4 +98,108 @@ pub struct BookDelta {
     pub first_sequence: u64,
     pub bids: Vec<Level>,
     pub asks: Vec<Level>,
+}
+
+/// Barre temporelle. `meta.sequence` est l'identifiant de la dernière
+/// transaction incluse, ce qui permet de la compléter sans double compte.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Bar {
+    pub meta: Meta,
+    pub interval: Interval,
+    pub start_ns: i64,
+    pub open: Price,
+    pub high: Price,
+    pub low: Price,
+    pub close: Price,
+    pub buy: Qty,
+    pub sell: Qty,
+    pub trades: u64,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Interval {
+    M1,
+    M5,
+    M15,
+    H1,
+    H4,
+    D1,
+}
+
+impl Interval {
+    pub const ALL: [Self; 6] = [Self::M1, Self::M5, Self::M15, Self::H1, Self::H4, Self::D1];
+
+    pub const fn code(self) -> &'static str {
+        match self {
+            Self::M1 => "1m",
+            Self::M5 => "5m",
+            Self::M15 => "15m",
+            Self::H1 => "1h",
+            Self::H4 => "4h",
+            Self::D1 => "1d",
+        }
+    }
+
+    pub fn from_code(code: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|i| i.code() == code)
+    }
+
+    pub const fn nanos(self) -> i64 {
+        let minutes = match self {
+            Self::M1 => 1,
+            Self::M5 => 5,
+            Self::M15 => 15,
+            Self::H1 => 60,
+            Self::H4 => 240,
+            Self::D1 => 1440,
+        };
+        minutes * 60 * 1_000_000_000
+    }
+
+    /// Début de la barre qui contient cet instant, aligné sur UTC.
+    pub const fn start_of(self, ts_ns: i64) -> i64 {
+        ts_ns.div_euclid(self.nanos()) * self.nanos()
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ConnectionState {
+    Connecting,
+    Live,
+    Interrupted { reason: String },
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Stream {
+    Trades,
+    Book,
+}
+
+/// Perte constatée dans un flux numéroté. Elle est toujours signalée.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Gap {
+    pub instrument: InstrumentId,
+    pub stream: Stream,
+    pub missing: u64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Event {
+    /// Instruments ouverts par la source, avant toute autre donnée.
+    Instruments(Vec<Instrument>),
+    Trade(Trade),
+    BookSnapshot(BookSnapshot),
+    BookDelta(BookDelta),
+    Bar(Bar),
+    /// Barres closes, de la plus ancienne à la plus récente.
+    History(InstrumentId, Interval, Vec<Bar>),
+    Gap(Gap),
+    Connection(Source, ConnectionState),
+}
+
+/// Heure du système, en nanosecondes depuis 1970.
+pub fn now_ns() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| i64::try_from(d.as_nanos()).unwrap_or(i64::MAX))
 }

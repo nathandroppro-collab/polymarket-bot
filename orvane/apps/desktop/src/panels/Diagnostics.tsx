@@ -2,6 +2,8 @@ import { useEffect, useState, type ReactNode } from "react";
 import { backend, type ChannelResult, type Diagnostics } from "../backend";
 import { formatNumber } from "../format";
 import { detectGraphics, measureFrames, type Graphics } from "../measure";
+import { display, feedFailure, resetDisplay } from "../market/feed";
+import { useStatus } from "../market/status";
 import type { PanelModule } from "../modules";
 import { useApp, useT } from "../state";
 
@@ -23,6 +25,74 @@ function Line({ label, children }: { label: string; children: ReactNode }) {
       <td className="dim">{label}</td>
       <td className="value">{children}</td>
     </tr>
+  );
+}
+
+function Market() {
+  const t = useT();
+  const d = t.diag;
+  const settings = useApp((s) => s.settings);
+  // Relu à chaque état du moteur, soit une fois par seconde.
+  const status = useStatus((s) => s.status);
+  const n = (value: number, digits = 0) => formatNumber(value, settings, digits);
+  const pair = (s: (typeof display)["latency"], high: number) =>
+    s.size > 0 && `${n(s.percentile(0.5), 1)} / ${n(s.percentile(high), 1)} ms`;
+  const recording = status?.recording;
+  const failure = feedFailure();
+  const apis = [...document.querySelectorAll<HTMLElement>("[data-api]")].map((e) => e.dataset.api);
+  return (
+    <>
+      <table>
+        <caption>{d.market}</caption>
+        <tbody>
+          {!status && <Line label={t.sources.state}>{d.desktopOnly}</Line>}
+          {status && recording && (
+            <>
+              <Line label={d.memory}>
+                {status.memoryBytes !== null && `${n(status.memoryBytes / 1048576)} Mio`}
+              </Line>
+              <Line label={d.events}>{n(status.events)}</Line>
+              <Line label={d.queue}>
+                {n(status.queue)} / {n(status.queueMax)} ({n(status.queueCapacity)})
+              </Line>
+              <Line label={d.recorderQueue}>{n(status.recorderQueue)}</Line>
+              <Line label={d.recording}>
+                {recording.enabled
+                  ? d.recordingValue(
+                      n(recording.events),
+                      n(recording.bytes / 1e6, 1),
+                      n(recording.maxBytes / 1e9),
+                    )
+                  : d.recordingOff}
+                {recording.lost > 0 && (
+                  <span className="bad"> {d.recordingLost(n(recording.lost))}</span>
+                )}
+                {recording.error && <span className="bad"> {recording.error}</span>}
+              </Line>
+              <Line label={d.directory}>{recording.directory}</Line>
+            </>
+          )}
+        </tbody>
+      </table>
+      <table data-display>
+        <caption>{d.display}</caption>
+        <tbody>
+          {display.frameGap.size === 0 ? (
+            <Line label={d.frame}>{d.noDisplay}</Line>
+          ) : (
+            <>
+              <Line label={d.frame}>{pair(display.frameGap, 0.99)}</Line>
+              <Line label={d.draw}>{pair(display.drawCost, 0.99)}</Line>
+              <Line label={d.latency}>{pair(display.latency, 0.95)}</Line>
+              <Line label={d.request}>{pair(display.request, 0.99)}</Line>
+              {apis[0] && <Line label={d.renderer}>{apis[0]}</Line>}
+            </>
+          )}
+        </tbody>
+      </table>
+      {failure && <p className="bad">{failure}</p>}
+      <button onClick={resetDisplay}>{d.resetDisplay}</button>
+    </>
   );
 }
 
@@ -63,6 +133,9 @@ function Panel() {
     <>
       {infoError && <p className="bad">{infoError}</p>}
       <div className="columns">
+        <div>
+          <Market />
+        </div>
         <table>
           <caption>{d.app}</caption>
           <tbody>

@@ -49,7 +49,7 @@ export function dismiss(id: string): void {
 }
 
 function showAppearance(s: Settings): void {
-  applyAppearance(document.documentElement, s.theme, s.density);
+  applyAppearance(document.documentElement, s);
   document.documentElement.lang = s.language;
 }
 

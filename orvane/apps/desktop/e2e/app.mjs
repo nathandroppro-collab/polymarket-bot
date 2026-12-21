@@ -2,7 +2,7 @@
 // ouverture, arrêt brutal, restauration, mesure, fermeture normale.
 // Usage : node app.mjs [chemin du programme]
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
@@ -20,8 +20,9 @@ mkdirSync(captures, { recursive: true });
 
 const env = { ...process.env, ORVANE_DATA_DIR: data };
 const { connect } = windows ? await import("./webview2.mjs") : await import("./webkit.mjs");
-const app = await connect(binary, env);
-const { js, keys } = app;
+let app = await connect(binary, env);
+const js = (...args) => app.js(...args);
+const keys = (...strokes) => app.keys(...strokes);
 const tabs = () => js(`[...document.querySelectorAll(".dv-tab")].map(t => t.textContent).sort()`);
 
 async function until(what, check, ms = 15000) {
@@ -80,11 +81,43 @@ function alive(id) {
   }
 }
 
+const MARKET = ["BTC 1m · Graphique", "BTC · Carnet d'ordres", "BTC · Transactions"];
+const qualities = () =>
+  js(`[...document.querySelectorAll(".market")].map(m =>
+    m.querySelector(".quality").dataset.quality + (m.querySelector(".missing strong") ? " non connectée" : ""))`);
+
+/** Soit les trois panneaux sont en direct, soit ils disent qu'ils ne le sont pas. */
+async function market() {
+  let seen = [];
+  const all = (q) => seen.length === 3 && seen.every((s) => s === q);
+  await until(
+    "état du marché",
+    async () => {
+      seen = await qualities();
+      return all("live") || all("none non connectée");
+    },
+    60000,
+  );
+  console.log(`  ok  marché : ${seen.join(", ")}`);
+  if (!all("live")) {
+    if (process.env.ORVANE_E2E_MARKET) throw new Error("La source devait être joignable");
+    return false;
+  }
+  await sleep(3000);
+  await capture("marche");
+  return true;
+}
+const recorded = () =>
+  existsSync(join(data, "marche"))
+    ? readdirSync(join(data, "marche"), { recursive: true }).filter((f) => f.endsWith(".parquet"))
+    : [];
+
 let failed = false;
 try {
   console.log("1. Premier lancement");
   console.log(`      ouverture vue du pilote : ${Math.round(await open())} ms`);
-  await same("trois panneaux d'origine", tabs, ["Aide", "Diagnostic", "Sources de données"]);
+  await same("panneaux d'origine", tabs, ["Aide", ...MARKET, "Diagnostic", "Sources de données"]);
+  const online = await market();
   await command("espace or");
   await same(
     "nouvel espace actif",
@@ -95,7 +128,7 @@ try {
   await command("theme");
   await command("diag");
   await keys([["Control"], "w"]);
-  const expected = ["Aide", "Espaces de travail", "Sources de données"];
+  const expected = ["Aide", ...MARKET, "Espaces de travail", "Sources de données"];
   await same("disposition modifiée", tabs, expected);
   await saved();
   await sleep(500);
@@ -120,7 +153,7 @@ try {
 
   console.log("3. Diagnostic");
   await command("diag");
-  await js(`(document.querySelector("[data-panel=DIAG] button").click(), true)`);
+  await js(`([...document.querySelectorAll("[data-panel=DIAG] button")].at(-1).click(), true)`);
   await until(
     "mesure",
     () => js(`document.querySelector("[data-run]").dataset.run === "done"`),
@@ -146,6 +179,28 @@ try {
   await sleep(1000);
   await open();
   await same("dernière modification conservée", tabs, expected);
+  if (online) {
+    const files = recorded().map((f) => /symbol=(\w+).*[\\/](\w+)-\d+/.exec(f).slice(1).join(" "));
+    const wanted = ["BTCUSDT book", "BTCUSDT trades", "ETHUSDT book", "ETHUSDT trades"];
+    for (const w of wanted) if (!files.includes(w)) throw new Error(`Enregistrement absent : ${w}`);
+    console.log(`  ok  enregistrement écrit à la fermeture : ${files.length} fichiers`);
+  }
+  await app.close();
+
+  console.log("5. Sans réseau");
+  await app.stop();
+  await sleep(1000);
+  // Un relais inexistant : toute connexion est refusée.
+  const nowhere = "http://127.0.0.1:9";
+  app = await connect(binary, { ...env, HTTPS_PROXY: nowhere, https_proxy: nowhere });
+  await open();
+  await same("aucune donnée inventée", qualities, Array(2).fill("none non connectée"));
+  await same(
+    "la coupure est affichée",
+    () => js(`document.querySelector("footer [data-connection]").dataset.connection`),
+    "interrupted",
+  );
+  await capture("sans-reseau");
   await app.close();
   console.log("Tout est validé.");
 } catch (e) {
