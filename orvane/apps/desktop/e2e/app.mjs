@@ -1,7 +1,7 @@
 // Test de bout en bout sur l'application compilée, sans simulation :
 // ouverture, arrêt brutal, restauration, mesure, fermeture normale.
 // Usage : node app.mjs [chemin du programme]
-import { spawn, spawnSync } from "node:child_process";
+import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -18,27 +18,10 @@ const data = mkdtempSync(join(tmpdir(), "orvane-e2e-"));
 const captures = join(import.meta.dirname, "../e2e-captures");
 mkdirSync(captures, { recursive: true });
 
-const driverArgs = process.env.NATIVE_DRIVER ? ["--native-driver", process.env.NATIVE_DRIVER] : [];
-const driver = spawn("tauri-driver", driverArgs, {
-  stdio: "inherit",
-  env: { ...process.env, ORVANE_DATA_DIR: data },
-});
-
-const CTRL = "\uE009";
-const ENTER = "\uE007";
-let session = "";
-
-async function call(method, path, body) {
-  const r = await fetch(`http://127.0.0.1:4444${path}`, {
-    method,
-    ...(body && { body: JSON.stringify(body), headers: { "content-type": "application/json" } }),
-  });
-  const { value } = await r.json();
-  if (!r.ok) throw new Error(`${method} ${path} : ${value?.error} ${value?.message}`);
-  return value;
-}
-const js = (script, ...args) =>
-  call("POST", `/session/${session}/execute/sync`, { script: `return (${script})`, args });
+const env = { ...process.env, ORVANE_DATA_DIR: data };
+const { connect } = windows ? await import("./webview2.mjs") : await import("./webkit.mjs");
+const app = await connect(binary, env);
+const { js, keys } = app;
 const tabs = () => js(`[...document.querySelectorAll(".dv-tab")].map(t => t.textContent).sort()`);
 
 async function until(what, check, ms = 15000) {
@@ -68,48 +51,25 @@ async function same(what, read, expected) {
 
 async function open() {
   const start = performance.now();
-  const s = await call("POST", "/session", {
-    capabilities: {
-      alwaysMatch: windows
-        ? { browserName: "wry", "tauri:options": { application: binary } }
-        : { "tauri:options": { application: binary } },
-    },
-  });
-  session = s.sessionId;
+  await until("ouverture", () => app.open());
   await until("premier affichage", async () => (await tabs()).length > 0);
   return performance.now() - start;
 }
 const pid = () =>
-  call("POST", `/session/${session}/execute/async`, {
-    script: `const done = arguments[0];
-      window.__TAURI_INTERNALS__.invoke("diagnostics").then(d => done(d.processId), e => done(String(e)))`,
-    args: [],
-  });
-async function keys(...strokes) {
-  const actions = strokes.flatMap(([mods, key]) => [
-    ...mods.map((value) => ({ type: "keyDown", value })),
-    { type: "keyDown", value: key },
-    { type: "keyUp", value: key },
-    ...mods.map((value) => ({ type: "keyUp", value })),
-  ]);
-  await call("POST", `/session/${session}/actions`, {
-    actions: [{ type: "key", id: "k", actions }],
-  });
-}
+  js(`window.__TAURI_INTERNALS__.invoke("diagnostics").then(d => d.processId, String)`);
 /** Frappe directe : le premier caractère ouvre la barre. */
 async function command(line) {
   await keys(...[...line].map((c) => [[], c]));
   await until("texte saisi", () =>
     js(`document.querySelector(".command input")?.value.toLowerCase() === arguments[0]`, line),
   );
-  await keys([[], ENTER]);
+  await keys([[], "Enter"]);
   await until("barre fermée", () => js(`!document.querySelector(".command")`));
 }
 const saved = () =>
   until("enregistrement", () => js(`!!document.querySelector("footer [data-save=saved]")`));
 async function capture(name) {
-  const png = await call("GET", `/session/${session}/screenshot`);
-  writeFileSync(join(captures, `${name}.png`), Buffer.from(png, "base64"));
+  writeFileSync(join(captures, `${name}.png`), await app.screenshot());
 }
 function alive(id) {
   try {
@@ -122,8 +82,6 @@ function alive(id) {
 
 let failed = false;
 try {
-  await until("tauri-driver", () => call("GET", "/status"));
-
   console.log("1. Premier lancement");
   console.log(`      ouverture vue du pilote : ${Math.round(await open())} ms`);
   await same("trois panneaux d'origine", tabs, ["Aide", "Diagnostic", "Sources de données"]);
@@ -136,7 +94,7 @@ try {
   await command("espaces");
   await command("theme");
   await command("diag");
-  await keys([[CTRL], "w"]);
+  await keys([["Control"], "w"]);
   const expected = ["Aide", "Espaces de travail", "Sources de données"];
   await same("disposition modifiée", tabs, expected);
   await saved();
@@ -148,7 +106,7 @@ try {
   if (!Number.isInteger(first)) throw new Error(`Processus inconnu : ${first}`);
   process.kill(first, "SIGKILL");
   await until("processus arrêté", () => !alive(first));
-  await call("DELETE", `/session/${session}`).catch(() => undefined);
+  await app.close();
   await sleep(1000);
   await open();
   await same("panneaux restaurés", tabs, expected);
@@ -184,19 +142,19 @@ try {
     spawnSync("wmctrl", ["-F", "-c", "Orvane"], { stdio: "inherit" });
   }
   await until("fenêtre fermée", () => !alive(second));
-  await call("DELETE", `/session/${session}`).catch(() => undefined);
+  await app.close();
   await sleep(1000);
   await open();
   await same("dernière modification conservée", tabs, expected);
-  await call("DELETE", `/session/${session}`);
+  await app.close();
   console.log("Tout est validé.");
 } catch (e) {
   failed = true;
   console.error(e);
   await capture("echec").catch(() => undefined);
-  await call("DELETE", `/session/${session}`).catch(() => undefined);
+  await app.close();
 } finally {
-  driver.kill();
+  await app.stop();
   await sleep(300);
   rmSync(data, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
 }
