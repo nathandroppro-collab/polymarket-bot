@@ -2,6 +2,7 @@
 
 mod commands;
 
+use std::path::PathBuf;
 use std::sync::Mutex;
 use std::time::Instant;
 
@@ -16,6 +17,12 @@ pub struct App {
 
 fn main() {
     let started = Instant::now();
+    let data_dir = std::env::var_os("ORVANE_DATA_DIR").map(PathBuf::from);
+    // Le nom est joint au dossier de configuration ; un chemin absolu le remplace.
+    let window_state = match data_dir.as_deref().map(std::path::absolute) {
+        Some(Ok(dir)) => dir.join("fenetre.json").display().to_string(),
+        _ => "fenetre.json".to_owned(),
+    };
     let result = tauri::Builder::default()
         // Deux instances écriraient dans la même base : la seconde rend la main
         // à la première. Ce module doit être enregistré avant les autres.
@@ -25,10 +32,14 @@ fn main() {
                 let _ = w.set_focus();
             }
         }))
-        .plugin(tauri_plugin_window_state::Builder::default().build())
+        .plugin(
+            tauri_plugin_window_state::Builder::default()
+                .with_filename(window_state)
+                .build(),
+        )
         .setup(move |app| {
-            let dir = match std::env::var_os("ORVANE_DATA_DIR") {
-                Some(dir) => dir.into(),
+            let dir = match data_dir {
+                Some(dir) => dir,
                 None => app.path().app_data_dir()?,
             };
             let opened = Store::open_or_recover(&dir.join("orvane.db"))?;
