@@ -1,0 +1,32 @@
+name: Orvane diagnostic Windows
+on: { push: { paths: [".github/workflows/orvane-debug.yml"] } }
+permissions: { contents: read, actions: read }
+jobs:
+  debug:
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { name: orvane-Windows, run-id: 50909961579, github-token: "${{ github.token }}" }
+      - shell: pwsh
+        run: |
+          $s = Get-ChildItem -Recurse *-setup.exe | Select-Object -First 1
+          Start-Process $s.FullName -ArgumentList '/S' -Wait
+          $app = "$env:LOCALAPPDATA\Orvane\orvane.exe"; Get-Item $app | Format-List FullName, Length
+          & "$env:EDGEWEBDRIVER\msedgedriver.exe" --version
+          Get-ChildItem 'C:\Program Files (x86)\Microsoft\EdgeWebView\Application' | Select-Object Name
+          $env:ORVANE_DATA_DIR = "$env:RUNNER_TEMP\d1"
+          echo '--- lancement direct avec port de débogage'
+          $env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = '--remote-debugging-port=9222'
+          $p = Start-Process $app -PassThru; Start-Sleep 8
+          echo "terminé: $($p.HasExited) code: $($p.ExitCode)"; Get-ChildItem $env:ORVANE_DATA_DIR
+          Get-CimInstance Win32_Process -Filter "Name='msedgewebview2.exe'" | Select-Object -First 1 -ExpandProperty CommandLine
+          try { (Invoke-WebRequest http://127.0.0.1:9222/json -TimeoutSec 5).Content } catch { echo "CDP: $_" }
+          if (-not $p.HasExited) { Stop-Process $p }; Start-Sleep 2
+          Remove-Item Env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS
+          echo '--- msedgedriver seul'
+          $env:ORVANE_DATA_DIR = "$env:RUNNER_TEMP\d2"
+          $d = Start-Process "$env:EDGEWEBDRIVER\msedgedriver.exe" -ArgumentList '--port=4445','--verbose',"--log-path=$env:RUNNER_TEMP\e.log" -PassThru; Start-Sleep 2
+          $b = @{capabilities=@{alwaysMatch=@{browserName='webview2';'ms:edgeOptions'=@{binary=$app;args=@()}}}} | ConvertTo-Json -Depth 9
+          try { (Invoke-WebRequest http://127.0.0.1:4445/session -Method Post -Body $b -ContentType application/json).Content } catch { echo "session: $($_.ErrorDetails.Message)" }
+          Stop-Process $d; Get-Content "$env:RUNNER_TEMP\e.log" -TotalCount 70

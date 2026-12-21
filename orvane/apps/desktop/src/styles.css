@@ -43,6 +43,19 @@ select {
   border-radius: 0;
   padding: 0 var(--pad);
 }
+/* Même dessin dans les trois webviews : WebKitGTK impose sinon le sien. */
+select {
+  appearance: none;
+  padding-right: 22px;
+  background-image:
+    linear-gradient(45deg, transparent 50%, var(--muted) 50%),
+    linear-gradient(-45deg, transparent 50%, var(--muted) 50%);
+  background-size: 5px 5px;
+  background-position:
+    right 12px center,
+    right 7px center;
+  background-repeat: no-repeat;
+}
 button {
   background: var(--raised);
 }

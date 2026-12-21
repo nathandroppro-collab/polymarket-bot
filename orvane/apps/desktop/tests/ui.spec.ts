@@ -29,6 +29,18 @@ test("la frappe directe ouvre la barre et lance une commande", async ({ page }) 
   await expect(page.locator("[data-panel=REGLAGES]")).toBeVisible();
 });
 
+test("une barre rouverte aussitôt garde la saisie", async ({ page }) => {
+  // Retarde les images, comme sur une machine lente.
+  await page.evaluate(() => {
+    window.requestAnimationFrame = (f) => window.setTimeout(() => f(performance.now()), 300);
+  });
+  await command(page, "ESPACES");
+  await expect(bar(page)).toHaveCount(0);
+  await page.keyboard.press("d");
+  await page.waitForTimeout(500);
+  await expect(bar(page)).toBeFocused();
+});
+
 test("une commande future ou inconnue s'explique sans ouvrir de panneau", async ({ page }) => {
   const before = await page.locator(".dv-tab").count();
   await command(page, "XAUUSD FLOW");

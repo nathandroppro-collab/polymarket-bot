@@ -123,7 +123,9 @@ export function openPanel(code: ModuleCode): void {
   focusActivePanel();
 }
 
+/** Sans effet si la barre est ouverte : elle garde la saisie en cours. */
 export function focusActivePanel(): void {
+  if (app.get().commandText !== null) return;
   const id = dock?.activePanel?.id;
   if (id) document.querySelector<HTMLElement>(`[data-panel="${id}"]`)?.focus();
 }
