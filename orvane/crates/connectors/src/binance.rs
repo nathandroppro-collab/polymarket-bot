@@ -36,7 +36,7 @@ const SOURCE: Source = Source::BinanceSpot;
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
     #[error("réseau : {0}")]
-    Http(#[from] reqwest::Error),
+    Http(#[source] reqwest::Error),
     #[error("WebSocket : {0}")]
     WebSocket(#[from] reqwest_websocket::Error),
     #[error("message illisible : {0}")]
@@ -53,6 +53,13 @@ pub enum Error {
     Closed,
     #[error("instrument inconnu : {0}")]
     UnknownSymbol(String),
+}
+
+impl From<reqwest::Error> for Error {
+    /// L'adresse complète rendrait le message illisible dans un panneau.
+    fn from(e: reqwest::Error) -> Self {
+        Self::Http(e.without_url())
+    }
 }
 
 pub fn client() -> Result<reqwest::Client, Error> {

@@ -2,7 +2,13 @@
 import { spawn } from "node:child_process";
 import { setTimeout as sleep } from "node:timers/promises";
 
-const CODES = { Control: "\uE009", Enter: "\uE007" };
+const CODES = {
+  Control: "\uE009",
+  Enter: "\uE007",
+  Shift: "\uE008",
+  Alt: "\uE00A",
+  ArrowLeft: "\uE012",
+};
 
 export async function connect(binary, env) {
   const driver = spawn("tauri-driver", [], { stdio: "inherit", env });
