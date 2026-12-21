@@ -1,0 +1,152 @@
+import { useEffect, useRef, useState } from "react";
+import { commands, execute } from "./commands/run";
+import { score } from "./commands/search";
+import { focusActivePanel } from "./dock";
+import type { Dictionary } from "./i18n";
+import { app, useApp, useT } from "./state";
+
+interface Suggestion {
+  line: string;
+  label: string;
+  /** Faux si la ligne attend encore un argument : Entrée complète au lieu de lancer. */
+  ready: boolean;
+}
+
+function suggest(text: string, t: Dictionary, workspaces: string[], history: string[]) {
+  const query = text.trim();
+  if (!query) {
+    const recent = history.slice(0, 5).map((line) => ({ line, label: t.recent, ready: true }));
+    const rest = commands().filter((c) => !recent.some((r) => r.line === c.code));
+    return [
+      ...recent,
+      ...rest.map((c) => ({ line: c.code, label: t.title[c.code], ready: !c.takesArgs })),
+    ];
+  }
+  const [head = "", ...tail] = query.split(/\s+/);
+  const args = tail.join(" ");
+  const ranked: (Suggestion & { rank: number })[] = [];
+  for (const c of commands()) {
+    const rank = score(head, [c.code, ...c.aliases], t.title[c.code]);
+    if (rank === 0 || (args && !(c.takesArgs && rank === 100))) continue;
+    ranked.push({
+      line: args ? `${c.code} ${args}` : c.code,
+      label: t.title[c.code],
+      ready: !c.takesArgs || args !== "",
+      rank,
+    });
+    if (c.code === "ESPACE" && rank >= 80) {
+      for (const name of workspaces) {
+        const match = score(args, [name], name);
+        const line = `ESPACE ${name}`;
+        if (match && !ranked.some((r) => r.line === line))
+          ranked.push({ line, label: t.ws.open, ready: true, rank: rank - 1 });
+      }
+    }
+  }
+  return ranked.sort((a, b) => b.rank - a.rank);
+}
+
+export function CommandBar({ initial }: { initial: string }) {
+  const t = useT();
+  const workspaces = useApp((s) => s.workspaces);
+  const history = useApp((s) => s.settings.history);
+  const [text, setText] = useState(initial);
+  const [index, setIndex] = useState(0);
+  const [message, setMessage] = useState<string | null>(null);
+  const input = useRef<HTMLInputElement>(null);
+  const running = useRef(false);
+
+  const items: Suggestion[] = suggest(
+    text,
+    t,
+    workspaces.map((w) => w.name),
+    history,
+  );
+  const current = items[index];
+
+  useEffect(() => input.current?.focus(), []);
+  useEffect(() => {
+    document.getElementById(`cmd-${index}`)?.scrollIntoView({ block: "nearest" });
+  }, [index]);
+
+  const close = () => {
+    app.set({ commandText: null });
+    // Le panneau reprend le focus une fois la barre retirée.
+    requestAnimationFrame(focusActivePanel);
+  };
+  const edit = (value: string) => {
+    setText(value);
+    setIndex(0);
+    setMessage(null);
+  };
+  const run = async (item: Suggestion | undefined) => {
+    if (item && !item.ready) {
+      edit(`${item.line} `);
+      return;
+    }
+    if (running.current) return;
+    running.current = true;
+    const problem = await execute(item?.line ?? text);
+    running.current = false;
+    if (problem) setMessage(problem);
+    else close();
+  };
+
+  const onKeyDown = (e: React.KeyboardEvent) => {
+    if (e.key === "Escape") close();
+    else if (e.key === "ArrowDown") setIndex((i) => Math.min(i + 1, items.length - 1));
+    else if (e.key === "ArrowUp") setIndex((i) => Math.max(i - 1, 0));
+    else if (e.key === "Tab") {
+      if (current) edit(current.ready ? current.line : `${current.line} `);
+    } else if (e.key === "Enter") void run(current);
+    else return;
+    e.preventDefault();
+    e.stopPropagation();
+  };
+
+  return (
+    <div className="veil" onMouseDown={(e) => e.target === e.currentTarget && close()}>
+      <div className="command" role="dialog" aria-label={t.command}>
+        <input
+          ref={input}
+          value={text}
+          onChange={(e) => edit(e.target.value)}
+          onKeyDown={onKeyDown}
+          placeholder={t.commandPlaceholder}
+          aria-label={t.command}
+          role="combobox"
+          aria-expanded={items.length > 0}
+          aria-controls="cmd-list"
+          aria-activedescendant={current ? `cmd-${index}` : undefined}
+          autoComplete="off"
+          spellCheck={false}
+        />
+        {message && (
+          <p className="command-message" role="alert">
+            {message}
+          </p>
+        )}
+        <ul id="cmd-list" role="listbox" aria-label={t.command}>
+          {items.map((item, i) => (
+            <li
+              key={item.line}
+              id={`cmd-${i}`}
+              role="option"
+              aria-selected={i === index}
+              onMouseMove={() => setIndex(i)}
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={() => void run(item)}
+            >
+              <b>
+                {item.line}
+                {!item.ready && <i> &lt;{t.argName}&gt;</i>}
+              </b>
+              <span>{item.label}</span>
+            </li>
+          ))}
+        </ul>
+        <p className="command-hint">{t.commandHint}</p>
+      </div>
+    </div>
+  );
+}

@@ -1,0 +1,174 @@
+import { Channel, invoke, isTauri } from "@tauri-apps/api/core";
+import { getCurrentWindow } from "@tauri-apps/api/window";
+import type { SerializedDockview } from "dockview-react";
+
+export interface Workspace {
+  id: number;
+  name: string;
+  layout: SerializedDockview | null;
+  updatedAtMs: number;
+}
+export interface Loaded {
+  settings: unknown;
+  workspaces: Workspace[];
+  activeId: number;
+  quarantined: string | null;
+}
+export interface Diagnostics {
+  version: string;
+  /** `null` dans un navigateur. */
+  processId: number | null;
+  system: string;
+  webview: string;
+  databasePath: string;
+  databaseBytes: number;
+}
+export interface ChannelResult {
+  bytes: number;
+  seconds: number;
+}
+/** `null` : la mesure n'existe pas hors de l'application de bureau. */
+export interface Backend {
+  desktop: boolean;
+  load(): Promise<Loaded>;
+  saveSettings(settings: unknown): Promise<void>;
+  saveLayout(id: number, layout: SerializedDockview): Promise<number>;
+  keepRejectedLayout(id: number, layout: unknown, reason: string): Promise<void>;
+  createWorkspace(name: string, layout: SerializedDockview | null): Promise<Workspace>;
+  renameWorkspace(id: number, name: string): Promise<void>;
+  deleteWorkspace(id: number): Promise<void>;
+  setActive(id: number): Promise<void>;
+  diagnostics(): Promise<Diagnostics>;
+  uptimeMs(): Promise<number>;
+  channelBenchmark(blocks: number, blockBytes: number): Promise<ChannelResult | null>;
+  toggleFullscreen(): Promise<void>;
+  beforeClose(flush: () => Promise<void>): Promise<void>;
+}
+
+const desktop: Backend = {
+  desktop: true,
+  load: () => invoke("load_state"),
+  saveSettings: (settings) => invoke("save_settings", { settings }),
+  saveLayout: (id, layout) => invoke("save_layout", { id, layout }),
+  keepRejectedLayout: (id, layout, reason) =>
+    invoke("keep_rejected_layout", { id, layout, reason }),
+  createWorkspace: (name, layout) => invoke("create_workspace", { name, layout }),
+  renameWorkspace: (id, name) => invoke("rename_workspace", { id, name }),
+  deleteWorkspace: (id) => invoke("delete_workspace", { id }),
+  setActive: (id) => invoke("set_active_workspace", { id }),
+  diagnostics: () => invoke("diagnostics"),
+  uptimeMs: () => invoke("uptime_ms"),
+  async channelBenchmark(blocks, blockBytes) {
+    const channel = new Channel<ArrayBuffer>();
+    let received = 0;
+    let bytes = 0;
+    const start = performance.now();
+    const done = new Promise<void>((resolve, reject) => {
+      const timeout = setTimeout(() => reject(new Error("CHANNEL_TIMEOUT")), 20_000);
+      channel.onmessage = (block) => {
+        // Lire le numéro de bloc prouve l'ordre et l'intégrité du transport.
+        if (new DataView(block).getUint32(0, true) !== received) reject(new Error("CHANNEL_ORDER"));
+        received += 1;
+        bytes += block.byteLength;
+        if (received === blocks) {
+          clearTimeout(timeout);
+          resolve();
+        }
+      };
+    });
+    await Promise.all([invoke("channel_benchmark", { channel, blocks, blockBytes }), done]);
+    return { bytes, seconds: (performance.now() - start) / 1000 };
+  },
+  async toggleFullscreen() {
+    const w = getCurrentWindow();
+    await w.setFullscreen(!(await w.isFullscreen()));
+  },
+  async beforeClose(flush) {
+    await getCurrentWindow().onCloseRequested(flush);
+  },
+};
+
+/** Même contrat dans un navigateur, pour développer l'interface sans compiler le moteur. */
+function browserBackend(): Backend {
+  const KEY = "orvane.dev";
+  type Db = Omit<Loaded, "quarantined"> & { nextId: number };
+  const read = (): Db => {
+    const text = localStorage.getItem(KEY);
+    if (text) return JSON.parse(text) as Db;
+    const first = { id: 1, name: "Principal", layout: null, updatedAtMs: Date.now() };
+    return { settings: {}, workspaces: [first], activeId: 1, nextId: 2 };
+  };
+  const change = <T>(edit: (db: Db) => T): Promise<T> => {
+    try {
+      const db = read();
+      const result = edit(db);
+      localStorage.setItem(KEY, JSON.stringify(db));
+      return Promise.resolve(result);
+    } catch (e) {
+      return Promise.reject(e instanceof Error ? e : new Error(String(e)));
+    }
+  };
+  const find = (db: Db, id: number): Workspace => {
+    const w = db.workspaces.find((x) => x.id === id);
+    if (!w) throw new Error("WORKSPACE_NOT_FOUND");
+    return w;
+  };
+  const checkName = (db: Db, raw: string, except?: number): string => {
+    const name = raw.trim().split(/\s+/).join(" ");
+    if (!name) throw new Error("NAME_EMPTY");
+    if (Array.from(name).length > 40) throw new Error("NAME_TOO_LONG");
+    if (db.workspaces.some((w) => w.id !== except && w.name.toLowerCase() === name.toLowerCase()))
+      throw new Error("NAME_TAKEN");
+    return name;
+  };
+  return {
+    desktop: false,
+    load: () => Promise.resolve({ ...read(), quarantined: null }),
+    saveSettings: (settings) => change((db) => void (db.settings = settings)),
+    saveLayout: (id, layout) =>
+      change((db) => {
+        const w = find(db, id);
+        w.layout = layout;
+        return (w.updatedAtMs = Date.now());
+      }),
+    keepRejectedLayout(id, layout, reason) {
+      localStorage.setItem(`${KEY}.rejected.${id}`, JSON.stringify({ layout, reason }));
+      return Promise.resolve();
+    },
+    createWorkspace: (raw, layout) =>
+      change((db) => {
+        const w = { id: db.nextId++, name: checkName(db, raw), layout, updatedAtMs: Date.now() };
+        db.workspaces.push(w);
+        return w;
+      }),
+    renameWorkspace: (id, raw) => change((db) => void (find(db, id).name = checkName(db, raw, id))),
+    deleteWorkspace: (id) =>
+      change((db) => {
+        if (db.workspaces.length <= 1) throw new Error("LAST_WORKSPACE");
+        find(db, id);
+        db.workspaces = db.workspaces.filter((w) => w.id !== id);
+      }),
+    setActive: (id) => change((db) => void (db.activeId = find(db, id).id)),
+    diagnostics: () =>
+      Promise.resolve({
+        version: "dev",
+        processId: null,
+        system: navigator.platform,
+        webview: navigator.userAgent,
+        databasePath: `localStorage/${KEY}`,
+        databaseBytes: new Blob([localStorage.getItem(KEY) ?? ""]).size,
+      }),
+    uptimeMs: () => Promise.resolve(performance.now()),
+    channelBenchmark: () => Promise.resolve(null),
+    async toggleFullscreen() {
+      if (document.fullscreenElement) await document.exitFullscreen();
+      else await document.documentElement.requestFullscreen();
+    },
+    beforeClose(flush) {
+      window.addEventListener("pagehide", () => void flush());
+      return Promise.resolve();
+    },
+  };
+}
+
+export const backend: Backend = isTauri() ? desktop : browserBackend();

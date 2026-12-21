@@ -1,0 +1,371 @@
+* {
+  box-sizing: border-box;
+}
+html,
+body {
+  height: 100%;
+  margin: 0;
+  overflow: hidden;
+}
+body {
+  background: var(--ground);
+  color: var(--text);
+  font:
+    var(--font) / 1.4 "IBM Plex Sans Condensed",
+    sans-serif;
+  font-variant-numeric: tabular-nums;
+}
+#root {
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+}
+main {
+  flex: 1;
+  min-height: 0;
+}
+h1,
+h2,
+p,
+table,
+fieldset {
+  margin: 0;
+}
+
+button,
+input,
+select {
+  height: var(--row);
+  font: inherit;
+  color: inherit;
+  background: var(--ground);
+  border: 1px solid var(--line);
+  border-radius: 0;
+  padding: 0 var(--pad);
+}
+button {
+  background: var(--raised);
+}
+button:hover:not(:disabled) {
+  border-color: var(--muted);
+}
+button:disabled {
+  color: var(--muted);
+}
+:focus-visible {
+  outline: 1px solid var(--accent);
+  outline-offset: -1px;
+}
+.panel:focus-visible {
+  outline: none;
+}
+input::placeholder {
+  color: var(--muted);
+  opacity: 1;
+}
+kbd {
+  font: inherit;
+  color: var(--muted);
+  white-space: nowrap;
+}
+.dim {
+  color: var(--muted);
+}
+.bad {
+  color: var(--sell);
+}
+.nowrap {
+  white-space: nowrap;
+}
+
+/* En-tête et pied */
+header,
+footer {
+  display: flex;
+  align-items: center;
+  flex: none;
+  background: var(--panel);
+}
+header {
+  height: calc(var(--row) + 8px);
+  padding-left: var(--pad);
+  border-bottom: 1px solid var(--line);
+}
+.mark {
+  height: 15px;
+  flex: none;
+}
+h1 {
+  font-size: inherit;
+  font-weight: 600;
+  margin: 0 calc(var(--pad) * 2) 0 7px;
+}
+.command-open {
+  display: flex;
+  justify-content: space-between;
+  gap: 2em;
+  align-items: center;
+  width: 220px;
+  flex: none;
+  background: var(--ground);
+  color: var(--muted);
+  margin-right: calc(var(--pad) * 2);
+}
+nav {
+  display: flex;
+  height: 100%;
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+nav button {
+  height: 100%;
+  flex: none;
+  border: 0;
+  background: none;
+  color: var(--muted);
+}
+nav button:hover {
+  color: var(--text);
+}
+nav button[aria-current] {
+  color: var(--text);
+  box-shadow: inset 0 -2px var(--accent);
+}
+footer {
+  height: var(--row);
+  gap: calc(var(--pad) * 3);
+  padding: 0 var(--pad);
+  border-top: 1px solid var(--line);
+  color: var(--muted);
+  white-space: nowrap;
+}
+footer > :last-child {
+  margin-left: auto;
+}
+.notice {
+  display: flex;
+  align-items: center;
+  gap: var(--pad);
+  flex: none;
+  padding: 4px var(--pad);
+  border-bottom: 1px solid var(--line);
+  color: var(--warn);
+}
+.notice p {
+  flex: 1;
+  overflow-wrap: anywhere;
+}
+.fatal {
+  padding: 24px;
+  color: var(--sell);
+}
+
+/* Panneaux ancrables */
+.orvane-dock {
+  --dv-group-view-background-color: var(--panel);
+  --dv-tabs-and-actions-container-background-color: var(--ground);
+  --dv-tabs-and-actions-container-height: calc(var(--row) + 2px);
+  --dv-tabs-and-actions-container-font-size: var(--font);
+  --dv-tab-font-size: var(--font);
+  --dv-tab-margin: 0;
+  --dv-tab-border-radius: 0;
+  --dv-border-radius: 0;
+  --dv-tab-divider-color: var(--line);
+  --dv-separator-border: var(--line);
+  --dv-sash-color: transparent;
+  --dv-active-sash-color: var(--accent);
+  --dv-activegroup-visiblepanel-tab-background-color: var(--panel);
+  --dv-activegroup-visiblepanel-tab-color: var(--text);
+  --dv-activegroup-hiddenpanel-tab-background-color: var(--ground);
+  --dv-activegroup-hiddenpanel-tab-color: var(--muted);
+  --dv-inactivegroup-visiblepanel-tab-background-color: var(--panel);
+  --dv-inactivegroup-visiblepanel-tab-color: var(--muted);
+  --dv-inactivegroup-hiddenpanel-tab-background-color: var(--ground);
+  --dv-inactivegroup-hiddenpanel-tab-color: var(--muted);
+  --dv-icon-hover-background-color: var(--raised);
+  --dv-drag-over-background-color: color-mix(in srgb, var(--accent) 22%, transparent);
+  --dv-drag-over-border-color: var(--accent);
+  --dv-paneview-active-outline-color: var(--accent);
+  --dv-floating-box-shadow: none;
+  background: var(--line);
+}
+.orvane-dock .dv-active-group .dv-tab.dv-active-tab {
+  box-shadow: inset 0 2px var(--accent);
+}
+.panel {
+  height: 100%;
+  overflow: auto;
+  padding: var(--pad);
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: calc(var(--pad) * 1.5);
+}
+.panel > * {
+  flex: none;
+}
+.empty {
+  height: 100%;
+  display: grid;
+  place-content: center;
+  text-align: center;
+  background: var(--ground);
+  color: var(--muted);
+}
+.empty h2 {
+  font-size: 1.4em;
+  font-weight: 600;
+  color: var(--text);
+}
+
+table {
+  border-collapse: collapse;
+  width: 100%;
+}
+caption,
+legend {
+  text-align: left;
+  font-weight: 600;
+  padding: 0 0 3px;
+}
+th,
+td {
+  text-align: left;
+  vertical-align: top;
+  font-weight: 400;
+  padding: calc((var(--row) - 1.4em) / 2) var(--pad) calc((var(--row) - 1.4em) / 2) 0;
+  border-bottom: 1px solid var(--line);
+}
+thead th {
+  color: var(--muted);
+}
+tr:has(button) > * {
+  vertical-align: middle;
+}
+tbody th {
+  font-weight: 600;
+}
+.num {
+  text-align: right;
+}
+.num + td,
+.num + th {
+  padding-left: var(--pad);
+}
+.value {
+  overflow-wrap: anywhere;
+}
+td button + button,
+td .active + button,
+form > * + * {
+  margin-left: 4px;
+}
+.active {
+  color: var(--accent);
+  padding: 0 var(--pad);
+}
+.columns {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(270px, 1fr));
+  gap: calc(var(--pad) * 2);
+  width: 100%;
+}
+.columns table {
+  table-layout: fixed;
+}
+.columns td:first-child {
+  width: 42%;
+}
+.columns > div {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--pad);
+}
+fieldset {
+  border: 0;
+  padding: 0;
+  width: 100%;
+}
+.field {
+  display: grid;
+  grid-template-columns: 11em minmax(0, 20em);
+  align-items: center;
+  padding: 2px 0;
+}
+.key {
+  min-width: 11em;
+  text-align: left;
+}
+.link {
+  border: 0;
+  background: none;
+  color: var(--accent);
+}
+
+/* Barre de commande */
+.veil {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  background: color-mix(in srgb, var(--ground) 55%, transparent);
+}
+.command {
+  width: min(620px, calc(100vw - 24px));
+  margin: calc(var(--row) + 7px) auto 0;
+  background: var(--panel);
+  border: 1px solid var(--accent);
+}
+.command input {
+  display: block;
+  width: 100%;
+  height: calc(var(--row) * 1.7);
+  font-size: 1.25em;
+  border: 0;
+  border-bottom: 1px solid var(--line);
+  outline: none;
+  background: var(--panel);
+}
+.command ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  max-height: min(50vh, 420px);
+  overflow: auto;
+}
+.command li {
+  display: flex;
+  align-items: center;
+  min-height: var(--row);
+  padding: 0 var(--pad);
+  cursor: pointer;
+}
+.command li[aria-selected="true"] {
+  background: var(--accent);
+  color: var(--on-accent);
+}
+.command li b {
+  width: 42%;
+  font-weight: 600;
+}
+.command li i {
+  font-style: normal;
+  font-weight: 400;
+}
+.command li:not([aria-selected="true"]) span {
+  color: var(--muted);
+}
+.command-message,
+.command-hint {
+  padding: 5px var(--pad);
+}
+.command-message {
+  color: var(--warn);
+  border-bottom: 1px solid var(--line);
+}
+.command-hint {
+  color: var(--muted);
+  border-top: 1px solid var(--line);
+  white-space: pre-wrap;
+}

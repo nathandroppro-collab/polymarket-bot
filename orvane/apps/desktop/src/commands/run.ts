@@ -1,0 +1,72 @@
+import { errorText, type Dictionary } from "../i18n";
+import { activate, closePanel, createWorkspace, openPanel } from "../dock";
+import { MODULES } from "../modules";
+import { app, dictionary, remember, updateSettings } from "../state";
+import { parseCommand, type CommandName } from "./parse";
+import { PLANNED } from "./planned";
+import { fold } from "./search";
+
+export interface Command extends CommandName {
+  code: keyof Dictionary["title"];
+  /** La commande attend un texte après son code. */
+  takesArgs: boolean;
+  run(args: string): void | Promise<void>;
+}
+
+/**
+ * Calculée au premier appel : l'aide, qui est un module, lit elle-même cette liste.
+ */
+let cache: readonly Command[] | undefined;
+export function commands(): readonly Command[] {
+  return (cache ??= build());
+}
+
+const build = (): readonly Command[] => [
+  ...MODULES.map((m) => ({
+    code: m.code,
+    aliases: m.aliases,
+    takesArgs: false,
+    run: () => openPanel(m.code),
+  })),
+  {
+    code: "ESPACE",
+    aliases: ["WORKSPACE"],
+    takesArgs: true,
+    run(name) {
+      const found = app.get().workspaces.find((w) => fold(w.name) === fold(name));
+      return found ? activate(found.id) : createWorkspace(name);
+    },
+  },
+  {
+    code: "THEME",
+    aliases: [],
+    takesArgs: false,
+    run: () => updateSettings({ theme: app.get().settings.theme === "dark" ? "light" : "dark" }),
+  },
+  { code: "FERMER", aliases: ["CLOSE"], takesArgs: false, run: closePanel },
+];
+
+/** Exécute une ligne. Renvoie le message à afficher si elle n'a pas abouti. */
+export async function execute(line: string): Promise<string | null> {
+  const t = dictionary();
+  const parsed = parseCommand(line, commands(), PLANNED);
+  switch (parsed.kind) {
+    case "empty":
+      return null;
+    case "planned":
+      return t.planned(parsed.code, parsed.phase);
+    case "unknown":
+      return t.noMatch(parsed.text);
+    case "command": {
+      const command = commands().find((c) => c.code === parsed.code)!;
+      if (parsed.args && !command.takesArgs) return t.noMatch(line.trim());
+      try {
+        await command.run(parsed.args);
+      } catch (e) {
+        return errorText(t, e);
+      }
+      remember(line);
+      return null;
+    }
+  }
+}

@@ -1,0 +1,159 @@
+import { DENSITIES, THEMES } from "@orvane/ui";
+import { useState } from "react";
+import type { PanelModule } from "../modules";
+import { FORMATS, LANGUAGES } from "../settings";
+import { ACTIONS, actionFor, comboFor, comboOf, displayCombo, isAssignable } from "../shortcuts";
+import type { ActionId } from "../shortcuts";
+import { updateSettings, useApp, useT } from "../state";
+
+const ZONES = ["UTC", ...Intl.supportedValuesOf("timeZone").filter((z) => z !== "UTC")];
+
+function Choice<T extends string>(props: {
+  label: string;
+  value: T;
+  options: readonly (readonly [T, string])[];
+  onChange: (value: T) => void;
+}) {
+  return (
+    <label className="field">
+      <span>{props.label}</span>
+      <select value={props.value} onChange={(e) => props.onChange(e.target.value as T)}>
+        {props.options.map(([value, label]) => (
+          <option key={value} value={value}>
+            {label}
+          </option>
+        ))}
+      </select>
+    </label>
+  );
+}
+
+function Shortcuts() {
+  const t = useT();
+  const shortcuts = useApp((s) => s.settings.shortcuts);
+  const [editing, setEditing] = useState<ActionId | null>(null);
+  const [problem, setProblem] = useState<string | null>(null);
+
+  const capture = (id: ActionId, e: React.KeyboardEvent) => {
+    if (editing !== id) return;
+    if (e.key !== "Tab") e.preventDefault();
+    if (e.key === "Tab" || e.key === "Escape") {
+      setEditing(null);
+      return;
+    }
+    const combo = comboOf(e);
+    if (!combo) return;
+    const owner = actionFor(combo, shortcuts);
+    if (!isAssignable(combo) || (owner && owner !== id)) {
+      setProblem(
+        owner && owner !== id ? t.settings.conflict(t.actions[owner]) : t.settings.invalid,
+      );
+      return;
+    }
+    updateSettings({ shortcuts: { ...shortcuts, [id]: combo } });
+    setEditing(null);
+    setProblem(null);
+  };
+  const reset = (id: ActionId) => {
+    const original = ACTIONS.find((a) => a.id === id)!.combo;
+    const owner = actionFor(original, shortcuts);
+    if (owner && owner !== id) {
+      setEditing(id);
+      setProblem(t.settings.conflict(t.actions[owner]));
+      return;
+    }
+    updateSettings({
+      shortcuts: Object.fromEntries(Object.entries(shortcuts).filter(([k]) => k !== id)),
+    });
+  };
+
+  return (
+    <table>
+      <caption>{t.settings.shortcuts}</caption>
+      <tbody>
+        {ACTIONS.map(({ id }) => (
+          <tr key={id}>
+            <td>{t.actions[id]}</td>
+            <td>
+              <button
+                className="key"
+                data-capture={editing === id ? "" : undefined}
+                aria-label={`${t.actions[id]} : ${displayCombo(comboFor(id, shortcuts))}`}
+                onClick={() => {
+                  setEditing(id);
+                  setProblem(null);
+                }}
+                onKeyDown={(e) => capture(id, e)}
+                onBlur={() => {
+                  setEditing(null);
+                  setProblem(null);
+                }}
+              >
+                {editing === id ? t.settings.press : displayCombo(comboFor(id, shortcuts))}
+              </button>
+              {id in shortcuts && (
+                <button className="link" onClick={() => reset(id)}>
+                  {t.settings.reset}
+                </button>
+              )}
+              {editing === id && problem && (
+                <span className="bad" role="alert">
+                  {problem}
+                </span>
+              )}
+            </td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  );
+}
+
+function Panel() {
+  const t = useT();
+  const s = useApp((state) => state.settings);
+  const l = t.settings;
+  return (
+    <>
+      <fieldset>
+        <legend>{l.appearance}</legend>
+        <Choice
+          label={l.theme}
+          value={s.theme}
+          options={THEMES.map((v) => [v, l[v]] as const)}
+          onChange={(theme) => updateSettings({ theme })}
+        />
+        <Choice
+          label={l.density}
+          value={s.density}
+          options={DENSITIES.map((v) => [v, l[v]] as const)}
+          onChange={(density) => updateSettings({ density })}
+        />
+      </fieldset>
+      <fieldset>
+        <legend>{l.region}</legend>
+        <Choice
+          label={l.language}
+          value={s.language}
+          options={LANGUAGES.map((v) => [v, v === "fr" ? "Français" : "English"] as const)}
+          onChange={(language) => updateSettings({ language })}
+        />
+        <Choice
+          label={l.timeZone}
+          value={s.timeZone}
+          options={[["local", l.local], ...ZONES.map((z) => [z, z] as const)]}
+          onChange={(timeZone) => updateSettings({ timeZone })}
+        />
+        <Choice
+          label={l.format}
+          value={s.format}
+          options={FORMATS.map((f) => [f, `${(1234567.89).toLocaleString(f)}  (${f})`] as const)}
+          onChange={(format) => updateSettings({ format })}
+        />
+      </fieldset>
+      <Shortcuts />
+    </>
+  );
+}
+
+export const module: PanelModule = { code: "REGLAGES", aliases: ["SETTINGS", "OPTIONS"], Panel };

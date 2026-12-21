@@ -1,0 +1,7 @@
+SPEC.md
+pnpm-lock.yaml
+**/target
+**/dist
+**/gen
+test-results
+playwright-report

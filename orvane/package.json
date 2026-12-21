@@ -1,0 +1,32 @@
+{
+  "name": "orvane",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@10.28.0",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "dev": "pnpm --filter @orvane/desktop dev",
+    "app": "pnpm --filter @orvane/desktop tauri dev",
+    "app:build": "pnpm --filter @orvane/desktop tauri build",
+    "format": "prettier --write . && cargo fmt --all",
+    "format:check": "prettier --check . && cargo fmt --all --check",
+    "lint": "eslint . --max-warnings 0",
+    "types": "pnpm -r types",
+    "test": "vitest run",
+    "test:ui": "pnpm --filter @orvane/desktop test:ui",
+    "test:app": "node apps/desktop/e2e/app.mjs"
+  },
+  "devDependencies": {
+    "@eslint/js": "^10.0.1",
+    "@types/node": "^26.6.12",
+    "eslint": "^10.17.0",
+    "eslint-plugin-react-hooks": "^7.1.1",
+    "globals": "^17.15.1",
+    "prettier": "^3.10.3",
+    "typescript": "~6.0.3",
+    "typescript-eslint": "^8.77.0",
+    "vitest": "^5.1.2"
+  }
+}

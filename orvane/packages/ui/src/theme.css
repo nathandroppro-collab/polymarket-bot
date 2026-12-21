@@ -1,0 +1,47 @@
+/* Jetons visuels d'Orvane. La couleur porte toujours une information :
+   cuivre = sélection et focus, canard = achat, corail = vente, ocre = alerte. */
+:root,
+[data-theme="dark"] {
+  color-scheme: dark;
+  --ground: #171513;
+  --panel: #1d1a18;
+  --raised: #292521;
+  --line: #3a342f;
+  --text: #e8e2da;
+  --muted: #a89f94;
+  --accent: #d08a58;
+  --on-accent: #1a1512;
+  --buy: #45b3ae;
+  --sell: #f0757d;
+  --warn: #d9b64a;
+}
+[data-theme="light"] {
+  color-scheme: light;
+  --ground: #e6e2dc;
+  --panel: #f6f3ee;
+  --raised: #dcd6cd;
+  --line: #c4bcb1;
+  --text: #25211d;
+  --muted: #5c544b;
+  --accent: #874817;
+  --on-accent: #fbf8f4;
+  --buy: #0b6562;
+  --sell: #a62838;
+  --warn: #685000;
+}
+[data-density="compact"] {
+  --font: 12px;
+  --row: 20px;
+  --pad: 6px;
+}
+:root,
+[data-density="normal"] {
+  --font: 13px;
+  --row: 24px;
+  --pad: 9px;
+}
+[data-density="comfortable"] {
+  --font: 15px;
+  --row: 30px;
+  --pad: 13px;
+}
