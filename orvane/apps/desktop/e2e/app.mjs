@@ -112,6 +112,13 @@ async function market() {
   await capture("marche");
   return true;
 }
+/** Vrai dès que le moteur a reçu une transaction : la vue dépasse alors son en-tête. */
+const traded = (symbol) =>
+  js(
+    `window.__TAURI_INTERNALS__.invoke("market_frame", { views: [{ kind: "tape", symbol: arguments[0], after: 0 }] })
+      .then(b => new Float64Array(b)[2] > 3)`,
+    symbol,
+  );
 const recorded = () =>
   existsSync(join(data, "marche"))
     ? readdirSync(join(data, "marche"), { recursive: true }).filter((f) => f.endsWith(".parquet"))
@@ -171,6 +178,10 @@ try {
   await capture("diagnostic");
 
   console.log("4. Fermeture normale, juste après une modification");
+  // ETH reste parfois plusieurs secondes sans transaction : sans elle, aucun fichier.
+  if (online)
+    for (const symbol of ["BTCUSDT", "ETHUSDT"])
+      await until(`transaction ${symbol}`, () => traded(symbol), 60000);
   const second = await pid();
   await command("fermer");
   if (windows) {
