@@ -6,6 +6,7 @@ Ce qui suit n'existe pas dans l'application et n'y apparaît dans aucun menu. Ta
 
 Dans cet ordre, car chaque étape sert à la suivante :
 
+0. Expliquer et corriger la hausse lente de la mémoire d'affichage (voir `PROGRESS.md`).
 1. Volume par prix dans chaque barre, puis footprint, delta, CVD et VWAP, avec des cas vérifiés à la main.
 2. Profils de volume et value area ; déséquilibres ; grosses transactions.
 3. Heatmap de liquidité à partir de l'enregistrement local. Elle commence là où l'enregistrement commence et le dit.

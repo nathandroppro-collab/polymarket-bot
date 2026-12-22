@@ -42,7 +42,57 @@ Machines virtuelles sans carte graphique : ces chiffres ne disent rien d'un vrai
 - Après un arrêt brutal, la taille de la fenêtre peut dater de la session précédente.
 - Les annonces vocales de Dockview sont désactivées, car elles n'existent qu'en anglais par défaut.
 
-## Phase 1 : tranche verticale crypto — commencée
+## Phase 1 : tranche verticale crypto
 
-- Fait : `crates/core` (événements, prix entiers) et `crates/book` (carnet L2, détection des trous et des croisements), avec leurs tests.
-- Reste : connecteur, enregistrement Parquet, moteur de rendu, `GRAPH`, `TAPE`, `DOM`, état des sources, essai réel d'une heure.
+Critère : « carnet cohérent avec la bourse, une heure sans perte non signalée, budget d'affichage mesuré ». Les trois points sont remplis le 21 décembre 2026. Les objectifs de fluidité avec quatre graphiques restent à démontrer sur un vrai PC, et une hausse lente de la mémoire reste à expliquer (voir plus bas).
+
+### Ce qui fonctionne
+
+- **Source :** Binance au comptant, BTCUSDT et ETHUSDT, en direct, sans clé. Reconnexion automatique, contrôle des numéros de séquence, pertes comptées et affichées.
+- **`GRAPH` :** chandeliers et volume acheteur/vendeur sur carte graphique, six périodes, 1 000 barres d'historique, zoom et déplacement à la souris et au clavier.
+- **`DOM` :** carnet par prix, regroupement, volumes échangés depuis l'ouverture. Une quantité inconnue s'écrit « ? », jamais zéro.
+- **`TAPE` :** transactions, filtre par montant, pause au défilement.
+- **Enregistrement** Parquet local, avec limite de taille.
+- `SOURCES` et `DIAG` avec des mesures réelles, groupes de liaison, symbole dans la barre de commande, palette pour daltoniens.
+
+### Tests
+
+| Suite                                   | Résultat                                                                        |
+| --------------------------------------- | ------------------------------------------------------------------------------- |
+| Rust                                    | 35 réussis, clippy sans avertissement                                           |
+| Unitaires TypeScript                    | 27 réussis                                                                      |
+| Interface dans Chromium                 | 19 réussis, dont la comparaison des pixels WebGPU et WebGL2                     |
+| Application installée, Windows et Linux | réussi : direct, arrêt brutal, enregistrement écrit à la fermeture, sans réseau |
+
+### Essais d'une heure sur le marché réel
+
+| Essai                                                              | Durée  | Coupures | Pertes | Résultat                                                                                                       |
+| ------------------------------------------------------------------ | ------ | -------- | ------ | -------------------------------------------------------------------------------------------------------------- |
+| Moteur comparé à Binance toutes les 30 secondes                    | 63 min | 0        | 0      | 250 contrôles du carnet et 124 barres d'une minute, tous conformes ; 153 195 transactions relues à l'identique |
+| Application installée (Linux), 4 graphiques étroits, `DOM`, `TAPE` | 60 min | 0        | 0      | 226 782 événements, aucun perdu à l'enregistrement ; 11,7 Mo écrits, soit environ 0,3 Go par jour à ce rythme  |
+
+Le marché était calme. La mémoire totale est passée de 740 Mio (5 min) à 870 Mio (60 min), pour un objectif de moins de 2 Go.
+
+### Mesures d'affichage
+
+Aucune de ces machines n'a de carte graphique : le dessin est fait par le processeur.
+
+| Mesure                          | Objectif  | Windows (CI), 1 graphique | Linux (CI), 1 graphique | Linux (conteneur), 4 graphiques |
+| ------------------------------- | --------- | ------------------------- | ----------------------- | ------------------------------- |
+| Temps d'image p99               | < 16,6 ms | 15,7 et 31,2 ms           | 40,0 ms                 | 30 à 61 ms                      |
+| Reçu → affiché p95              | < 50 ms   | 29,7 et 29,2 ms           | 31,0 ms                 | 47,9 à 89,1 ms                  |
+| Entrée du programme → affichage | < 3 s     | 521 et 674 ms             | 443 ms                  | non relevé                      |
+
+- Windows : deux exécutions, relevées sur quelques secondes chacune.
+- Le tout premier lancement sous Windows, préparation de WebView2 comprise, a pris 6 à 7,5 s sur les machines de GitHub.
+- Débit du moteur : 1,2 million d'événements fabriqués par seconde pendant 3,3 s, écriture comprise, sans perte (objectif : 200 000).
+
+### Limites et défauts connus
+
+- **L'objectif de 16,6 ms par image avec quatre graphiques n'est pas démontré.** Il demande un PC avec carte graphique : `DIAG` y donnera la réponse.
+- WebGPU n'a été vérifié que par comparaison de pixels sur une carte simulée. À l'écran, seul WebGL2 a été vu.
+- Un arrêt brutal perd au plus la dernière minute d'enregistrement.
+- Le délai bourse → Orvane inclut l'écart entre les deux horloges.
+- La mémoire affichée par `DIAG` exclut la webview.
+- **La mémoire de la webview grossit d'environ 1,9 Mio par minute (Linux), sans cause trouvée.** À ce rythme, les 2 Go seraient atteints après une dizaine d'heures. Ni le canal vers le moteur ni le dessin des textes, testés séparément en accéléré, ne l'expliquent. Le moteur, lui, est stable (239 Mio). Non mesuré sous Windows.
+- Le flux du carnet arrive toutes les 100 ms : c'est le plus rapide que propose Binance au comptant.
