@@ -160,6 +160,36 @@ export function divergence(before: Bar | undefined, b: Bar): -1 | 0 | 1 {
   return 0;
 }
 
+/** Cellules échangées qu'il faut au moins pour juger un extrême. */
+const LEAST_CELLS = 6;
+/**
+ * Fin de mouvement à l'extrême d'une barre terminée, d'après ses cellules échangées.
+ *
+ * - `fragile` : la cellule extrême a au moins le volume moyen des cellules. L'enchère s'est
+ *   arrêtée en plein échange, sans s'éteindre : le prix peut y revenir.
+ * - `spent` (épuisement) : le volume du côté qui poussait baisse sur les trois dernières
+ *   cellules et finit au quart, ou moins, de sa moyenne.
+ */
+export function extreme(b: Bar, top: boolean): "fragile" | "spent" | null {
+  if (!b.complete) return null;
+  const filled: number[] = [];
+  for (let i = 0; i < cellCount(b); i++) {
+    const c = cell(b, i);
+    if (c.buy + c.sell > 0) filled.push(i);
+  }
+  if (filled.length < LEAST_CELLS) return null;
+  if (top) filled.reverse();
+  if ((b.buy + b.sell) / filled.length <= volumeAt(b, filled[0]!)) return "fragile";
+  const push = (i: number) => (top ? cell(b, i).buy : cell(b, i).sell);
+  const [last, before, first] = filled.slice(0, 3).map(push) as [number, number, number];
+  const mean = (top ? b.buy : b.sell) / filled.length;
+  return last < before && before < first && last <= mean / 4 ? "spent" : null;
+}
+function volumeAt(b: Bar, i: number): number {
+  const c = cell(b, i);
+  return c.buy + c.sell;
+}
+
 export interface Zone {
   /** Barre où la suite s'est formée, et barre où le prix y est revenu (`null` : pas encore). */
   from: number;

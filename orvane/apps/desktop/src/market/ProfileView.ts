@@ -4,15 +4,14 @@ import { short } from "./FlowView";
 import type { ViewRequest } from "./frame";
 import { AXIS, GpuSurface, type GpuEvents } from "./GpuSurface";
 import type { MarketParams } from "./instruments";
+import { readProfile, type Profile } from "./marks";
 import { instrument } from "./status";
 import type { Ink } from "./surface";
 
-const HEADER = 13;
-const ROW = 5;
 const REFRESH_MS = 500;
 
 export class ProfileView extends GpuSurface {
-  private body: Float64Array | null = null;
+  private profile: Profile | null = null;
   private last = 0;
 
   constructor(
@@ -23,7 +22,8 @@ export class ProfileView extends GpuSurface {
     super(host, events);
   }
   configure(params: MarketParams): void {
-    if (params.symbol !== this.params.symbol || params.span !== this.params.span) this.body = null;
+    if (params.symbol !== this.params.symbol || params.span !== this.params.span)
+      this.profile = null;
     this.params = params;
     this.last = 0;
     this.dirty = true;
@@ -45,28 +45,24 @@ export class ProfileView extends GpuSurface {
     return { kind: "profile", symbol, span, area, rows: Math.max(20, Math.floor(this.height / 3)) };
   }
   protected read(body: Float64Array): void {
-    if (body.length <= HEADER) return;
-    this.body = body.slice();
+    this.profile = readProfile(body, false) ?? this.profile;
     this.dirty = true;
   }
 
   protected paint(): void {
-    const { batch, renderer, body, params, plot } = this;
+    const { batch, renderer, profile, params, plot } = this;
     if (!renderer) return;
     batch.clear();
     const info = instrument(params.symbol);
-    if (!body || !info) {
+    if (!profile || !info) {
       renderer.draw(batch, this.color("panel"));
       return;
     }
     const { settings } = app.get();
     const t = dictionary();
-    const [group, from, to, complete, poc, areaLow, areaHigh, openHigh, openLow, vwap, spread] =
-      body as unknown as number[];
-    const [period, base] = [body[11]!, body[12]!];
-    const count = (body.length - HEADER) / ROW;
-    const at = (row: number, field: number) => body[HEADER + row * ROW + field]!;
-    const range = { low: base - group!, high: base + (count + 1) * group! };
+    const { group, from, to, complete, poc, areaLow, areaHigh, openHigh, openLow } = profile;
+    const { vwap, spread, period, base, count, at } = profile;
+    const range = { low: base - group, high: base + (count + 1) * group };
     const { height } = this;
     const y = (p: number) => ((range.high - p) / (range.high - range.low)) * height;
     const row = height / (count + 2);
@@ -85,10 +81,10 @@ export class ProfileView extends GpuSurface {
     const left = 74;
     const width = plot - left - 8;
     for (let r = 0; r < count; r++) {
-      const top = y(base + (r + 1) * group!);
+      const top = y(base + (r + 1) * group);
       const [buy, sell] = [at(r, 0), at(r, 1)];
       const h = Math.max(1, row - (row > 3 ? 1 : 0));
-      const inside = r >= areaLow! && r <= areaHigh!;
+      const inside = r >= areaLow && r <= areaHigh;
       const strong = inside ? 0.85 : 0.4;
       const size = (v: number) => (width * v) / most;
       if (mode === "volume") {
@@ -108,17 +104,17 @@ export class ProfileView extends GpuSurface {
       if (node !== 0) this.box(left - 6, top, 4, Math.max(2, h), node > 0 ? "text" : "accent");
     }
     // Première heure, à gauche des lignes
-    if (!Number.isNaN(openHigh!))
-      this.box(left - 10, y(openHigh!), 2, y(openLow!) - y(openHigh!), "accent");
+    if (!Number.isNaN(openHigh))
+      this.box(left - 10, y(openHigh), 2, y(openLow) - y(openHigh), "accent");
 
     const names = t.flow.profileLevels;
     const lines: [string, number, Ink][] = [
-      [names[0]!, base + (areaHigh! + 1) * group!, "muted"],
-      [names[1]!, base + (poc! + 0.5) * group!, "text"],
-      [names[2]!, base + areaLow! * group!, "muted"],
-      [names[3]!, vwap!, "accent"],
-      [names[4]!, vwap! + spread!, "muted"],
-      [names[5]!, vwap! - spread!, "muted"],
+      [names[0]!, base + (areaHigh + 1) * group, "muted"],
+      [names[1]!, base + (poc + 0.5) * group, "text"],
+      [names[2]!, base + areaLow * group, "muted"],
+      [names[3]!, vwap, "accent"],
+      [names[4]!, vwap + spread, "muted"],
+      [names[5]!, vwap - spread, "muted"],
     ];
     const named = lines.map(([, p]) => y(p)).filter((p) => !Number.isNaN(p));
     this.priceAxis(info, range, height, named);
@@ -139,13 +135,13 @@ export class ProfileView extends GpuSurface {
     if (cursor && cursor.x < plot) {
       this.rule(0, cursor.y, plot, 0, "muted", 0.8);
       const r = Math.floor(
-        (range.high - (cursor.y / height) * (range.high - range.low) - base) / group!,
+        (range.high - (cursor.y / height) * (range.high - range.low) - base) / group,
       );
       if (r >= 0 && r < count) {
         const quantity = (q: number) => short(q * info.qtyStep, settings);
         const known = at(r, 2) > 0 ? `   ${formatNumber(at(r, 2), settings)} tx` : "";
         under =
-          `   ${this.price(base + r * group!, info)} : ${quantity(at(r, 1))} × ${quantity(at(r, 0))}` +
+          `   ${this.price(base + r * group, info)} : ${quantity(at(r, 1))} × ${quantity(at(r, 0))}` +
           `${known}   TPO ${at(r, 3)}`;
       }
     }
@@ -158,8 +154,8 @@ export class ProfileView extends GpuSurface {
       info,
     );
     this.events.onReadout(
-      `${formatTime(from!, settings, "full")} → ${formatTime(to!, settings, "full")}` +
-        `   ${t.flow.cell(this.price(group!, info))}   TPO ${period} min` +
+      `${formatTime(from, settings, "full")} → ${formatTime(to, settings, "full")}` +
+        `   ${t.flow.cell(this.price(group, info))}   TPO ${period} min` +
         `${complete ? "" : `   ${t.flow.partial}`}${under}`,
     );
     renderer.draw(batch, this.color("panel"));

@@ -3,7 +3,7 @@
 //! Le direct arrive dans l'ordre. Le passé de la journée arrive par blocs, du
 //! plus récent au plus ancien. Le résultat ne dépend pas de l'ordre d'arrivée.
 
-use std::collections::VecDeque;
+use std::collections::{HashMap, VecDeque};
 
 use crate::dots::Dots;
 use orvane_core::{Aggressor, Fill, Interval, Price, Qty, Trade};
@@ -541,6 +541,40 @@ impl Flow {
         Some(bar)
     }
 
+    /// POC depuis le début de la période, à la fin de chaque barre : milieu du
+    /// groupe de prix le plus échangé. Il ne change que s'il est dépassé.
+    pub fn developing(
+        &self,
+        interval: Interval,
+        range: std::ops::Range<i64>,
+        group: i64,
+    ) -> Vec<(i64, f64)> {
+        let mut volumes: HashMap<i64, i64> = HashMap::new();
+        let mut best = (0, 0);
+        let mut points: Vec<(i64, f64)> = Vec::new();
+        let first = self.minutes.partition_point(|b| b.start_ns < range.start);
+        for b in self.minutes.range(first..) {
+            if b.start_ns >= range.end {
+                break;
+            }
+            for c in &b.cells {
+                let row = c.price.div_euclid(group);
+                let total = volumes.entry(row).or_default();
+                *total += c.volume();
+                if *total > best.1 {
+                    best = (row, *total);
+                }
+            }
+            let start = interval.start_of(b.start_ns);
+            let point = (start, (best.0 as f64 + 0.5) * group as f64);
+            match points.last_mut() {
+                Some(p) if p.0 == start => *p = point,
+                _ => points.push(point),
+            }
+        }
+        points
+    }
+
     /// Comme [`Self::footprints`], sans le volume par prix.
     pub fn paths(&self, interval: Interval, from_ns: i64) -> Vec<Path> {
         let buckets = if interval.nanos() < Interval::H1.nanos() {
@@ -886,6 +920,24 @@ mod tests {
         let sizes = all(&f, Interval::M1, 1)[0].sizes;
         // Le dernier ordre peut encore grandir : il n'est pas encore classé.
         assert_eq!(sizes, [-5, 0, 110, -2000]);
+    }
+
+    #[test]
+    fn developing_poc_checked_by_hand() {
+        let mut f = Flow::new(1.0);
+        for t in [
+            trade(1, 5, 100, 5, Buy),
+            trade(2, MINUTE, 104, 5, Buy), // égalité : 100 reste le POC
+            trade(3, 2 * MINUTE, 104, 1, Sell),
+            trade(4, 3 * MINUTE, 101, 9, Sell),
+        ] {
+            f.on_trade(&t);
+        }
+        let poc = |interval, group| f.developing(interval, 0..i64::MAX, group);
+        let want = [(0, 100.5), (1, 100.5), (2, 104.5), (3, 101.5)];
+        assert_eq!(poc(Interval::M1, 1), want.map(|(m, p)| (m * MINUTE, p)));
+        // Groupes de deux : 100-101 garde la tête, 5 puis 14.
+        assert_eq!(poc(Interval::M5, 2), [(0, 101.0)]);
     }
 
     #[test]

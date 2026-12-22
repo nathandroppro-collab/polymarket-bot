@@ -25,7 +25,7 @@ Un canal où le moteur pousse aurait demandé un contrôle de débit : une fenê
 
 ## Rendu sur le fil principal
 
-Le cahier des charges prévoit un worker avec `OffscreenCanvas`. WebKitGTK n'offre pas WebGL2 hors écran (mesuré en phase 0), et le dessin mesuré reste très en dessous d'une image. Un seul chemin de code est donc utilisé partout. **À réexaminer en phase 2** avec la heatmap.
+Le cahier des charges prévoit un worker avec `OffscreenCanvas`. WebKitGTK n'offre pas WebGL2 hors écran (mesuré en phase 0), et le dessin mesuré reste très en dessous d'une image. Un seul chemin de code est donc utilisé partout. Réexaminé et confirmé en phase 2 avec la heatmap (décision 0006).
 
 - `packages/renderer` ne dessine que des rectangles, en WebGPU, ou en WebGL2 à défaut. Un test compare les pixels des deux.
 - Le texte, le `TAPE` et le `DOM` utilisent un canevas 2D.

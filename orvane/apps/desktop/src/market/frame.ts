@@ -5,7 +5,9 @@
 export type ViewRequest =
   | GraphRequest
   | FlowRequest
-  | { kind: "profile"; symbol: string; span: Span; rows: number; area: number }
+  | ProfileRequest
+  | { kind: "marks"; symbol: string; interval: string; area: number }
+  | { kind: "dots"; symbol: string; to: number; dots: DotsRequest }
   | HeatRequest
   | { kind: "tape"; symbol: string; after: number }
   | { kind: "dom"; symbol: string; rows: number; group: number; top: number | null };
@@ -18,6 +20,15 @@ export interface GraphRequest {
   from: number;
   /** 0 aucune, 1 jour, 2 semaine, 3 mois ; au-delà, une heure fixe. */
   anchor: number;
+}
+export interface ProfileRequest {
+  kind: "profile";
+  symbol: string;
+  span: Span;
+  rows: number;
+  area: number;
+  /** Période libre à la place de `span` ; fin nulle : jusqu'à maintenant. */
+  range?: readonly [number, number];
 }
 export interface FlowRequest {
   kind: "flow";
@@ -44,7 +55,7 @@ export interface HeatRequest {
   to: number;
   dots: DotsRequest;
 }
-/** Bulles voulues : pas en secondes, groupe en ticks, force minimale d'une absorption. */
+/** Bulles voulues : pas en secondes (0 : aucune), groupe en ticks, force minimale d'une absorption. */
 export interface DotsRequest {
   step: number;
   group: number;
@@ -56,7 +67,16 @@ export interface OrdersRequest {
   after: number;
   minimum: number;
 }
-export const SPANS = ["hour", "hours4", "day", "yesterday", "week", "month"] as const;
+export const SPANS = [
+  "hour",
+  "hours4",
+  "day",
+  "yesterday",
+  "week",
+  "days5",
+  "days20",
+  "month",
+] as const;
 export type Span = (typeof SPANS)[number];
 
 export const QUALITIES = [
@@ -99,8 +119,6 @@ export function parseFrame(numbers: Float64Array): Frame {
 
 /** Champs d'une barre : début, ouverture, haut, bas, clôture, achats, ventes, transactions, VWAP, écart type. */
 export const BAR = 10;
-/** Nombres entre l'en-tête et la première barre : niveaux de la veille et de la semaine précédente. */
-export const LEVELS = 8;
 /** Champs d'une barre de CVD : début, o, h, l, c, delta, CVD, delta le plus bas et le plus haut, delta par taille × 4. */
 export const CVD = 13;
 
@@ -108,12 +126,8 @@ export const CVD = 13;
 export class Bars {
   epoch = -1;
   data = new Float64Array(0);
-  levels = new Float64Array(0);
 
-  constructor(
-    private readonly stride = BAR,
-    private readonly header = LEVELS,
-  ) {}
+  constructor(private readonly stride = BAR) {}
 
   get length(): number {
     return this.data.length / this.stride;
@@ -129,8 +143,7 @@ export class Bars {
     if (body.length < 2) return 0;
     const before = this.length;
     const last = this.lastStart;
-    const incoming = body.subarray(2 + this.header);
-    if (this.header) this.levels = body.slice(2, 2 + this.header);
+    const incoming = body.subarray(2);
     this.epoch = body[0]!;
     let keep = 0;
     if (body[1] === 0) {

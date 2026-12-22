@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { openPanel } from "./dock";
 import { formatNumber } from "./format";
 import { subscribe } from "./market/feed";
-import { BAR, LEVELS, type Quality } from "./market/frame";
+import { BAR, type Quality } from "./market/frame";
 import { SYMBOLS, type MarketSymbol } from "./market/instruments";
 import { instrument } from "./market/status";
 import { useApp, useT } from "./state";
@@ -29,7 +29,7 @@ function Price({ symbol }: { symbol: MarketSymbol }) {
       },
       receive({ body, quality }) {
         const at = body.length - BAR;
-        if (quality === "none" || at < 2 + LEVELS) return;
+        if (quality === "none" || at < 2) return;
         const [open, last] = [body[at + 1]!, body[at + 4]!];
         setShown((s) =>
           s?.last === last && s.open === open && s.quality === quality

@@ -7,12 +7,13 @@
 //! lu par `apps/desktop/src/market/frame.ts`.
 
 use orvane_book::heat::{COARSE, Column, FINE};
-use orvane_core::{Aggressor, Bar, Interval, Price, Quality};
+use orvane_core::{Aggressor, Interval, Price, Quality};
 use orvane_orderflow::profile::{self, Imbalance};
 use orvane_orderflow::{Anchor, Series, anchor, flow};
 use serde::Deserialize;
 
 use crate::market::Market;
+use crate::marks;
 
 const MAX_ROWS: usize = 400;
 const MAX_TRADES: usize = 5000;
@@ -58,11 +59,21 @@ pub enum View {
         area: i64,
         orders: Known,
     },
+    /// Niveaux et POC, voir [`crate::marks`].
+    Marks {
+        symbol: String,
+        interval: String,
+        area: i64,
+    },
+    /// Bulles et absorptions seules, voir [`dots`].
+    Dots { symbol: String, to: f64, dots: Dots },
     Profile {
         symbol: String,
         span: Span,
         rows: i64,
         area: i64,
+        /// Période libre en millisecondes, à la place de `span` ; fin nulle : maintenant.
+        range: Option<[f64; 2]>,
     },
     Heat {
         symbol: String,
@@ -99,7 +110,7 @@ pub struct Known {
     minimum: f64,
 }
 
-/// Bulles voulues : pas de temps en secondes, groupe de prix en ticks, début,
+/// Bulles voulues : pas de temps en secondes (0 : aucune bulle), groupe de prix en ticks, début,
 /// et force minimale d'une absorption (0 : aucune absorption).
 #[derive(Debug, Clone, Copy, Deserialize)]
 pub struct Dots {
@@ -118,6 +129,8 @@ pub enum Span {
     Yesterday,
     Week,
     Month,
+    Days5,
+    Days20,
 }
 
 /// 1 jour, 2 semaine, 3 mois ; au-delà, une heure fixe en millisecondes.
@@ -140,6 +153,8 @@ impl View {
             Self::Graph { symbol, .. }
             | Self::Cvd { symbol, .. }
             | Self::Flow { symbol, .. }
+            | Self::Marks { symbol, .. }
+            | Self::Dots { symbol, .. }
             | Self::Profile { symbol, .. }
             | Self::Heat { symbol, .. }
             | Self::Tape { symbol, .. }
@@ -223,10 +238,22 @@ fn content(out: &mut Vec<f64>, m: &Market, view: &View) -> Option<Shown> {
             footprint(out, m, view)?;
             exact(true, m.trade_ts_ns)
         }
+        View::Marks { interval, area, .. } => {
+            marks::encode(out, m, Interval::from_code(interval)?, *area);
+            exact(true, m.trade_ts_ns)
+        }
+        View::Dots { to, dots: d, .. } => {
+            dots(out, m, d, ns(*to));
+            exact(true, m.trade_ts_ns)
+        }
         View::Profile {
-            span, rows, area, ..
+            span,
+            rows,
+            area,
+            range,
+            ..
         } => {
-            let estimated = volume_profile(out, m, *span, *rows, *area)?;
+            let estimated = volume_profile(out, m, *span, *range, *rows, *area)?;
             Some(Shown {
                 complete: true,
                 updated_ns: m.trade_ts_ns,
@@ -257,7 +284,7 @@ fn series<'a>(m: &'a Market, interval: &str) -> Option<&'a Series> {
 fn updated(s: &Series) -> i64 {
     s.bars().back().map_or(0, |b| b.meta.ts_received_ns)
 }
-fn number(v: Option<f64>) -> f64 {
+pub fn number(v: Option<f64>) -> f64 {
     v.unwrap_or(f64::NAN)
 }
 
@@ -283,15 +310,11 @@ fn sums(m: &Market, s: &Series, code: f64) -> Vec<Option<flow::Sums>> {
     }
 }
 
-/// `[époque, tout, niveaux × 8, barre…]`, une barre étant `[début, o, h, l, c,
-/// achats, ventes, transactions, VWAP, écart type]`.
-///
-/// Niveaux : haut, bas, clôture et VWAP de la veille, puis de la semaine
-/// précédente. L'écart type n'existe que pour l'ancre « jour », si toutes les
+/// `[époque, tout, barre…]`, une barre étant `[début, o, h, l, c, achats, ventes,
+/// transactions, VWAP, écart type]`. L'écart type n'existe que pour l'ancre « jour », si toutes les
 /// transactions du jour sont connues.
 fn graph(out: &mut Vec<f64>, m: &Market, s: &Series, epoch: f64, from: f64, code: f64) {
     let first = new_bars(out, m, s, epoch, from);
-    out.extend(levels(m, s));
     let sums = sums(m, s, code);
     let spreads = if code == 1.0 {
         deviations(m, s, first)
@@ -339,34 +362,6 @@ fn deviations(m: &Market, s: &Series, first: usize) -> Vec<Option<f64>> {
                 .flatten()
         })
         .collect()
-}
-
-fn levels(m: &Market, s: &Series) -> [f64; 8] {
-    let now = s.bars().back().map_or(0, |b| b.start_ns);
-    let today = Interval::D1.start_of(now);
-    let week = Anchor::Week.reset(now).unwrap_or(today);
-    let mut out = [f64::NAN; 8];
-    let Some(days) = m.series(Interval::D1) else {
-        return out;
-    };
-    for (at, from, to) in [(0, today - DAY, today), (4, week - 7 * DAY, week)] {
-        let inside: Vec<&Bar> = days
-            .bars()
-            .iter()
-            .filter(|b| (from..to).contains(&b.start_ns))
-            .collect();
-        // Une période incomplète donnerait un faux niveau.
-        if inside.len() as i64 != (to - from) / DAY {
-            continue;
-        }
-        let volume: i64 = inside.iter().map(|b| b.volume()).sum();
-        let notional: i128 = inside.iter().map(|b| i128::from(b.notional)).sum();
-        out[at] = number(inside.iter().map(|b| b.high.0 as f64).reduce(f64::max));
-        out[at + 1] = number(inside.iter().map(|b| b.low.0 as f64).reduce(f64::min));
-        out[at + 2] = number(inside.last().map(|b| b.close.0 as f64));
-        out[at + 3] = notional as f64 / volume as f64;
-    }
-    out
 }
 
 /// `[époque, tout, barre…]`, une barre étant `[début, o, h, l, c, delta, CVD à la
@@ -515,11 +510,25 @@ fn footprint(out: &mut Vec<f64>, m: &Market, view: &View) -> Option<()> {
 }
 
 /// Plus petit pas 1, 2, 2,5 ou 5 × 10ⁿ qui tient `size` ticks en `rows` lignes.
-fn nice(size: i64, rows: i64) -> i64 {
+pub fn nice(size: i64, rows: i64) -> i64 {
     let least = (size / rows.max(1) + 1).max(1);
     let power = 10i64.pow(least.ilog10());
     let steps = [1, 2, 5, 10].map(|u| u * power);
     steps.into_iter().find(|s| *s >= least).unwrap_or(least)
+}
+
+/// Début, fin, barres d'une estimation et minutes d'une période de TPO.
+fn span_of(span: Span, today: i64, next: i64, now: i64) -> Option<(i64, i64, Interval, i64)> {
+    Some(match span {
+        Span::Hour => (next - HOUR, next, Interval::M1, 5),
+        Span::Hours4 => (next - 4 * HOUR, next, Interval::M1, 15),
+        Span::Day => (today, today + DAY, Interval::M5, 30),
+        Span::Yesterday => (today - DAY, today, Interval::M5, 30),
+        Span::Week => (Anchor::Week.reset(now)?, next, Interval::M15, 30),
+        Span::Days5 => (today - 4 * DAY, next, Interval::M15, 30),
+        Span::Days20 => (today - 19 * DAY, next, Interval::H1, 60),
+        Span::Month => (Anchor::Month.reset(now)?, next, Interval::H1, 60),
+    })
 }
 
 /// `[pas, début, fin, complet, POC, bas et haut de la value area (rangs), haut et
@@ -531,19 +540,37 @@ fn volume_profile(
     out: &mut Vec<f64>,
     m: &Market,
     span: Span,
+    range: Option<[f64; 2]>,
     rows: i64,
     area: i64,
 ) -> Option<bool> {
     let now = m.tape.back()?.meta.ts_exchange_ns;
     let today = Interval::D1.start_of(now);
     let next = Interval::M1.start_of(now) + Interval::M1.nanos();
-    let (from, to, bars, period) = match span {
-        Span::Hour => (next - HOUR, next, Interval::M1, 5),
-        Span::Hours4 => (next - 4 * HOUR, next, Interval::M1, 15),
-        Span::Day => (today, today + DAY, Interval::M5, 30),
-        Span::Yesterday => (today - DAY, today, Interval::M5, 30),
-        Span::Week => (Anchor::Week.reset(now)?, next, Interval::M15, 30),
-        Span::Month => (Anchor::Month.reset(now)?, next, Interval::H1, 60),
+    let (from, to, bars, period) = match range {
+        Some([from, to]) => {
+            let from = Interval::M1.start_of(ns(from));
+            let to = if to > 0.0 {
+                Interval::M1.start_of(ns(to))
+            } else {
+                next
+            }
+            .min(next);
+            // Les barres les plus fines qui remontent assez loin.
+            let fine = [Interval::M1, Interval::M5, Interval::M15].into_iter();
+            let reach = |i: &Interval| {
+                let oldest = m.series(*i).and_then(|s| s.bars().front());
+                oldest.is_some_and(|b| b.start_ns <= from)
+            };
+            let bars = fine.clone().find(reach).unwrap_or(Interval::H1);
+            (
+                from,
+                to,
+                bars,
+                (bars.nanos() / Interval::M1.nanos()).max(30),
+            )
+        }
+        None => span_of(span, today, next, now)?,
     };
     let (rows, period_ns) = (rows.clamp(10, 1000), period * Interval::M1.nanos());
     let series = m.series(bars)?;
@@ -552,7 +579,8 @@ fn volume_profile(
         .iter()
         .filter(|b| (from..to).contains(&b.start_ns))
         .copied();
-    let exact = m.flow.covers(from, to) || matches!(span, Span::Hour | Span::Hours4 | Span::Day);
+    let short = range.is_none() && matches!(span, Span::Hour | Span::Hours4 | Span::Day);
+    let exact = m.flow.covers(from, to) || short;
     let height = |low: i64, high: i64| nice(high - low, rows);
     let (cells, group, complete, totals) = if exact {
         let (low, high) = m.flow.extent(from..to)?;
@@ -589,7 +617,7 @@ fn volume_profile(
     let a = profile::area(&cells, area)?;
     let first_hour = m
         .series(Interval::H1)
-        .filter(|_| matches!(span, Span::Day | Span::Yesterday))
+        .filter(|_| range.is_none() && matches!(span, Span::Day | Span::Yesterday))
         .and_then(|s| s.bars().iter().find(|b| b.start_ns == from));
     let spread = exact.then(|| totals.deviation()).flatten();
     out.extend([
@@ -635,8 +663,12 @@ fn pack(out: &mut Vec<f64>, values: impl Iterator<Item = f32>) {
 fn dots(out: &mut Vec<f64>, m: &Market, d: &Dots, to: i64) {
     let from = ns(d.from);
     let group = m.flow.dots.group(d.group).unwrap_or(0);
-    let step = d.step.clamp(1, 86_400) * FINE;
-    let bubbles = m.flow.dots.bubbles(step, group, from..to);
+    let bubbles = if d.step > 0 {
+        let step = d.step.min(86_400) * FINE;
+        m.flow.dots.bubbles(step, group, from..to)
+    } else {
+        Vec::new()
+    };
     // Au-delà, les plus récentes d'abord : le passé se lit en se déplaçant.
     let shown = &bubbles[bubbles.len().saturating_sub(MAX_BUBBLES)..];
     out.extend([m.flow.epoch() as f64, group as f64, shown.len() as f64]);

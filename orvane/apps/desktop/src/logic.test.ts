@@ -166,7 +166,7 @@ describe("données de marché", () => {
   });
   test("les barres se complètent sans doublon", () => {
     const bar = (start: number, close: number) => [start, 1, 2, 0, close, 5, 6, 7];
-    const bars = new Bars(8, 0);
+    const bars = new Bars(8);
     const receive = (...body: number[]) => bars.receive(Float64Array.from(body));
     expect(receive(3, 1, ...bar(10, 1), ...bar(20, 1))).toBe(2);
     expect(receive(3, 0, ...bar(20, 9))).toBe(0);
@@ -179,13 +179,21 @@ describe("données de marché", () => {
     expect(receive(3, 0)).toBe(0);
     expect(receive(4, 1, ...bar(30, 4))).toBe(0);
     expect([bars.epoch, bars.length, bars.lastStart]).toEqual([4, 1, 30]);
-    const levels = new Bars(8, 2);
-    levels.receive(Float64Array.from([1, 1, 98, 99, ...bar(10, 1)]));
-    expect([[...levels.levels], levels.at(0, 4)]).toEqual([[98, 99], 1]);
   });
   test("réglages de panneau illisibles", () => {
     const params = parseParams({ symbol: "XXX", interval: "5m", link: 9, group: "10" });
     expect(params).toEqual({ ...parseParams(null), interval: "5m" });
+    const zone = (z: unknown) => parseParams({ zone: z }).zone;
+    expect([zone([5, 9]), zone([5, 0])]).toEqual([
+      [5, 9],
+      [5, 0],
+    ]);
+    expect([zone([9, 5]), zone([5]), zone(["5", 9]), zone([0, 5])]).toEqual([
+      null,
+      null,
+      null,
+      null,
+    ]);
   });
 });
 

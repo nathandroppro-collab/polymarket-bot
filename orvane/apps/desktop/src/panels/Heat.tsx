@@ -65,13 +65,18 @@ function Panel({ id, params: raw }: PanelProps) {
           />
         </>
       }
-      action={(view) =>
-        frozen ? (
-          <button onClick={() => view.follow()}>{t.market.follow}</button>
-        ) : (
-          <button onClick={() => view.freeze()}>{t.flow.freeze}</button>
-        )
-      }
+      action={(view) => (
+        <>
+          <button title={t.flow.dayHint} onClick={() => view.day()}>
+            {t.flow.day}
+          </button>
+          {frozen ? (
+            <button onClick={() => view.follow()}>{t.market.follow}</button>
+          ) : (
+            <button onClick={() => view.freeze()}>{t.flow.freeze}</button>
+          )}
+        </>
+      )}
     />
   );
 }

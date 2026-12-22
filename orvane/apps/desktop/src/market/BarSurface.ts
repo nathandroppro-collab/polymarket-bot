@@ -5,6 +5,8 @@ import { Viewport } from "./scale";
 /** Panneau dont l'axe horizontal est une suite de barres : déplacement et zoom communs. */
 export abstract class BarSurface extends GpuSurface {
   protected readonly view: Viewport;
+  /** Zone en cours de tracé : barres de départ et d'arrivée. */
+  protected drawing: { from: number; to: number } | null = null;
 
   constructor(
     host: HTMLElement,
@@ -19,6 +21,29 @@ export abstract class BarSurface extends GpuSurface {
       if (e.button !== 0 || !e.altKey || this.count === 0) return;
       const { index, inside } = this.pointed(this.height);
       if (inside) events.onAnchor?.(this.start(index));
+    });
+    this.listen("pointerdown", (e) => {
+      if (e.button !== 0 || !e.shiftKey || !events.onZone || this.count === 0) return;
+      const { index, inside } = this.pointed(this.height);
+      if (!inside) return;
+      this.host.setPointerCapture(e.pointerId);
+      this.drawing = { from: index, to: index };
+      this.dirty = true;
+    });
+    this.listen("pointermove", () => {
+      if (!this.drawing || !this.cursor) return;
+      const at = this.view.indexAt(this.cursor.x, this.count, this.plot);
+      this.drawing.to = Math.max(0, Math.min(this.count - 1, at));
+    });
+    this.listen("pointercancel", () => (this.drawing = null));
+    this.listen("pointerup", () => {
+      const zone = this.drawing;
+      this.drawing = null;
+      this.dirty = true;
+      if (!zone || zone.from === zone.to) return;
+      const [a, b] = [Math.min(zone.from, zone.to), Math.max(zone.from, zone.to)];
+      // La dernière barre est en cours : la zone la suit.
+      events.onZone?.([this.start(a), b === this.count - 1 ? 0 : this.start(b + 1)]);
     });
     this.listen("dblclick", () => this.latest());
     this.listen("wheel", (e) => {

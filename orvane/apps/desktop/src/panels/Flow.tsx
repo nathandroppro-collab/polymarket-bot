@@ -105,6 +105,7 @@ function Panel({ id, params: raw }: PanelProps) {
             </>
           )}
           <Area {...props} />
+          <Flagged {...props} name="signals" label={t.flow.signals} hint={t.flow.signalsHint} />
           <Flagged {...props} name="stats" label={t.flow.stats_} />
         </>
       }

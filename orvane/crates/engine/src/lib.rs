@@ -5,6 +5,7 @@
 
 mod frame;
 mod market;
+mod marks;
 mod past;
 mod recording;
 
@@ -466,6 +467,7 @@ fn work(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::frame::Span;
     use orvane_core::{
         Aggressor, Bar, BookDelta, BookSnapshot, Gap, Interval, Level, Meta, Price, Qty, Quality,
         Scale, Trade,
@@ -698,12 +700,12 @@ mod tests {
         assert_eq!(quality, 1.0);
         let first = [0.0, 10.0, 13.0, 9.0, 13.0, 3.0, 3.0, 2.0];
         let second = [60_000.0, 14.0, 14.0, 14.0, 14.0, 1.0, 0.0, 1.0];
-        // Dix nombres d'en-tête, puis dix par barre ; ici sans VWAP.
+        // Deux nombres d'en-tête, puis dix par barre ; ici sans VWAP.
         assert_eq!(all[..2], [0.0, 1.0]);
-        assert_eq!((&all[10..18], &all[20..28]), (&first[..], &second[..]));
+        assert_eq!((&all[2..10], &all[12..20]), (&first[..], &second[..]));
         let (_, tail) = view(&mut s, graph(0.0, 60_000.0));
         assert_eq!(tail[..2], [0.0, 0.0]);
-        assert_eq!((tail.len(), &tail[10..18]), (20, &second[..]));
+        assert_eq!((tail.len(), &tail[2..10]), (12, &second[..]));
 
         let tape = |after| View::Tape {
             symbol: "BTCUSDT".into(),
@@ -776,6 +778,87 @@ mod tests {
         );
         assert_eq!(b[28..], [0.0, 1.0, 0.0], "aucun ordre de 10 000");
         assert_eq!(view(&mut s, flow(revision)).1[2], 0.0, "rien de nouveau");
+    }
+
+    #[test]
+    fn levels_and_pocs_checked_by_hand() {
+        let day = Interval::D1.nanos();
+        let bar = |interval, d: i64, low: i64, high: i64| Bar {
+            meta: meta(d as u64, d * day),
+            interval,
+            start_ns: d * day,
+            open: Price(low),
+            high: Price(high),
+            low: Price(low),
+            close: Price(high),
+            buy: Qty(4),
+            sell: Qty(0),
+            notional: 4 * low,
+            trades: 1,
+        };
+        // Le jour 4 est le lundi 5 janvier 1970 ; aujourd'hui est le jeudi, jour 14.
+        let days = (4..=14).map(|d| bar(Interval::D1, d, 90 + d, 200 + d));
+        let quarters = [(10, 100, 100), (11, 110, 110), (12, 100, 100)]
+            .into_iter()
+            .chain([(13, 120, 125), (14, 130, 130)])
+            .map(|(d, low, high)| bar(Interval::M15, d, low, high));
+        let mut s = state(&[
+            instruments(),
+            live(),
+            Event::History(ID, Interval::D1, days.collect()),
+            Event::History(ID, Interval::M15, quarters.collect()),
+            trade(1, 13 * day - 1, 100, 1, Aggressor::Buy),
+            trade(2, 13 * day + 1, 125, 6, Aggressor::Buy),
+            trade(3, 14 * day + 1, 130, 2, Aggressor::Sell),
+            trade(4, 14 * day + Interval::M15.nanos(), 131, 3, Aggressor::Sell),
+        ]);
+        let marks = View::Marks {
+            symbol: "BTCUSDT".into(),
+            interval: "15m".into(),
+            area: 70,
+        };
+        let (_, v) = view(&mut s, marks);
+        // Veille : barre du jour 13, puis profil exact de ses transactions.
+        let want = [103.0, 213.0, 103.0, 213.0, 103.0, 125.5, 126.0, 125.0, 0.0];
+        assert_eq!(v[..9], want);
+        // Semaine du jour 4 au jour 10 ; VWAP (94 + … + 100) / 7. Pas de barres de 15 min.
+        assert_eq!(v[9..14], [94.0, 210.0, 94.0, 210.0, 97.0]);
+        assert!(v[14..18].iter().all(|x| x.is_nan()));
+        // Jours 10 et 11 : revus depuis. Jour 12 : estimé. Jour 13 : exact.
+        let ms = |d: i64| (d * day) as f64 / 1e6;
+        assert_eq!(v[18..25], [2.0, ms(12), 100.5, 1.0, ms(13), 125.5, 0.0]);
+        let quarter = 900_000.0;
+        assert_eq!(v[25..], [2.0, ms(14), 130.5, ms(14) + quarter, 131.5]);
+
+        // Une zone libre : le jour 13, exact, puis deux jours estimés.
+        let zone = |from, to| View::Profile {
+            symbol: "BTCUSDT".into(),
+            span: Span::Day,
+            rows: 100,
+            area: 70,
+            range: Some([ms(from), if to == 0 { 0.0 } else { ms(to) }]),
+        };
+        let (quality, v) = view(&mut s, zone(13, 14));
+        assert_eq!((quality, v.len()), (1.0, 13 + 5));
+        assert_eq!(v[13..16], [6.0, 0.0, 1.0]);
+        let (quality, v) = view(&mut s, zone(13, 0));
+        assert_eq!((quality, v[4] as i64, v.len()), (1.0, 0, 13 + 7 * 5));
+        assert_eq!(view(&mut s, zone(11, 13)).0, 4.0, "estimé");
+    }
+
+    #[test]
+    fn absorptions_alone_as_sent() {
+        let mut s = state(&[instruments(), live(), trade(1, 1, 100, 4, Aggressor::Buy)]);
+        let dots = |step| View::Dots {
+            symbol: "BTCUSDT".into(),
+            to: 1e9,
+            dots: serde_json::from_str(&format!(
+                r#"{{"step":{step},"group":1,"from":0,"strength":3}}"#
+            ))
+            .unwrap(),
+        };
+        assert_eq!(view(&mut s, dots(0)).1, [0.0, 1.0, 0.0, 0.0]);
+        assert_eq!(view(&mut s, dots(1)).1[2], 1.0);
     }
 
     #[test]

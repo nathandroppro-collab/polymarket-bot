@@ -15,7 +15,7 @@ const INKS: readonly Ink[] = ["muted", "text", "accent", "warn"];
 
 /** Delta cumulé depuis l'ancre, sous le prix, et delta de chaque barre. */
 export class CvdView extends BarSurface {
-  private readonly bars = new Bars(CVD, 0);
+  private readonly bars = new Bars(CVD);
 
   protected get count(): number {
     return this.bars.length;

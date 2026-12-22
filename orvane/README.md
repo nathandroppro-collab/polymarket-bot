@@ -24,9 +24,30 @@ Choisis une fonction dans le menu de gauche, tape une commande n'importe où, ou
 
 Les panneaux d'un même groupe de couleur changent de symbole ensemble. L'interface annonce toujours la qualité de la donnée, sa source et son heure ; sans connexion, elle affiche « Source non connectée » ou `INTERROMPU`.
 
+### Sur le graphique et le footprint
+
+- `Maj` + glisser sur `GRAPH` affiche le profil de volume de la période choisie.
+- « Niveaux » trace ouverture, haut, bas, clôture, VWAP, POC et value area de la veille et de la semaine précédente. « POC » trace celui du jour et les POC vierges.
+- « Signaux », dans les options de `FLOW`, montre extrêmes fragiles, épuisements et absorptions. Les définitions sont dans la [décision 0006](docs/decisions/0006-order-flow.md).
+- « 24 h », dans `HEAT`, montre toute la journée enregistrée.
+
 ## Installer
 
 Chaque exécution du workflow « Orvane » de GitHub Actions publie un installeur Windows (`.exe`) et un paquet Debian (`.deb`) dans ses artefacts. L'installeur Windows n'est pas signé : SmartScreen affichera un avertissement.
+
+## Ouvrir dans un navigateur
+
+`orvane-web` est le même terminal, sans fenêtre : il démarre le moteur, affiche un lien et ouvre le navigateur. Il est publié avec les installeurs, dans l'artefact `orvane-web-Windows` ou `orvane-web-Linux` (là, rends-le exécutable avec `chmod +x`).
+
+```
+orvane-web [--port 4180] [--donnees <dossier>] [--sans-navigateur]
+```
+
+Le lien contient une clé : ne le partage pas. Le programme ne répond qu'à la machine où il tourne et ne chiffre pas la liaison. Pour l'utiliser sur un VPS, garde-le ainsi et passe par un tunnel depuis ton ordinateur, puis ouvre le lien dans ton navigateur :
+
+```
+ssh -L 4180:127.0.0.1:4180 utilisateur@adresse-du-vps
+```
 
 ## Développer
 
@@ -38,6 +59,7 @@ Prérequis : Node 22, pnpm 10, Rust stable (1.90 ou plus), et les [dépendances 
 | `pnpm app`       | Lance l'application                                                              |
 | `pnpm dev`       | Lance l'interface seule dans un navigateur, sans le moteur Rust                  |
 | `pnpm app:build` | Construit l'installeur dans `target/release/bundle/`                             |
+| `pnpm web`       | Construit et lance `orvane-web`                                                  |
 | `pnpm lint`      | Analyse le TypeScript ; pour le Rust : `cargo clippy --all-targets`              |
 | `pnpm types`     | Vérifie les types                                                                |
 | `pnpm test`      | Tests unitaires TypeScript ; pour le Rust : `cargo test`                         |
@@ -54,6 +76,7 @@ Les espaces de travail et les réglages sont dans `orvane.db`, dans le dossier d
 
 - `cargo run --release -p orvane-recorder --example soak -- <minutes> <dossier>` compare le carnet et les barres à ceux de la bourse.
 - `cargo run --release -p orvane-engine --example throughput -- <dossier vide>` mesure le débit du moteur sur des événements fabriqués.
+- `cargo run --release -p orvane-recorder --example repeat -- <sortie> <dossier>...` prépare 24 heures de carnet en répétant de vrais enregistrements, pour mesurer la heatmap.
 - `node apps/desktop/e2e/endurance.mjs <programme> <minutes> <dossier>` relève les mesures de l'application installée (Linux).
 - L'adresse `?donnees-de-test`, dans un navigateur seulement, affiche des données fabriquées sous un bandeau permanent « DONNÉES DE TEST ».
 

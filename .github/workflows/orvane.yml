@@ -92,6 +92,17 @@ jobs:
           New-ItemProperty $key -Name orvane.exe -Value '--remote-debugging-port=9222' | Out-Null
           node apps/desktop/e2e/app.mjs "$env:LOCALAPPDATA\Orvane\orvane.exe"
           exit $LASTEXITCODE
+      - name: Construire orvane-web, puis l'ouvrir dans un navigateur
+        shell: bash
+        env:
+          ORVANE_E2E_CHANNEL: ${{ runner.os == 'Windows' && 'msedge' || 'chrome' }}
+        run: |
+          cargo build --release --locked -p orvane-web
+          node apps/desktop/e2e/web.mjs target/release/orvane-web${{ runner.os == 'Windows' && '.exe' || '' }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: orvane-web-${{ runner.os }}
+          path: orvane/target/release/orvane-web${{ runner.os == 'Windows' && '.exe' || '' }}
       - uses: actions/upload-artifact@v4
         if: always()
         with:

@@ -22,20 +22,17 @@ Leur mise en page peut changer quand la vraie source sera connue. `ANALYSTES`, `
 - Assistant IA : phase 10. Taper `ASSISTANT` indique seulement cette phase.
 - Messagerie institutionnelle, recherche et actualités propriétaires, prix obligataires de gré à gré, exécution institutionnelle : hors périmètre (section 9 de SPEC.md).
 - Messages, courriels, réservations, offres d'emploi et recherche de courtiers des terminaux professionnels : hors périmètre aussi.
-- Order flow : épuisement, sommets et creux faibles, POC évolutif ou non revisité, profil composite, profil d'une zone, semaine et mois exacts. À faire.
+- Order flow : profils exacts de la semaine et du mois (il faut l'historique complet des transactions ; ils sont `ESTIMÉ`), profil dessiné par barre sur `GRAPH`, chandeliers, VWAP et profil par-dessus la heatmap. À faire en phase 3.
 - Icebergs, stops et gros ordres passifs un par un : il faut des données L3, que Binance ne donne pas.
 - `PORTEF` : cours automatiques, VaR et attribution, avec la phase 4. Les prix y sont saisis à la main.
 
-## Phase 2 : order flow (en cours)
+## Dans un navigateur
 
-Les étapes 1 à 4 sont codées, avec les bulles et l'absorption de la heatmap. Restent quelques tests d'interface, l'étape 0, l'étape 5 et la mesure de la heatmap sur une journée.
+`orvane-web` fonctionne (décision 0007). Restent à faire avant l'installation sur le VPS :
 
-0. Expliquer et corriger la hausse lente de la mémoire d'affichage (voir `PROGRESS.md`).
-1. Volume par prix dans chaque barre, puis footprint, delta, CVD et VWAP, avec des cas vérifiés à la main.
-2. Profils de volume et value area ; déséquilibres ; grosses transactions.
-3. Heatmap de liquidité à partir de l'enregistrement local. Elle commence là où l'enregistrement commence et le dit.
-4. `DOM` : ajouts et retraits, profil de session, delta. `TAPE` : regroupement des exécutions simultanées, vitesse, alertes sonores.
-5. Rendu dans un worker à réexaminer selon les mesures de la heatmap (décision 0003).
+- liaison chiffrée sans tunnel SSH, avec un nom de domaine ;
+- espaces de travail partagés avec l'application de bureau ;
+- démarrage automatique avec la machine.
 
 ## Reporté depuis les phases 0 et 1
 

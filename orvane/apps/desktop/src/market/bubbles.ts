@@ -179,6 +179,25 @@ export function drawAbsorption(
   ctx.lineWidth = 1.5;
   ctx.stroke();
 }
+/** Écart entre deux centres, en part de la somme des rayons, sous lequel la plus faible se tait. */
+const OVERLAP = 0.9;
+interface Placed {
+  a: Absorption;
+  x: number;
+  y: number;
+  radius: number;
+}
+/**
+ * Absorptions à dessiner, de la plus forte à la plus faible. Celle qui recouvrirait une plus
+ * forte n'est pas gardée : dans une vue d'une journée, la pile d'anneaux serait illisible.
+ */
+export function spread(all: readonly Placed[]): Placed[] {
+  const kept: Placed[] = [];
+  for (const p of all.toSorted((a, b) => b.a.strength - a.a.strength))
+    if (kept.every((k) => Math.hypot(k.x - p.x, k.y - p.y) >= OVERLAP * (k.radius + p.radius)))
+      kept.push(p);
+  return kept;
+}
 export function absorptionRadius(strength: number, least: number): number {
   return Math.min(22, 9 * Math.sqrt(strength / least));
 }

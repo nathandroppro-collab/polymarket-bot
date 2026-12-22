@@ -7,7 +7,7 @@ import type { MarketParams } from "./instruments";
 /** Création d'une vue GPU et ligne de valeurs, écrite sans passer par React. */
 export function useGpu<V, E extends GpuEvents = GpuEvents>(
   View: new (host: HTMLElement, params: MarketParams, events: E) => V,
-  more?: Omit<E, keyof GpuEvents> & { onAnchor?(ms: number): void },
+  more?: Omit<E, keyof GpuEvents> & Pick<GpuEvents, "onAnchor" | "onZone">,
 ): {
   create: (host: HTMLElement, params: MarketParams, onView: (v: ViewData) => void) => V;
   heading: ReactNode;

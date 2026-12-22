@@ -1,5 +1,46 @@
 # État réel du projet
 
+## Phase 2 : order flow — 22 décembre 2026
+
+Critère : « calculs vérifiés à la main et heatmap fluide sur une journée ». Les calculs sont vérifiés. La heatmap d'une journée tient dans le temps d'une image pour ce qui dépend du code ; **sa fluidité à l'écran reste à confirmer sur une machine avec carte graphique**.
+
+### Ce qui fonctionne
+
+- **`FLOW` :** footprint, lignes automatiques ou fixes, déséquilibres et zones, POC et aire de valeur par barre, statistiques, gros ordres, divergences de delta, extrêmes fragiles, épuisements, absorptions.
+- **`HEAT` :** liquidité du carnet enregistré, bulles, absorptions, profondeur en direct, bouton « 24 h ». Quand deux absorptions se recouvrent, seule la plus forte est dessinée et l'écran dit combien sont masquées.
+- **`GRAPH` :** VWAP et écarts types, niveaux de la veille et de la semaine, POC du jour, POC vierges, profil d'une zone tracée avec `Maj` + glisser.
+- **`PROFIL`** (volume et TPO), **`CVD`**, `DOM` et `TAPE` complétés.
+- **Dans un navigateur :** `orvane-web` sert la même interface par un lien local qui contient une clé (décision 0007).
+
+Les définitions sont dans la décision 0006.
+
+### Tests
+
+| Suite                             | Résultat                                                                                                  |
+| --------------------------------- | --------------------------------------------------------------------------------------------------------- |
+| Rust                              | 81 réussis, clippy sans avertissement                                                                     |
+| Unitaires TypeScript              | 71 réussis, dont les signaux calculés à la main                                                           |
+| Interface dans Chromium           | 37 réussis, dont 5 propres à l'order flow                                                                 |
+| Application installée, Linux      | réussi sur le marché réel                                                                                 |
+| `orvane-web` dans Chromium        | réussi sur le marché réel : lien obligatoire, second lancement refusé, travail gardé                      |
+| Journée réelle comparée à Binance | 893 minutes sur 893 identiques pour BTC et pour ETH (volumes, delta, nombre, o, h, l, c), VWAP égal       |
+| `pnpm audit`                      | aucune faille connue                                                                                      |
+| `cargo audit`                     | aucune faille ; 4 avertissements « non maintenu » (`chrono`, `zbus_names`, `zvariant`, `zvariant_derive`) |
+
+### Mesures
+
+- **Heatmap de 24 heures**, application installée, sans carte graphique : 2 h 20 de carnet réel répétées pour remplir la journée. Notre code prend 1 ms par image en médiane (p95 4, maximum 7), et 3 ms pendant un déplacement (p95 9, maximum 15), pour un budget de 16,6 ms. L'image complète prend pourtant 54 ms (p99 65) et 71 ms en déplacement (p99 85) : le reste est la composition de la fenêtre par le processeur.
+- **Journée de footprint**, BTC : 316 ms pour 4 millions de cellules d'un tick, objectif d'une seconde. La suite, à chaque image : 0,2 ms.
+- **Relire les transactions du jour** à l'ouverture : 2 min 31 pour ETH et 4 min 38 pour BTC à 14 h 50 UTC. D'ici là, `POC du jour` est en attente et les profils sont `ESTIMÉ`.
+
+### Limites et défauts connus
+
+- Les profils de la semaine et du mois restent `ESTIMÉ`.
+- L'absorption est une estimation, tirée des transactions et non des ordres un par un.
+- La heatmap ne montre que le carnet enregistré pendant qu'Orvane tourne : Binance ne donne pas l'historique du carnet.
+- L'application de bureau et `orvane-web` ne partagent pas leurs espaces de travail.
+- `orvane-web` ne chiffre pas la liaison : hors de la machine, il faut un tunnel SSH.
+
 ## Interface complète — 22 décembre 2026, en attente des retours de l'utilisateur
 
 - **Menu toujours visible**, avec recherche et quinze rubriques repliables. Il compte **159 fonctions** : 35 utilisables (carré plein) et 124 qui attendent une source (carré vide).
@@ -18,8 +59,6 @@
 | Application installée, Linux | réussi, avec un document retrouvé après un arrêt brutal |
 
 Mesures de l'application installée sur le marché réel, sans carte graphique, espace d'origine plus `DIAG`, deux relevés de 9 secondes : temps d'image médian de 34 et 35 ms (p99 48 et 77 ms), reçu → affiché p95 de 70 et 116 ms. **Les objectifs (16,6 ms et 50 ms) ne sont donc pas atteints sur cette machine** ; ils restent à mesurer sur un PC avec carte graphique.
-
-**La phase 2 n'est pas terminée.** Il manque les tests d'interface propres au footprint et à la heatmap, la mesure de la heatmap sur une journée, et l'explication de la hausse de mémoire décrite en phase 1.
 
 ## Phase 0 : fondations — validée le 21 décembre 2026
 

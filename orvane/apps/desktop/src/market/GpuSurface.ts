@@ -18,6 +18,8 @@ export interface GpuEvents {
   onApi(api: Api | null): void;
   /** Alt + clic sur une barre. */
   onAnchor?(ms: number): void;
+  /** Maj + glisser : période choisie ; fin nulle : jusqu'à maintenant. */
+  onZone?(zone: readonly [number, number]): void;
 }
 
 /** Panneau dessiné par la carte graphique, le texte restant sur un canevas 2D posé dessus. */
@@ -105,7 +107,7 @@ export abstract class GpuSurface extends Surface {
   protected onDrag(move: (dx: number, dy: number) => void): void {
     let from: { x: number; y: number } | null = null;
     this.listen("pointerdown", (e) => {
-      if (e.button !== 0 || e.altKey) return;
+      if (e.button !== 0 || e.altKey || e.shiftKey) return;
       from = { x: e.clientX, y: e.clientY };
       this.host.setPointerCapture(e.pointerId);
     });

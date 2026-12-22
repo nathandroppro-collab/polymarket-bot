@@ -1,0 +1,95 @@
+// Orvane dans un navigateur : accès par le lien seulement, travail gardé, marché réel.
+//
+// node e2e/web.mjs <programme orvane-web>
+// ORVANE_E2E_MARKET=1 exige des données réelles ; sinon, le réseau est facultatif.
+import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
+import { existsSync, mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { chromium } from "@playwright/test";
+
+const program = process.argv[2];
+const data = mkdtempSync(join(tmpdir(), "orvane-web-"));
+
+async function start() {
+  const server = spawn(program, ["--port", "0", "--donnees", data, "--sans-navigateur"]);
+  let text = "";
+  const link = await new Promise((resolve, reject) => {
+    server.stdout.on("data", (d) => {
+      text += d;
+      const found = /http:\S+/.exec(text);
+      if (found) resolve(found[0]);
+    });
+    server.stderr.on("data", (d) => (text += d));
+    server.on("exit", () => reject(new Error(text)));
+  });
+  const stop = () =>
+    new Promise((resolve) => {
+      server.removeAllListeners("exit");
+      server.on("exit", resolve);
+      server.kill();
+    });
+  return { link, stop };
+}
+
+// ORVANE_E2E_CHANNEL : navigateur déjà installé, comme « msedge ». Sinon, celui de Playwright.
+const local = "/opt/pw-browsers/chromium";
+const channel = process.env.ORVANE_E2E_CHANNEL;
+const browser = await chromium.launch(
+  channel ? { channel } : existsSync(local) ? { executablePath: local } : {},
+);
+let server = await start();
+try {
+  const { origin } = new URL(server.link);
+
+  // Sans le lien, rien ne sort : ni page, ni fichier, ni donnée.
+  for (const path of ["/", "/mark.svg", "/?cle=faux", "/api/load_state"]) {
+    const r = await fetch(origin + path);
+    assert.equal(r.status, 401, path);
+    assert.equal(r.headers.get("set-cookie"), null);
+  }
+  const post = { method: "POST", headers: { "content-type": "application/json" }, body: "{}" };
+  assert.equal((await fetch(`${origin}/api/load_state`, post)).status, 401);
+  // Un second programme sur le même dossier refuse de démarrer.
+  await assert.rejects(start(), /tourne déjà/);
+
+  const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+  let page = await context.newPage();
+  const errors = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  await page.goto(server.link);
+  assert.equal(page.url(), `${origin}/`, "la clé quitte l'adresse");
+  await page.locator(".dv-tab").first().waitFor();
+  assert.equal(await page.locator(".test-data").count(), 0);
+  if (process.env.ORVANE_E2E_MARKET) {
+    const tag = page.locator("[data-panel=GRAPH] .quality");
+    await page.waitForFunction((e) => /LIVE/.test(e.textContent), await tag.elementHandle(), {
+      timeout: 30_000,
+    });
+    console.log("données réelles :", await tag.textContent());
+  }
+
+  // Une fenêtre ouverte se retrouve après un redémarrage du serveur.
+  await page.keyboard.press("Control+k");
+  await page.locator(".command input").fill("KELLY");
+  await page.keyboard.press("Enter");
+  await page.locator("[data-panel=KELLY]").waitFor();
+  await page.waitForTimeout(1000);
+  await page.close();
+  await server.stop();
+  server = await start();
+  page = await context.newPage();
+  await page.goto(server.link);
+  await page.locator("[data-panel=KELLY]").waitFor();
+  assert.deepEqual(errors, []);
+  if (process.env.ORVANE_E2E_CAPTURE) {
+    await page.waitForTimeout(3000);
+    await page.screenshot({ path: process.env.ORVANE_E2E_CAPTURE });
+  }
+  console.log("Orvane dans un navigateur : réussi");
+} finally {
+  await server.stop();
+  await browser.close();
+  rmSync(data, { recursive: true, force: true });
+}

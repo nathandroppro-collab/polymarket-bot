@@ -55,3 +55,10 @@ export class Viewport {
     if (this.offset !== 0) this.pan(before - (width - x) / this.zoom, count, width);
   }
 }
+
+/** Plus petit regroupement « rond » qui donne à chaque cellule la hauteur voulue. */
+export function cellGroup(ticks: number, height: number, wanted: number): number {
+  const least = Math.max(1, (ticks * wanted) / height);
+  for (let power = 1; ; power *= 10)
+    for (const step of [1, 2, 5]) if (step * power >= least) return step * power;
+}

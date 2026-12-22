@@ -12,6 +12,7 @@ function Panel({ id, params: raw }: PanelProps) {
   const params = parseParams(raw);
   const { create, heading } = useGpu(ChartView, {
     onAnchor: (anchor) => updatePanel(id, { anchor }),
+    onZone: (zone) => updatePanel(id, { zone }),
   });
   const props = { id, params };
   return (
@@ -25,6 +26,14 @@ function Panel({ id, params: raw }: PanelProps) {
           <Intervals {...props} />
           <Anchor {...props} />
           <Flagged {...props} name="levels" label={t.flow.showLevels} hint={t.flow.levelsHint} />
+          <Flagged {...props} name="pocs" label={t.flow.showPocs} hint={t.flow.pocsHint} />
+          <button
+            title={t.flow.zoneHint}
+            disabled={!params.zone}
+            onClick={() => updatePanel(id, { zone: null })}
+          >
+            {params.zone ? t.flow.clearZone : t.flow.noZone}
+          </button>
         </>
       }
     />

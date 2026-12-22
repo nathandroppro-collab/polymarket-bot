@@ -104,10 +104,82 @@ const desktop: Backend = {
   },
 };
 
+/** Même contrat, le moteur étant derrière `orvane-web` : voir `crates/web`. */
+function served(): Backend {
+  async function send(name: string, body: unknown, last = false): Promise<Response> {
+    const r = await fetch(`/api/${name}`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(body),
+      // Un enregistrement demandé à la fermeture de l'onglet doit quand même partir.
+      keepalive: last,
+    });
+    if (!r.ok) throw new Error(await r.text());
+    return r;
+  }
+  let closing = false;
+  const call = async <T>(name: string, args: object = {}): Promise<T> =>
+    (await send(name, args, closing)).json() as Promise<T>;
+  return {
+    desktop: false,
+    testData: false,
+    load: () => call("load_state"),
+    saveSettings: (value) => call("save_settings", { value }),
+    loadDocument: (key) => call("load_document", { key }),
+    saveDocument: (key, value) => call("save_document", { key, value }),
+    saveLayout: (id, layout) => call("save_layout", { id, layout }),
+    keepRejectedLayout: (id, layout, reason) =>
+      call("keep_rejected_layout", { id, layout, reason }),
+    createWorkspace: (name, layout) => call("create_workspace", { name, layout }),
+    renameWorkspace: (id, name) => call("rename_workspace", { id, name }),
+    deleteWorkspace: (id) => call("delete_workspace", { id }),
+    setActive: (id) => call("set_active_workspace", { id }),
+    diagnostics: async () => ({
+      ...(await call<Omit<Diagnostics, "webview">>("diagnostics")),
+      webview: navigator.userAgent,
+    }),
+    // Le moteur peut tourner depuis des jours : seul compte le temps d'ouverture de la page.
+    uptimeMs: () => Promise.resolve(performance.now()),
+    marketFrame: async (views) =>
+      new Float64Array(await (await send("market_frame", views)).arrayBuffer()),
+    marketStatus: () => call("market_status"),
+    channelBenchmark: () => Promise.resolve(null),
+    toggleFullscreen,
+    beforeClose(flush) {
+      window.addEventListener("pagehide", () => {
+        closing = true;
+        void flush().finally(() => (closing = false));
+      });
+      return Promise.resolve();
+    },
+  };
+}
+
+async function toggleFullscreen(): Promise<void> {
+  if (document.fullscreenElement) await document.exitFullscreen();
+  else await document.documentElement.requestFullscreen();
+}
+
+/** Stockage de la page ; en mémoire si le navigateur le refuse. */
+function browserStorage(): Pick<Storage, "getItem" | "setItem"> {
+  try {
+    window.localStorage.getItem("orvane");
+    return window.localStorage;
+  } catch {
+    const kept = new Map<string, string>();
+    return {
+      getItem: (key) => kept.get(key) ?? null,
+      setItem: (key, value) => void kept.set(key, value),
+    };
+  }
+}
+
 /** Même contrat dans un navigateur, pour développer l'interface sans compiler le moteur. */
 function browserBackend(): Backend {
   const KEY = "orvane.dev";
-  const testData = new URLSearchParams(location.search).has("donnees-de-test");
+  const testData =
+    import.meta.env.MODE === "demo" || new URLSearchParams(location.search).has("donnees-de-test");
+  const localStorage = browserStorage();
   const engine = testData ? import("./market/testData") : Promise.resolve(null);
   type Db = Omit<Loaded, "quarantined"> & { nextId: number };
   const read = (): Db => {
@@ -187,10 +259,7 @@ function browserBackend(): Backend {
     marketFrame: async (views) => (await engine)?.frame(views) ?? null,
     marketStatus: async () => (await engine)?.status() ?? null,
     channelBenchmark: () => Promise.resolve(null),
-    async toggleFullscreen() {
-      if (document.fullscreenElement) await document.exitFullscreen();
-      else await document.documentElement.requestFullscreen();
-    },
+    toggleFullscreen,
     beforeClose(flush) {
       window.addEventListener("pagehide", () => void flush());
       return Promise.resolve();
@@ -198,4 +267,8 @@ function browserBackend(): Backend {
   };
 }
 
-export const backend: Backend = isTauri() ? desktop : browserBackend();
+export const backend: Backend = isTauri()
+  ? desktop
+  : document.querySelector('meta[name="orvane-web"]')
+    ? served()
+    : browserBackend();

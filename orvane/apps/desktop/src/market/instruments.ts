@@ -29,6 +29,12 @@ export interface MarketParams {
   anchor: number;
   /** Niveaux de la veille et de la semaine précédente. */
   levels: boolean;
+  /** POC du jour en développement et POC vierges. */
+  pocs: boolean;
+  /** Zone du graphique dont le profil est affiché, en ms ; fin nulle : jusqu'à maintenant. */
+  zone: readonly [number, number] | null;
+  /** Extrêmes fragiles, épuisements et absorptions du footprint. */
+  signals: boolean;
   /** Colonnes du footprint, quatre au plus. */
   columns: readonly Column[];
   /** Regroupement des prix du footprint, en ticks ; 0 : adapté au zoom. */
@@ -86,6 +92,9 @@ const DEFAULTS: MarketParams = {
   minimum: 0,
   anchor: 1,
   levels: false,
+  pocs: false,
+  zone: null,
+  signals: true,
   columns: ["bidask"],
   cells: 0,
   imbalance: "diagonal",
@@ -112,6 +121,8 @@ const CHOICES: { [K in keyof MarketParams]?: readonly MarketParams[K][] } = {
   group: GROUPS,
   minimum: MINIMUMS,
   levels: [true, false],
+  pocs: [true, false],
+  signals: [true, false],
   cells: CELLS,
   imbalance: IMBALANCES,
   ratio: RATIOS,
@@ -139,7 +150,11 @@ export function parseParams(raw: unknown): MarketParams {
     const found = (values as readonly unknown[]).find((v) => v === r[key]);
     if (found !== undefined) Object.assign(params, { [key]: found });
   }
-  const { anchor, columns } = r;
+  const { anchor, columns, zone } = r;
+  if (Array.isArray(zone) && zone.length === 2 && zone.every((n) => Number.isSafeInteger(n))) {
+    const [from, to] = zone as [number, number];
+    if (from > 0 && (to === 0 || to > from)) params.zone = [from, to];
+  }
   if (Number.isSafeInteger(anchor) && (anchor as number) >= 0) params.anchor = anchor as number;
   if (Array.isArray(columns)) {
     const known = COLUMNS.filter((c) => columns.includes(c)).slice(0, MOST_COLUMNS);

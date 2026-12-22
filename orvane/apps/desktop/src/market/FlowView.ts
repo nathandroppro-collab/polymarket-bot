@@ -1,10 +1,12 @@
 import { formatNumber, formatQuantity, formatTime } from "../format";
 import { app, dictionary } from "../state";
 import { BarSurface } from "./BarSurface";
+import { absorptionRadius, Bubbles, drawAbsorption, spread } from "./bubbles";
 import {
   cell,
   cellCount,
   divergence,
+  extreme,
   Footprints,
   MARK,
   zones,
@@ -14,30 +16,52 @@ import {
 import type { ViewRequest } from "./frame";
 import type { GpuEvents } from "./GpuSurface";
 import { INTERVALS, type Column, type MarketParams } from "./instruments";
+import { Side } from "./side";
 import { drawOrder, orderRadius, Orders } from "./orders";
+import { cellGroup } from "./scale";
 import { instrument } from "./status";
 
 const MINUTES = [1, 5, 15, 60, 240, 1440];
 /** Largeur d'une colonne à partir de laquelle ses nombres sont écrits. */
 const TEXT_WIDTH = 46;
-const STEPS = [1, 2, 5];
 /** Barres demandées en plus de celles qui sont visibles. */
 const SPARE = 30;
 /** Barres gardées au-delà de la vue avant de les oublier. */
 const KEPT = 500;
 /** Fin de période lointaine, en ms : toutes les barres suivantes. */
 const EVER = 9e12;
+const ABSORPTION_MS = 1000;
+/** Rayon maximal d'une absorption, en pixels. */
+const RING = 8;
 
-/** Plus petit regroupement « rond » qui donne à chaque cellule la hauteur voulue. */
-export function cellGroup(ticks: number, height: number, wanted: number): number {
-  const least = Math.max(1, (ticks * wanted) / height);
-  for (let power = 1; ; power *= 10)
-    for (const step of STEPS) if (step * power >= least) return step * power;
+/** Prix du bord extérieur de la cellule extrême : ce qui s'y pose ne couvre aucun chiffre. */
+function edge(b: Bar, top: boolean): number {
+  const row = Math.floor(((top ? b.high : b.low) - b.base) / b.group);
+  return b.base + (row + (top ? 1 : 0)) * b.group;
 }
 
 export class FlowView extends BarSurface {
   private readonly prints = new Footprints();
   private readonly orders = new Orders();
+  /** Absorptions seulement, sans bulles : les cellules disent déjà le volume. */
+  private readonly absorbed = new Bubbles();
+  private readonly side = new Side(
+    ABSORPTION_MS,
+    () => {
+      const { symbol, signals, absorption } = this.params;
+      if (!signals || !absorption || this.width === 0 || this.count === 0) return null;
+      const now = Date.now();
+      const from = this.start(this.view.range(this.count, this.plot).first);
+      const grid = { step: 0, group: 1 };
+      const dots = this.absorbed.request(grid, from, now, now, absorption);
+      return { kind: "dots", symbol, to: EVER, dots };
+    },
+    (view) => {
+      if (view.quality === "none") return;
+      this.absorbed.receive(view.body);
+      this.dirty = true;
+    },
+  );
   private group = 0;
   private zones: Zone[] = [];
   /** Demande en cours : le message reçu répond à celle-ci. */
@@ -47,6 +71,10 @@ export class FlowView extends BarSurface {
     super(host, params, events, { start: 110, most: 600 });
   }
 
+  override dispose(): void {
+    this.side.dispose();
+    super.dispose();
+  }
   protected get count(): number {
     return this.prints.bars.length;
   }
@@ -60,8 +88,10 @@ export class FlowView extends BarSurface {
     if (params.symbol !== this.params.symbol || params.interval !== this.params.interval) {
       this.prints.forget();
       this.orders.forget();
+      this.absorbed.forget();
       this.group = 0;
     } else if (params.cells !== this.params.cells) this.group = 0;
+    this.side.hurry();
     super.configure(params);
   }
 
@@ -173,10 +203,14 @@ export class FlowView extends BarSurface {
       // La barre en cours peut encore changer d'avis.
       const turn = b === latest ? 0 : divergence(bars[i - 1], b);
       if (turn !== 0) {
-        const at = turn > 0 ? y(b.low - b.group) + 9 : y(b.high + b.group) - 9;
+        const top = turn < 0;
+        // Plus loin si un signal d'extrême occupe déjà le bord.
+        const gap = params.signals && extreme(b, top) ? 22 : 9;
+        const at = y(edge(b, top)) + (top ? -gap : gap);
         this.text("Δ", this.x(i), at, turn > 0 ? "buy" : "sell", "center");
       }
     }
+    const tip = params.signals ? this.paintSignals(first, last, y, info.qtyStep) : "";
     this.paintOrders(first, last, y, info.priceStep * info.qtyStep);
     if (stats) this.paintStats(first, last, top, info.qtyStep);
     ctx.restore();
@@ -218,9 +252,75 @@ export class FlowView extends BarSurface {
     this.events.onReadout(
       `${formatTime(b.start, settings, "full")}   Vol ${quantity(b.buy + b.sell)}` +
         `   Δ ${quantity(b.buy - b.sell)}   POC ${this.price(b.base + b.poc * b.group, info)}` +
-        `   ${t.flow.cell(this.price(b.group, info))}${b.complete ? "" : `   ${t.flow.partial}`}${under}`,
+        `   ${t.flow.cell(this.price(b.group, info))}${b.complete ? "" : `   ${t.flow.partial}`}${under}${tip}`,
     );
     renderer.draw(batch, this.color("panel"));
+  }
+
+  /**
+   * Extrêmes fragiles (deux traits), épuisements (chevron ouvert) et absorptions
+   * (double anneau). Renvoie le texte du signal sous le curseur.
+   */
+  private paintSignals(
+    first: number,
+    last: number,
+    y: (p: number) => number,
+    qtyStep: number,
+  ): string {
+    const { ctx, cursor } = this;
+    const { bars } = this.prints;
+    const t = dictionary().flow;
+    const { settings } = app.get();
+    let tip = "";
+    // La barre en cours peut encore changer.
+    for (let i = first; i <= Math.min(last, this.count - 2); i++) {
+      const b = bars[i]!;
+      for (const top of [true, false]) {
+        const kind = extreme(b, top);
+        if (!kind) continue;
+        const out = top ? -1 : 1;
+        const at = y(edge(b, top)) + out * 7;
+        const x = this.x(i);
+        const w = Math.min(9, this.view.zoom * 0.25);
+        ctx.beginPath();
+        if (kind === "fragile") {
+          for (const dy of [0, 3 * out]) {
+            ctx.moveTo(x - w, at + dy);
+            ctx.lineTo(x + w, at + dy);
+          }
+        } else {
+          ctx.moveTo(x - w * 0.7, at);
+          ctx.lineTo(x, at + 5 * out);
+          ctx.lineTo(x + w * 0.7, at);
+        }
+        ctx.strokeStyle = this.ink.text;
+        ctx.lineWidth = 1.5;
+        ctx.stroke();
+        if (cursor && Math.abs(cursor.x - x) < 10 && Math.abs(cursor.y - at) < 8)
+          tip = `   ${t.extremes[kind][top ? 0 : 1]!}`;
+      }
+    }
+    const { absorption } = this.params;
+    const [from, to] = [bars[first]!.start, bars[last]!.start + this.step];
+    if (!absorption) return tip;
+    // Entre deux barres et en petit, pour laisser lire les chiffres.
+    const placed = this.absorbed.absorptions
+      .filter((a) => a.ms >= from && a.ms < to)
+      .map((a) => {
+        const radius = Math.min(RING, absorptionRadius(a.strength, absorption) / 2);
+        return { a, x: this.xOf(a.ms, this.step) + this.view.zoom / 2, y: y(a.price), radius };
+      })
+      .filter((p) => !Number.isNaN(p.x));
+    for (const at of spread(placed)) {
+      const { a } = at;
+      // L'anneau prend la couleur du côté passif, celui qui a tenu.
+      drawAbsorption(ctx, at, this.ink[a.bought ? "sell" : "buy"], this.ink.panel);
+      if (cursor && Math.hypot(cursor.x - at.x, cursor.y - at.y) < at.radius + 4) {
+        const qty = formatQuantity(a.qty * qtyStep, settings, 3);
+        tip = `   ${t.absorbed(a.bought, qty, formatNumber(a.strength, settings, 1))}`;
+      }
+    }
+    return tip;
   }
 
   private paintZones(first: number, last: number, y: (p: number) => number): void {

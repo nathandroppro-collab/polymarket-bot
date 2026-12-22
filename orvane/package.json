@@ -9,6 +9,7 @@
   "scripts": {
     "dev": "pnpm --filter @orvane/desktop dev",
     "app": "pnpm --filter @orvane/desktop tauri dev",
+    "web": "pnpm --filter @orvane/desktop build && cargo run --release --locked -p orvane-web",
     "app:build": "pnpm --filter @orvane/desktop tauri build",
     "format": "prettier --write . && cargo fmt --all",
     "format:check": "prettier --check . && cargo fmt --all --check",

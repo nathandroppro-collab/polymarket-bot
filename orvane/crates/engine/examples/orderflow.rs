@@ -63,8 +63,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             r#"{{"kind":"graph","symbol":"{s}","interval":"1m","epoch":-1,"from":0,"anchor":1}}"#
         );
         let (graph, graph_time) = ask(&engine, bars)?;
-        let official: HashMap<u64, &[f64]> =
-            graph[10..].chunks(10).map(|b| (b[0] as u64, b)).collect();
+        // Époque et « tout », puis dix nombres par barre.
+        let bars = &graph[2..];
+        let official: HashMap<u64, &[f64]> = bars.chunks(10).map(|b| (b[0] as u64, b)).collect();
         let (v, all_time) = ask(&engine, flow(s, "1m", midnight, 0.0, 1))?;
         let (mut at, mut same, mut skipped, mut cells) = (3, 0, 0, 0);
         for _ in 0..v[2] as usize {
@@ -86,7 +87,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         println!(
             "  minutes identiques : {same} ; sans barre officielle ou incomplètes : {skipped}"
         );
-        let last = graph.chunks(10).last().ok_or("aucune barre")?;
+        let last = bars.chunks(10).last().ok_or("aucune barre")?;
         let profile =
             format!(r#"{{"kind":"profile","symbol":"{s}","span":"day","rows":200,"area":70}}"#);
         let (p, profile_time) = ask(&engine, profile)?;

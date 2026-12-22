@@ -89,11 +89,9 @@ function bars(v: GraphRequest, more: (b: Bar, vwap: number, cvd: number) => numb
 const known = (v: GraphRequest) => [v.anchor, v.epoch === v.anchor ? 0 : 1];
 function graph(v: GraphRequest): number[] {
   const p = priceAt(v.symbol, Date.now());
-  const levels = [1.012, 0.988, 0.996, 1, 1.018, 0.981, 1.006, 0.998].map((x) => Math.round(p * x));
   const none = v.anchor === 0;
   return [
     ...known(v),
-    ...levels,
     ...bars(v, (b, vwap) => [b.buy, b.sell, 100, none ? NaN : vwap, none ? NaN : p * 0.002]),
   ];
 }
@@ -170,7 +168,7 @@ function profile(v: Extract<ViewRequest, { kind: "profile" }>): number[] {
   });
   const volumes = lines.map(([a, b]) => a! + b!);
   const poc = volumes.indexOf(Math.max(...volumes));
-  const [from, to] = [Date.now() - 36_000_000, Date.now()];
+  const [from, to] = v.range ?? [Date.now() - 36_000_000, Date.now()];
   const at = (i: number) => low + i * group;
   const head = [group, from, to, 1, poc, Math.floor(poc * 0.6), Math.min(rows - 1, poc + 30)];
   head.push(at(Math.floor(rows * 0.6)), at(Math.floor(rows * 0.3)));
@@ -181,14 +179,34 @@ function profile(v: Extract<ViewRequest, { kind: "profile" }>): number[] {
   });
   return head;
 }
+function marks(v: Extract<ViewRequest, { kind: "marks" }>): number[] {
+  const p = priceAt(v.symbol, start);
+  const at = (list: number[]) => list.map((x) => Math.round(p * x));
+  const today = Math.floor(Date.now() / 86_400_000) * 86_400_000;
+  const step = minutes(v.interval) * 60_000;
+  const developing: number[] = [];
+  for (let ms = today; ms <= Date.now(); ms += step) {
+    const slow = Math.floor((ms - today) / 5_400_000) * 5_400_000 + today;
+    developing.push(ms, priceAt(v.symbol, slow));
+  }
+  return [
+    ...at([1.002, 1.012, 0.988, 0.996, 1, 1.004, 1.008, 0.993]),
+    0,
+    ...at([0.99, 1.018, 0.981, 1.006, 0.998, 1.001, 1.01, 0.986]),
+    1,
+    ...[2, today - 3 * 86_400_000, p * 0.9915, 1, today - 86_400_000, p * 1.0065, 0],
+    developing.length / 2,
+    ...developing,
+  ];
+}
 /** Bulles le long du prix, et absorptions à quelques extrêmes. */
 function dots(d: DotsRequest, symbol: string, middle: (ms: number) => number, bin: number) {
-  const step = d.step * 1000;
+  const step = Math.max(1, d.step) * 1000;
   const group = Math.ceil(d.group / bin) * bin;
   const out: number[] = [];
   const now = Date.now();
   let count = 0;
-  for (let n = Math.ceil(d.from / step); n * step < now && count < 20_000; n++) {
+  for (let n = Math.ceil(d.from / step); d.step > 0 && n * step < now && count < 20_000; n++) {
     const path = [0, 0.25, 0.5, 0.75, 1].map((x) => middle((n + x) * step) / group);
     const spread = 1.5 + 2 * noise(n) + (base(symbol) * 0.00012) / group;
     const low = Math.floor(Math.min(...path) - spread * noise(n + 0.2));
@@ -295,6 +313,12 @@ function content(v: ViewRequest): number[] {
       return profile(v);
     case "heat":
       return heat(v);
+    case "marks":
+      return marks(v);
+    case "dots": {
+      const middle = (ms: number) => priceAt(v.symbol, ms);
+      return dots(v.dots, v.symbol, middle, v.symbol === "BTCUSDT" ? 100 : 10);
+    }
     case "tape":
       return tape(v);
     case "dom":

@@ -8,6 +8,7 @@ import {
   bubbleRadius,
   Bubbles,
   drawAbsorption,
+  spread,
   drawBubble,
   referenceVolume,
   SPACING,
@@ -144,9 +145,14 @@ export class HeatView extends GpuSurface {
     this.right = right >= this.tip ? null : right;
     this.events.onFrozen(this.right !== null);
   }
+  /** Montre les dernières 24 heures, toute la durée gardée. */
+  day(): void {
+    this.follow();
+    this.zoom(Infinity);
+  }
   private zoom(factor: number, x = this.plot): void {
-    // De dix pixels par seconde à deux jours dans le panneau.
-    const most = (2 * 86_400_000) / this.plot;
+    // De dix pixels par seconde à une journée dans le panneau.
+    const most = 86_400_000 / this.plot;
     const pace = Math.max(100, Math.min(most, this.pace * factor));
     if (this.right !== null) this.right += (x - this.plot) * (this.pace - pace);
     this.pace = pace;
@@ -429,17 +435,20 @@ export class HeatView extends GpuSurface {
     }
     if (params.absorption) {
       nearest = Infinity;
-      for (const a of bubbles.absorptions) {
-        if (a.ms < f.from || a.ms > f.to) continue;
-        const at = {
-          x: x(a.ms),
-          y: y(a.price),
-          radius: absorptionRadius(a.strength, params.absorption),
-        };
-        drawAbsorption(ctx, at, ink[a.bought ? "sell" : "buy"], ink.ground);
-        if (near(at))
-          under = `   ${t.absorbed(a.bought, quantity(a.qty), formatNumber(a.strength, app.get().settings, 1))}`;
+      const all = bubbles.absorptions
+        .filter((a) => a.ms >= f.from && a.ms <= f.to)
+        .map((a) => {
+          const radius = absorptionRadius(a.strength, params.absorption);
+          return { a, x: x(a.ms), y: y(a.price), radius };
+        })
+        .filter((p) => p.y > -p.radius && p.y < this.height + p.radius);
+      const kept = spread(all);
+      for (const p of kept) {
+        drawAbsorption(ctx, p, ink[p.a.bought ? "sell" : "buy"], ink.ground);
+        if (near(p))
+          under = `   ${t.absorbed(p.a.bought, quantity(p.a.qty), formatNumber(p.a.strength, app.get().settings, 1))}`;
       }
+      if (!under && kept.length < all.length) under = `   ${t.crowded(all.length - kept.length)}`;
     }
     return under;
   }
@@ -473,8 +482,8 @@ export class HeatView extends GpuSurface {
       const at = x(since);
       this.rule(at, 0, 0, bottom, "warn");
       const text = t.flow.noBookBefore(formatTime(since, app.get().settings));
-      if (this.ctx.measureText(text).width + 12 < at) this.text(text, at - 6, 12, "warn", "right");
-      else this.text(text, Math.max(6, at + 6), 12, "warn");
+      if (this.ctx.measureText(text).width + 12 < at) this.label(text, at - 6, 12, "warn", "right");
+      else this.label(text, Math.max(6, at + 6), 12, "warn");
     }
   }
 

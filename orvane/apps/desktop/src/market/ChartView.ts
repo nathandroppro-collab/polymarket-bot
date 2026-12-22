@@ -3,6 +3,8 @@ import { app, dictionary } from "../state";
 import { BarSurface } from "./BarSurface";
 import { Bars, type ViewRequest } from "./frame";
 import type { MarketParams } from "./instruments";
+import { NO_MARKS, readMarks, readProfile, type Marks, type Profile } from "./marks";
+import { Side } from "./side";
 import { instrument } from "./status";
 
 const DAY = 86_400_000;
@@ -10,9 +12,46 @@ const [START, OPEN, HIGH, LOW, CLOSE, BUY, SELL] = [0, 1, 2, 3, 4, 5, 6];
 const [VWAP, SPREAD] = [8, 9];
 /** Part de la hauteur donnée au volume. */
 const VOLUME = 0.18;
+const MARKS_MS = 5000;
+const ZONE_MS = 1000;
+/** Largeur maximale du profil d'une zone, en pixels. */
+const PROFILE_WIDTH = 260;
 
 export class ChartView extends BarSurface {
   private readonly bars = new Bars();
+  private marks: Marks = NO_MARKS;
+  private profile: Profile | null = null;
+  private readonly marksSide = new Side(
+    MARKS_MS,
+    () => {
+      const { symbol, interval, area, levels, pocs } = this.params;
+      if (!(levels || pocs) || this.width === 0) return null;
+      return { kind: "marks", symbol, interval, area };
+    },
+    (view) => {
+      this.marks = view.quality === "none" ? NO_MARKS : readMarks(view.body);
+      this.dirty = true;
+    },
+  );
+  private readonly zoneSide = new Side(
+    ZONE_MS,
+    () => {
+      const { symbol, zone, area } = this.params;
+      if (!zone || this.width === 0) return null;
+      return { kind: "profile", symbol, span: "day", rows: 100, area, range: zone };
+    },
+    (view) => {
+      const known = view.quality !== "none";
+      this.profile = known ? readProfile(view.body, view.quality === "estimated") : null;
+      this.dirty = true;
+    },
+  );
+
+  override dispose(): void {
+    this.marksSide.dispose();
+    this.zoneSide.dispose();
+    super.dispose();
+  }
 
   protected get count(): number {
     return this.bars.length;
@@ -26,6 +65,10 @@ export class ChartView extends BarSurface {
   override configure(params: MarketParams): void {
     if (params.symbol !== this.params.symbol || params.interval !== this.params.interval)
       this.bars.data = new Float64Array(0);
+    if (params.symbol !== this.params.symbol) this.marks = NO_MARKS;
+    if (zoneKey(params) !== zoneKey(this.params)) this.profile = null;
+    this.marksSide.hurry();
+    this.zoneSide.hurry();
     super.configure(params);
   }
   protected ask(): ViewRequest {
@@ -80,6 +123,8 @@ export class ChartView extends BarSurface {
     this.grid(info, { low, high }, volumeTop - 6);
     this.rule(0, volumeTop, plot, 0, "line");
 
+    this.paintZone(spacing, y, volumeTop - 6);
+
     // Chandeliers, mèches et volume, alignés sur les pixels de l'écran
     const wide = Math.max(1, Math.floor(this.view.zoom * s * 0.72));
     const body = wide > 2 && wide % 2 === 0 ? wide - 1 : wide;
@@ -108,6 +153,7 @@ export class ChartView extends BarSurface {
       }
     }
     this.averages(first, last, y, volumeTop - 6);
+    if (params.pocs) this.paintPocs(spacing, y, volumeTop - 6);
 
     this.priceAxis(info, { low, high }, volumeTop - 6, [lastY]);
     this.rule(0, lastY, plot, 0, "line");
@@ -137,10 +183,19 @@ export class ChartView extends BarSurface {
     const at = (field: number) => bars.at(index, field);
     const price = (field: number) => this.price(at(field), info);
     const vwap = Number.isNaN(at(VWAP)) ? "" : `   VWAP ${price(VWAP)}`;
+    const zone = this.profile;
+    const inZone = zone
+      ? `   ${dictionary().flow.zone} : Vol ${quantity(sum(zone))}   POC ` +
+        this.price(zone.base + (zone.poc + 0.5) * zone.group, info) +
+        `   VA ${this.price(zone.base + zone.areaLow * zone.group, info)} – ` +
+        this.price(zone.base + (zone.areaHigh + 1) * zone.group, info) +
+        (zone.estimated ? `   ${dictionary().quality.estimated}` : "") +
+        (zone.complete ? "" : `   ${dictionary().flow.partial}`)
+      : "";
     this.events.onReadout(
       `${formatTime(at(START), settings, "full")}   O ${price(OPEN)}   H ${price(HIGH)}` +
         `   L ${price(LOW)}   C ${price(CLOSE)}   Vol ${quantity(at(BUY) + at(SELL))}` +
-        `   Δ ${quantity(at(BUY) - at(SELL))}${vwap}`,
+        `   Δ ${quantity(at(BUY) - at(SELL))}${vwap}${inZone}`,
     );
     renderer.draw(batch, this.color("panel"));
   }
@@ -178,13 +233,111 @@ export class ChartView extends BarSurface {
     const month = (d: number) => new Date(d * DAY).getUTCMonth();
     return anchor === 3 && month(before) !== month(now);
   }
+  /** Niveaux de la veille et de la semaine ; deux noms voisins se placent côte à côte. */
   private named(y: (p: number) => number, height: number): void {
-    const names = dictionary().flow.levels;
-    this.bars.levels.forEach((p, i) => {
-      const at = y(p);
-      if (!(at > 8 && at < height - 4)) return;
-      this.rule(0, at, this.plot, 0, "accent", 0.7);
-      this.text(names[i]!, 6, at - 7, "accent");
-    });
+    const { flow, quality } = dictionary();
+    const placed: { y: number; right: number }[] = [];
+    for (const l of this.marks.levels) {
+      const at = y(l.price);
+      if (!(at > 8 && at < height - 4)) continue;
+      this.rule(0, at, this.plot, 0, l.week ? "muted" : "accent", 0.7);
+      const name = `${flow.levels[l.name]!} ${l.week ? flow.lastWeek : flow.yesterday}`;
+      const text = l.estimated ? `${name} · ${quality.estimated}` : name;
+      const near = placed.filter((p) => Math.abs(p.y - at) < 12).map((p) => p.right);
+      const x = Math.max(6, ...near.map((r) => r + 10));
+      this.label(text, x, at - 8, l.week ? "muted" : "accent");
+      placed.push({ y: at, right: x + this.ctx.measureText(text).width });
+    }
   }
+  /** POC du jour, en escalier, et POC passés jamais retouchés, en tirets depuis leur jour. */
+  private paintPocs(spacing: number, y: (p: number) => number, height: number): void {
+    const { ctx, plot } = this;
+    const t = dictionary();
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(0, 0, plot, height);
+    ctx.clip();
+    const half = this.view.zoom / 2;
+    const points: [number, number][] = [];
+    for (const [start, poc] of this.marks.developing) {
+      const x = this.xOf(start, spacing);
+      if (Number.isNaN(x) || x < -half || x > plot + half) continue;
+      points.push([x - half, y(poc)], [x + half, y(poc)]);
+    }
+    this.polyline(points, "accent", 1.5);
+    const end = points.at(-1);
+    if (end) this.label(t.flow.dayPoc, Math.min(end[0], plot) - 6, end[1] - 9, "accent", "right");
+    else if (this.marks.developing.length === 0)
+      this.label(t.flow.noDayPoc, plot - 6, 10, "muted", "right");
+    ctx.setLineDash([6, 4]);
+    for (const p of this.marks.naked) {
+      const at = y(p.price);
+      if (!(at > 0 && at < height)) continue;
+      const from = this.xOf(p.day + DAY, DAY);
+      this.polyline(
+        [
+          [Number.isNaN(from) ? 0 : Math.max(0, from), at],
+          [plot, at],
+        ],
+        "text",
+      );
+      const day = formatTime(p.day, app.get().settings, "day");
+      const text = `${t.flow.naked(day)}${p.estimated ? ` · ${t.quality.estimated}` : ""}`;
+      this.label(text, plot - 6, at - 9, "text", "right");
+    }
+    ctx.restore();
+  }
+  /** Profil de la zone choisie, et cadre de celle qu'on trace. */
+  private paintZone(spacing: number, y: (p: number) => number, height: number): void {
+    const { profile: p, drawing } = this;
+    const half = this.view.zoom / 2;
+    if (drawing) {
+      const [a, b] = [this.x(drawing.from), this.x(drawing.to)];
+      const left = Math.min(a, b) - half;
+      this.box(left, 0, Math.abs(a - b) + 2 * half, height, "accent", 0.12);
+      return;
+    }
+    const { zone } = this.params;
+    if (!p || !zone) return;
+    const known = (ms: number, none: number) => {
+      const x = this.xOf(ms, spacing);
+      return Number.isNaN(x) ? none : x;
+    };
+    const before = this.start(0) > zone[0] ? 0 : known(zone[0], -Infinity) - half;
+    const after = zone[1] === 0 ? this.x(this.count - 1) + half : known(zone[1], Infinity) - half;
+    const [left, right] = [Math.max(0, before), Math.min(this.plot, after)];
+    if (!(right > left)) return;
+    this.box(left, 0, right - left, height, "accent", 0.06);
+    this.rule(left, 0, 0, height, "accent", 0.7);
+    this.rule(right, 0, 0, height, "accent", 0.7);
+    let most = 1;
+    for (let r = 0; r < p.count; r++) most = Math.max(most, p.at(r, 0) + p.at(r, 1));
+    const width = Math.min(PROFILE_WIDTH, right - left);
+    for (let r = 0; r < p.count; r++) {
+      const top = y(p.base + (r + 1) * p.group);
+      const h = y(p.base + r * p.group) - top;
+      if (top + h < 0 || top > height) continue;
+      const strong = r >= p.areaLow && r <= p.areaHigh ? 0.5 : 0.22;
+      const [buy, sell] = [(p.at(r, 0) * width) / most, (p.at(r, 1) * width) / most];
+      const tall = Math.max(1, Math.min(h, height - top) - (h > 3 ? 1 : 0));
+      this.box(left, top, sell, tall, "sell", strong);
+      this.box(left + sell, top, buy, tall, "buy", strong);
+    }
+    const lines = [
+      [p.base + (p.poc + 0.5) * p.group, "text"],
+      [p.base + (p.areaHigh + 1) * p.group, "muted"],
+      [p.base + p.areaLow * p.group, "muted"],
+    ] as const;
+    for (const [price, ink] of lines) {
+      const at = y(price);
+      if (at > 0 && at < height) this.rule(left, at, right - left, 0, ink);
+    }
+  }
+}
+
+const zoneKey = (p: MarketParams) => [p.symbol, ...(p.zone ?? [])].join();
+function sum(p: Profile): number {
+  let total = 0;
+  for (let r = 0; r < p.count; r++) total += p.at(r, 0) + p.at(r, 1);
+  return total;
 }

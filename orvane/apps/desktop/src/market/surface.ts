@@ -100,6 +100,16 @@ export abstract class Surface implements Subscriber {
     this.ctx.fillText(text, x, y);
   }
 
+  /** Texte posé sur un fond, pour rester lisible par-dessus un tracé. */
+  protected label(text: string, x: number, y: number, ink: Ink, align?: "right"): void {
+    const width = this.ctx.measureText(text).width;
+    this.ctx.globalAlpha = 0.8;
+    this.ctx.fillStyle = this.ink.panel;
+    this.ctx.fillRect((align ? x - width : x) - 3, y - 7, width + 6, 14);
+    this.ctx.globalAlpha = 1;
+    this.text(text, x, y, ink, align);
+  }
+
   /** Ligne brisée ; `NaN` l'interrompt. */
   protected polyline(points: readonly (readonly [number, number])[], ink: Ink, width = 1): void {
     const { ctx } = this;
