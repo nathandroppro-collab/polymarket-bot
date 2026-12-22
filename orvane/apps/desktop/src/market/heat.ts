@@ -199,8 +199,9 @@ export function columnStep(msPerPixel: number, pixels: number, coarse: boolean, 
   const least = Math.max(msPerPixel * wide, (msPerPixel * pixels) / (WIDTH - 48)) / 1000;
   return STEPS_S.find((s) => s >= least && (!coarse || s >= 10)) ?? STEPS_S.at(-1)!;
 }
-/** Hauteur de ligne : 1, 2 ou 5 × 10ⁿ cases, d'au moins `ticks`. */
+/** Hauteur de ligne : 1, 2 ou 5 × 10ⁿ cases, d'au moins `ticks` ; une case s'il n'est pas fini. */
 export function rowGroup(bin: number, ticks: number): number {
+  if (!Number.isFinite(ticks)) return bin;
   for (let power = 1; ; power *= 10)
     for (const step of [1, 2, 5]) if (bin * step * power >= ticks) return bin * step * power;
 }

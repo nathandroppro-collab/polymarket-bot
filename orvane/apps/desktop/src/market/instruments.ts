@@ -1,7 +1,10 @@
 import { SPANS, type Span } from "./frame";
+import { SIGNAL_KINDS, type SignalKind } from "./signals";
 
 export const INTERVALS = ["1m", "5m", "15m", "1h", "4h", "1d"] as const;
 export type Interval = (typeof INTERVALS)[number];
+/** Durée de chaque période, en minutes. */
+export const MINUTES = [1, 5, 15, 60, 240, 1440] as const;
 
 /** Instruments ouverts par le moteur, avec leurs noms courts. */
 export const SYMBOLS = { BTCUSDT: ["BTC"], ETHUSDT: ["ETH"] } as const;
@@ -81,6 +84,18 @@ export interface MarketParams {
   book: boolean;
   depth: boolean;
   traded: boolean;
+  /** Fond des cellules du footprint. */
+  tint: (typeof TINTS)[number];
+  /** Profil de volume des barres visibles, à droite du footprint. */
+  visible: boolean;
+  /** Une ligne du carnet est un mur à partir de ce multiple de la moyenne ; 0 : aucun. */
+  wall: (typeof WALLS)[number];
+  /** Cumul du carnet à partir du meilleur prix. */
+  cumulative: boolean;
+  /** Côté gardé dans les transactions. */
+  side: (typeof SIDES)[number];
+  /** Signaux listés. */
+  kinds: readonly SignalKind[];
   /** Bandeau du bas de la heatmap. */
   strip: (typeof STRIPS)[number];
   /** Exécutions simultanées réunies en un seul ordre. */
@@ -114,6 +129,9 @@ export const BUBBLES = [0, 0.7, 1, 1.5, 2.2] as const;
 export const BUBBLE_STYLES = ["net", "pie", "ring"] as const;
 export const DUSTS = [0, 1000, 10_000, 50_000, 100_000, 500_000, 1_000_000] as const;
 export const SPACINGS = [10, 15, 25, 40] as const;
+export const TINTS = ["sides", "delta", "volume", "none"] as const;
+export const WALLS = [0, 3, 5, 10] as const;
+export const SIDES = ["both", "buy", "sell"] as const;
 export const STRIPS = ["off", "volume", "delta", "cvd"] as const;
 export const ABSORPTIONS = [0, 3, 5, 8, 12] as const;
 export const LINKS = [0, 1, 2, 3] as const;
@@ -161,6 +179,12 @@ export const DEFAULTS: MarketParams = {
   depth: false,
   traded: true,
   strip: "volume",
+  tint: "sides",
+  visible: true,
+  wall: 5,
+  cumulative: true,
+  side: "both",
+  kinds: SIGNAL_KINDS,
   grouped: false,
   bubbles: 1,
   absorption: 5,
@@ -203,6 +227,11 @@ const CHOICES: { [K in keyof MarketParams]?: readonly MarketParams[K][] } = {
   depth: [true, false],
   traded: [true, false],
   strip: STRIPS,
+  tint: TINTS,
+  visible: [true, false],
+  wall: WALLS,
+  cumulative: [true, false],
+  side: SIDES,
   bubbles: BUBBLES,
   absorption: ABSORPTIONS,
   grouped: [true, false],
@@ -229,7 +258,8 @@ export function parseParams(raw: unknown): MarketParams {
     if (typeof value === "number" && value >= low && value <= high)
       Object.assign(params, { [key]: value });
   }
-  const { anchor, columns, zone } = r;
+  const { anchor, columns, zone, kinds } = r;
+  if (Array.isArray(kinds)) params.kinds = SIGNAL_KINDS.filter((k) => kinds.includes(k));
   if (Array.isArray(zone) && zone.length === 2 && zone.every((n) => Number.isSafeInteger(n))) {
     const [from, to] = zone as [number, number];
     if (from > 0 && (to === 0 || to > from)) params.zone = [from, to];

@@ -48,6 +48,8 @@ export class TapeView extends Surface {
 
   /** Dernier ordre reçu, pas encore jugé pour le son : il peut grandir. */
   private shownSpeed = "";
+  /** Part des achats dans le montant échangé sur dix secondes. */
+  private share = NaN;
   private pending: Trade | null = null;
 
   constructor(
@@ -149,7 +151,9 @@ export class TapeView extends Surface {
   }
   /** Transactions retenues, de la plus récente à la plus ancienne, à partir de l'ancre. */
   private *shown(): Generator<Trade> {
+    const { side } = this.params;
     for (const t of this.entries()) {
+      if (side !== "both" && t.buy !== (side === "buy")) continue;
       if (this.anchor !== null && t.id > this.anchor) continue;
       if (this.value(t) >= this.params.minimum) yield t;
     }
@@ -179,17 +183,21 @@ export class TapeView extends Surface {
   private speed(): void {
     const { settings } = app.get();
     const now = this.trades.at(-1)?.ms ?? 0;
-    let [count, amount] = [0, 0];
+    let [count, amount, bought] = [0, 0, 0];
     for (let i = this.trades.length - 1; i >= 0; i--) {
       const t = this.trades[i]!;
       if (t.ms <= now - SPEED_MS) break;
       count += 1;
-      amount += this.value(t);
+      const value = this.value(t);
+      amount += value;
+      if (t.buy) bought += value;
     }
     const seconds = SPEED_MS / 1000;
+    this.share = amount > 0 ? bought / amount : NaN;
     const text = dictionary().flow.speed(
       formatNumber(count / seconds, settings, 1),
       formatNumber(amount / seconds, settings),
+      Number.isNaN(this.share) ? "–" : formatNumber(this.share * 100, settings),
     );
     if (text !== this.shownSpeed) this.onSpeed((this.shownSpeed = text));
   }
@@ -200,7 +208,15 @@ export class TapeView extends Surface {
     const { ctx, width, height, rowHeight } = this;
     const right = [0.52, 0.74, 1].map((r) => Math.round(8 + (width - 16) * r));
     this.speed();
-    let y = 0;
+    // Équilibre des échanges, sous les titres.
+    if (!Number.isNaN(this.share)) {
+      const bought = Math.round(width * this.share);
+      ctx.fillStyle = this.ink.buy;
+      ctx.fillRect(0, 0, bought, 2);
+      ctx.fillStyle = this.ink.sell;
+      ctx.fillRect(bought, 0, width - bought, 2);
+    }
+    let y = 3;
     for (const t of this.shown()) {
       if (y > height) break;
       const value = t.price * t.qty * info.priceStep * info.qtyStep;

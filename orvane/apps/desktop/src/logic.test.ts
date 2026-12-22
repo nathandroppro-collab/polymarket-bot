@@ -144,6 +144,13 @@ test("heures et nombres suivent le fuseau et le format choisis", () => {
   expect(zoneLabel(t, ny)).toBe("UTC-5");
   expect(formatTime(t, { timeZone: "UTC", format: "fr-FR" }, "full")).toBe("15/01/2026 14:30:05");
   expect(formatNumber(1234.5, ny, 2)).toBe("1,234.50");
+  // Ce qui s'arrondit à zéro n'a pas de signe.
+  expect([-0.004, -0, 0.004].map((v) => formatNumber(v, ny, 2))).toEqual(["0.00", "0.00", "0.00"]);
+  expect([-0.005, -0.4, -0.6].map((v, i) => formatNumber(v, ny, i ? 0 : 2))).toEqual([
+    "-0.01",
+    "0",
+    "-1",
+  ]);
 });
 
 test("percentile au rang le plus proche, vérifié à la main", () => {

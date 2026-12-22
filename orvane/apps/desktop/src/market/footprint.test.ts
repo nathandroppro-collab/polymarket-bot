@@ -146,6 +146,8 @@ describe("signaux", () => {
     expect(cellGroup(100, 400, 4)).toBe(1);
     expect(cellGroup(1000, 400, 16)).toBe(50);
     expect(cellGroup(1001, 400, 20)).toBe(100);
+    // Panneau sans hauteur, ou mesure absente : la recherche s'arrête quand même.
+    expect([cellGroup(1000, 0, 16), cellGroup(NaN, 400, 16)]).toEqual([1, 1]);
   });
 });
 

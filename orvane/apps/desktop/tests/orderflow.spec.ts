@@ -82,6 +82,74 @@ test("le footprint affiche barres, options et signaux", async ({ page }) => {
   await expect(signals).toHaveAttribute("aria-pressed", "true");
   await signals.click();
   await expect(signals).toHaveAttribute("aria-pressed", "false");
+  // Le profil des barres visibles se lit sous le curseur, et disparaît quand on le retire.
+  const box = (await flow.locator(".surface").boundingBox())!;
+  const beside = () => page.mouse.move(box.x + box.width - 140, box.y + box.height / 3);
+  await beside();
+  await expect(flow.locator(".readout")).toContainText("Profil de la vue");
+  await flow.getByRole("button", { name: "Profil de la vue" }).click();
+  await beside();
+  await expect(flow.locator(".readout")).not.toContainText("Profil de la vue");
+  for (const name of ["Delta", "Volume", "Déséquilibres seuls"])
+    await flow.getByLabel("Fond des cellules").selectOption({ label: name });
+  await flow.getByRole("button", { name: "VWAP du jour" }).click();
+  await expect(flow.locator(".readout")).toContainText(/Vol .+ Δ .+ POC/);
+});
+
+test("un panneau caché pendant un changement de réglages revient intact", async ({ page }) => {
+  await open(page, "HEAT");
+  const heat = panel(page, "HEAT").filter({ visible: true });
+  await expect(heat.locator(".readout").first()).toContainText("carnet visible");
+  await expect.poll(() => inked(page, "HEAT", "--muted")).toBeGreaterThan(20);
+  const before = await inked(page, "HEAT", "--muted");
+  await command(page, "SIGFLUX");
+  // Le thème change les réglages alors que la heatmap n'est plus dans la page.
+  await command(page, "THEME");
+  await command(page, "THEME");
+  await page.waitForTimeout(1500);
+  await page.locator(".dv-tab", { hasText: "Heatmap de liquidité" }).click();
+  await expect(heat.locator(".readout").first()).toContainText("carnet visible");
+  await expect.poll(() => inked(page, "HEAT", "--muted")).toBeGreaterThan(before / 2);
+});
+
+test("les signaux se listent, se filtrent et se gardent", async ({ page }) => {
+  await open(page, "BTC SIGFLUX 5m");
+  await expect(page.locator(".dv-tab", { hasText: "BTC 5m · Signaux d'order flow" })).toBeVisible();
+  const list = panel(page, "SIGFLUX").filter({ visible: true });
+  const readout = list.locator(".readout");
+  const count = async () => Number(/^\d+/.exec((await readout.textContent()) ?? "")?.[0] ?? -1);
+  await expect.poll(count).toBeGreaterThan(20);
+  const all = await count();
+  await list.getByRole("button", { name: "Gros ordres" }).click();
+  await expect.poll(count).toBeLessThan(all);
+  for (const name of ["Suites", "Divergences", "Épuisements", "Extrêmes fragiles", "Absorptions"])
+    await list.getByRole("button", { name }).click();
+  await expect(readout).toContainText("0 signal");
+  await page.waitForTimeout(500);
+  await page.reload();
+  await expect(list.getByRole("button", { name: "Suites" })).toHaveAttribute(
+    "aria-pressed",
+    "false",
+  );
+  await list.getByRole("button", { name: "Suites" }).click();
+  await expect.poll(count).toBeGreaterThan(0);
+});
+
+test("le carnet montre son équilibre, et les transactions un seul côté", async ({ page }) => {
+  await open(page, "DOM");
+  const book = panel(page, "DOM").filter({ visible: true });
+  await expect(book.locator(".readout")).toContainText(/achats \d+ % du carnet visible/);
+  await expect(book.getByRole("button", { name: "Cumul" })).toHaveAttribute("aria-pressed", "true");
+  await book.getByLabel("Mur :").selectOption({ label: "Sans murs" });
+  await page.keyboard.press("Alt+Enter");
+  await command(page, "TAPE");
+  const tape = panel(page, "TAPE").filter({ visible: true });
+  await expect(tape.locator(".readout")).toContainText(/achats \d+ %/);
+  await expect.poll(() => inked(page, "TAPE", "--sell")).toBeGreaterThan(50);
+  // La barre d'équilibre garde ses deux couleurs : seules les lignes changent.
+  const before = await inked(page, "TAPE", "--sell");
+  await tape.getByRole("button", { name: "Achats", exact: true }).click();
+  await expect.poll(() => inked(page, "TAPE", "--sell")).toBeLessThan(before);
 });
 
 test("la heatmap se fige, reprend et change de regroupement", async ({ page }) => {

@@ -2,9 +2,9 @@ import { useCallback, useRef, useState } from "react";
 import { updatePanel } from "../dock";
 import { formatNumber } from "../format";
 import type { ViewData } from "../market/frame";
-import { MINIMUMS, parseParams, type MarketParams } from "../market/instruments";
+import { MINIMUMS, parseParams, SIDES, type MarketParams } from "../market/instruments";
 import { MarketPanel, Pick } from "../market/MarketPanel";
-import { Big, Flagged } from "../market/Options";
+import { Big, Flagged, Segments } from "../market/Options";
 import { TapeView } from "../market/TapeView";
 import type { PanelModule, PanelProps } from "../modules";
 import { useApp, useT } from "../state";
@@ -38,6 +38,12 @@ function Panel({ id, params: raw }: PanelProps) {
               (m) => [m, m ? `≥ ${formatNumber(m, settings)}` : t.market.all] as const,
             )}
             onChange={(minimum) => updatePanel(id, { minimum })}
+          />
+          <Segments
+            label={t.flow.side}
+            value={params.side}
+            options={SIDES.map((s, i) => [s, t.flow.sides[i]!] as const)}
+            onChange={(side) => updatePanel(id, { side })}
           />
           <Flagged {...props} name="grouped" label={t.flow.grouped} hint={t.flow.groupedHint} />
           <Flagged {...props} name="sound" label={t.flow.sound} hint={t.flow.soundHint} />

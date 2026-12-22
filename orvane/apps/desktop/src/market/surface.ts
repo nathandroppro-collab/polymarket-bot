@@ -131,6 +131,9 @@ export abstract class Surface implements Subscriber {
   protected resized(): void {
     // Rien de plus pour un canevas 2D seul.
   }
+  /** Styles à relire quand le panneau revient dans la page. */
+  private unstyled = false;
+
   private visible(): boolean {
     return this.width > 0 && this.height > 0 && this.host.isConnected;
   }
@@ -141,6 +144,7 @@ export abstract class Surface implements Subscriber {
     this.canvas.width = Math.round(this.width * this.scale);
     this.canvas.height = Math.round(this.height * this.scale);
     this.resized();
+    if (this.unstyled) this.restyle();
     this.style();
     this.dirty = true;
   }
@@ -149,6 +153,9 @@ export abstract class Surface implements Subscriber {
     // Par défaut, celui de l'application.
   }
   private restyle(): void {
+    // Un onglet caché est retiré de la page : ses styles y sont vides. Ils se lisent au retour.
+    this.unstyled = !this.host.isConnected;
+    if (this.unstyled) return;
     this.dress();
     const css = getComputedStyle(this.host);
     for (const name of INKS) this.ink[name] = css.getPropertyValue(`--${name}`).trim();

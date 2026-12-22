@@ -94,6 +94,7 @@ export const TEMPLATES = {
     { code: "DOM", by: ["HEAT", "right"], params: { link: 1 } },
     { code: "CVD", by: ["FLOW", "below"], params: { link: 1 } },
     { code: "PROFIL", by: ["HEAT", "below"], params: { link: 1 } },
+    { code: "SIGFLUX", by: ["CVD"], params: { link: 1 } },
     { code: "TAPE", by: ["DOM", "below"], params: { link: 1, grouped: true } },
   ],
   macro: [
@@ -180,7 +181,7 @@ function titleOf(p: IDockviewPanel): string {
   return `${SYMBOLS[symbol][0]}${TIMED.includes(code) ? ` ${interval}` : ""} · ${title}`;
 }
 /** Panneaux dont la période fait partie du titre. */
-const TIMED: readonly ModuleCode[] = ["GRAPH", "FLOW", "CVD"];
+const TIMED: readonly ModuleCode[] = ["GRAPH", "FLOW", "CVD", "SIGFLUX"];
 function isMarket(code: ModuleCode): boolean {
   return MODULES.some((m) => m.code === code && m.market);
 }

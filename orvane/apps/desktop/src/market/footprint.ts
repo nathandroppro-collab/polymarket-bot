@@ -190,6 +190,56 @@ function volumeAt(b: Bar, i: number): number {
   return c.buy + c.sell;
 }
 
+export interface VisibleProfile {
+  /** Rang de la première ligne (prix / hauteur d'une ligne), et volumes ligne après ligne. */
+  base: number;
+  group: number;
+  buy: number[];
+  sell: number[];
+  /** Lignes du POC et des bords de la value area, dans `buy` et `sell`. */
+  poc: number;
+  low: number;
+  high: number;
+}
+/**
+ * Volume par prix de barres voisines. POC et value area suivent la règle de
+ * `crates/orderflow/src/profile.rs`.
+ */
+export function visibleProfile(
+  bars: readonly Bar[],
+  group: number,
+  percent: number,
+): VisibleProfile | null {
+  const filled = bars.filter((b) => cellCount(b) > 0);
+  if (!filled.length) return null;
+  const row = (price: number) => Math.floor(price / group);
+  const base = Math.min(...filled.map((b) => row(b.base)));
+  const end = Math.max(...filled.map((b) => row(b.base + (cellCount(b) - 1) * b.group)));
+  const buy = new Array<number>(end - base + 1).fill(0);
+  const sell = [...buy];
+  for (const b of filled)
+    for (let i = 0; i < cellCount(b); i++) {
+      const c = cell(b, i);
+      const at = row(b.base + i * b.group) - base;
+      buy[at]! += c.buy;
+      sell[at]! += c.sell;
+    }
+  const volume = buy.map((v, i) => v + sell[i]!);
+  const total = volume.reduce((a, b) => a + b, 0);
+  if (total === 0) return null;
+  const far = (i: number) => Math.abs(2 * i - (volume.length - 1));
+  let poc = 0;
+  for (let i = 1; i < volume.length; i++)
+    if (volume[i]! > volume[poc]! || (volume[i] === volume[poc] && far(i) <= far(poc))) poc = i;
+  let [low, high, inside] = [poc, poc, volume[poc]!];
+  while (inside * 100 < total * percent) {
+    const [above, below] = [volume[high + 1] ?? -1, volume[low - 1] ?? -1];
+    if (above < 0 && below < 0) break;
+    inside += above >= below ? volume[++high]! : volume[--low]!;
+  }
+  return { base, group, buy, sell, poc, low, high };
+}
+
 export interface Zone {
   /** Barre où la suite s'est formée, et barre où le prix y est revenu (`null` : pas encore). */
   from: number;

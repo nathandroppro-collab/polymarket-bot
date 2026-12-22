@@ -61,6 +61,7 @@ describe("cases", () => {
     expect(rowGroup(100, 1)).toBe(100);
     expect(rowGroup(100, 250)).toBe(500);
     expect(rowGroup(100, 1001)).toBe(2000);
+    expect([rowGroup(100, NaN), rowGroup(100, Infinity)]).toEqual([100, 100]);
   });
 });
 

@@ -16,6 +16,7 @@ const WIDTHS = {
   delta: 16,
   removed: 16,
   added: 16,
+  total: 18,
 };
 type Column = keyof typeof WIDTHS;
 
@@ -35,6 +36,8 @@ export class DomView extends Surface {
       onManual(manual: boolean): void;
       /** Début du cumul des échanges. */
       onSince(ms: number, complete: boolean): void;
+      /** Part des achats dans le carnet visible, en %. */
+      onBalance(share: number): void;
     },
   ) {
     super(host, onView);
@@ -115,11 +118,30 @@ export class DomView extends Surface {
       mostDelta = Math.max(mostDelta, Math.abs(cell(r, BOUGHT) - cell(r, SOLD)));
     }
     const depth = Math.max(most[BID]!, most[ASK]!);
+    // Cumul à partir du meilleur prix, et moyenne des lignes fournies de chaque côté.
+    const totals = new Float64Array(count);
+    const sums = { bid: 0, ask: 0 };
+    const filled = { bid: 0, ask: 0 };
+    const add = (r: number, side: "bid" | "ask", field: number) => {
+      const q = cell(r, field) || 0;
+      if (q <= 0) return;
+      sums[side] += q;
+      filled[side] += 1;
+      totals[r] = sums[side];
+    };
+    for (let r = 0; r < count; r++) add(r, "bid", BID);
+    for (let r = count - 1; r >= 0; r--) add(r, "ask", ASK);
+    const whole = sums.bid + sums.ask;
+    const { wall } = this.params;
+    const isWall = (q: number, side: "bid" | "ask") =>
+      wall > 0 && filled[side] > 4 && q >= (wall * sums[side]) / filled[side];
 
     // Colonnes ajoutées quand la largeur le permet
     const names: Column[] = ["sold", "bid", "price", "ask", "bought"];
     if (width >= 430) names.push("delta");
     if (width >= 560) names.push("removed", "added");
+    if (this.params.cumulative && width >= 300)
+      names.splice(names.indexOf("bought") + 1, 0, "total");
     const share = names.map((n) => WIDTHS[n]);
     const total = share.reduce((a, b) => a + b);
     const digits = Math.min(3, info.qtyDecimals);
@@ -134,6 +156,7 @@ export class DomView extends Surface {
       delta: t.flow.traded,
       removed: t.flow.removed,
       added: t.flow.added,
+      total: t.flow.total,
     };
 
     let left = 0;
@@ -164,14 +187,16 @@ export class DomView extends Surface {
         } else if (name === "bid") {
           // Au-delà de la profondeur envoyée par la bourse, la quantité est inconnue.
           if (bid > 0) {
-            bar(y, bid / depth, "buy", true);
-            this.text(quantity(bid), right - 6, middle, "buy", "right");
+            const big = isWall(bid, "bid");
+            bar(y, bid / depth, "buy", true, big ? 0.7 : 0.28);
+            this.text(quantity(bid), right - 6, middle, big ? "text" : "buy", "right");
           } else if (Number.isNaN(bid) && (Number.isNaN(ask) || price < last))
             this.text("?", right - 6, middle, "muted", "right");
         } else if (name === "ask") {
           if (ask > 0) {
-            bar(y, ask / depth, "sell", false);
-            this.text(quantity(ask), left + 6, middle, "sell");
+            const big = isWall(ask, "ask");
+            bar(y, ask / depth, "sell", false, big ? 0.7 : 0.28);
+            this.text(quantity(ask), left + 6, middle, big ? "text" : "sell");
           } else if (Number.isNaN(ask) && (Number.isNaN(bid) || price > last))
             this.text("?", left + 6, middle, "muted");
         } else if (name === "sold" && sold > 0) {
@@ -185,6 +210,9 @@ export class DomView extends Surface {
           const ink = delta >= 0 ? "buy" : "sell";
           bar(y, Math.abs(delta) / mostDelta, ink, false, 0.16);
           this.text(quantity(delta), left + 6, middle, ink);
+        } else if (name === "total" && totals[r]! > 0) {
+          bar(y, totals[r]! / Math.max(sums.bid, sums.ask), bid > 0 ? "buy" : "sell", false, 0.16);
+          this.text(quantity(totals[r]!), left + 6, middle, "muted");
         } else if (name === "removed" || name === "added") {
           const field = name === "added" ? ADDED : REMOVED;
           const q = cell(r, field);
@@ -213,7 +241,14 @@ export class DomView extends Surface {
       ctx.lineWidth = 1;
       ctx.strokeRect(0.5, (row + 1) * rowHeight + 0.5, width - 1, rowHeight - 1);
     }
-    ctx.fillStyle = this.ink.line;
-    ctx.fillRect(0, rowHeight - 1, width, 1);
+    // Équilibre du carnet visible, sous les titres.
+    if (whole > 0) {
+      const share = Math.round((width * sums.bid) / whole);
+      ctx.fillStyle = this.ink.buy;
+      ctx.fillRect(0, rowHeight - 2, share, 2);
+      ctx.fillStyle = this.ink.sell;
+      ctx.fillRect(share, rowHeight - 2, width - share, 2);
+      this.events.onBalance((100 * sums.bid) / whole);
+    }
   }
 }

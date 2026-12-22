@@ -9,21 +9,24 @@ import {
   extreme,
   Footprints,
   MARK,
+  visibleProfile,
   zones,
   type Bar,
   type Zone,
 } from "./footprint";
-import type { ViewRequest } from "./frame";
-import type { GpuEvents } from "./GpuSurface";
-import { INTERVALS, type Column, type MarketParams } from "./instruments";
+import { Bars, type ViewRequest } from "./frame";
+import { AXIS, type GpuEvents } from "./GpuSurface";
+import { INTERVALS, MINUTES, type Column, type MarketParams } from "./instruments";
 import { Side } from "./side";
 import { drawOrder, orderRadius, Orders } from "./orders";
 import { cellGroup } from "./scale";
 import { instrument } from "./status";
 
-const MINUTES = [1, 5, 15, 60, 240, 1440];
 /** Largeur d'une colonne à partir de laquelle ses nombres sont écrits. */
 const TEXT_WIDTH = 46;
+/** Largeur du profil des barres visibles, et panneau au-dessous duquel il s'efface. */
+const PROFILE = 96;
+const LEAST_WIDTH = 560;
 /** Barres demandées en plus de celles qui sont visibles. */
 const SPARE = 30;
 /** Barres gardées au-delà de la vue avant de les oublier. */
@@ -62,6 +65,29 @@ export class FlowView extends BarSurface {
       this.dirty = true;
     },
   );
+  /** Barres du graphique, pour leur VWAP du jour. */
+  private readonly history = new Bars();
+  private historyKey = "";
+  private readonly average = new Side(
+    ABSORPTION_MS,
+    () => {
+      const { symbol, interval, vwap } = this.params;
+      if (!vwap || this.width === 0) return null;
+      const key = `${symbol}|${interval}`;
+      if (key !== this.historyKey) {
+        this.historyKey = key;
+        this.history.data = new Float64Array(0);
+        this.history.epoch = -1;
+      }
+      const { epoch, lastStart: from } = this.history;
+      return { kind: "graph", symbol, interval, epoch, from, anchor: 1 };
+    },
+    (view) => {
+      if (view.quality === "none") return;
+      this.history.receive(view.body);
+      this.dirty = true;
+    },
+  );
   private group = 0;
   private zones: Zone[] = [];
   /** Demande en cours : le message reçu répond à celle-ci. */
@@ -73,6 +99,7 @@ export class FlowView extends BarSurface {
 
   override dispose(): void {
     this.side.dispose();
+    this.average.dispose();
     super.dispose();
   }
   protected get count(): number {
@@ -92,9 +119,16 @@ export class FlowView extends BarSurface {
       this.group = 0;
     } else if (params.cells !== this.params.cells) this.group = 0;
     this.side.hurry();
+    this.average.hurry();
     super.configure(params);
   }
 
+  private get profile(): number {
+    return this.params.visible && this.width >= LEAST_WIDTH ? PROFILE : 0;
+  }
+  protected override get plot(): number {
+    return Math.max(10, this.width - AXIS - this.profile);
+  }
   private get step(): number {
     return MINUTES[INTERVALS.indexOf(this.params.interval)]! * 60_000;
   }
@@ -210,19 +244,23 @@ export class FlowView extends BarSurface {
         this.text("Δ", this.x(i), at, turn > 0 ? "buy" : "sell", "center");
       }
     }
+    if (params.vwap) this.paintAverage(first, last, top, y);
     const tip = params.signals ? this.paintSignals(first, last, y, info.qtyStep) : "";
     this.paintOrders(first, last, y, info.priceStep * info.qtyStep);
     if (stats) this.paintStats(first, last, top, info.qtyStep);
     ctx.restore();
 
+    const axis = this.width - AXIS;
+    const row = this.profile ? this.paintProfile(first, last, top, y) : null;
     const lastY = Math.min(top - 8, Math.max(8, y(latest.close)));
-    this.priceAxis(info, { low, high }, top, [lastY]);
+    this.priceAxis(info, { low, high }, top, [lastY], axis);
     if (stats)
       t.flow.stats.forEach((name, i) =>
         this.text(name, plot + 6, top + (i + 0.5) * rowHeight, "muted"),
       );
     this.rule(0, lastY, plot, 0, "line");
-    this.tag(lastY, this.price(latest.close, info), latest.close >= latest.open ? "buy" : "sell");
+    const side = latest.close >= latest.open ? "buy" : "sell";
+    this.tag(lastY, this.price(latest.close, info), side, axis);
 
     const { index, inside } = this.pointed(bottom);
     const b = bars[index]!;
@@ -231,7 +269,7 @@ export class FlowView extends BarSurface {
     if (inside) {
       this.rule(0, this.cursor!.y, plot, 0, "muted", 0.8);
       const ticks = high - (this.cursor!.y / top) * (high - low);
-      if (this.cursor!.y < top) this.tag(this.cursor!.y, this.price(ticks, info), "raised");
+      if (this.cursor!.y < top) this.tag(this.cursor!.y, this.price(ticks, info), "raised", axis);
       const i = Math.floor((ticks - b.base) / b.group);
       if (i >= 0 && i < cellCount(b)) {
         const c = cell(b, i);
@@ -240,7 +278,17 @@ export class FlowView extends BarSurface {
           `   ${formatNumber(c.trades, settings)} tx`;
       }
     }
+    const { cursor } = this;
+    if (row && cursor && cursor.x >= plot && cursor.x < axis && cursor.y < top) {
+      const ticks = high - (cursor.y / top) * (high - low);
+      this.rule(0, cursor.y, axis, 0, "muted", 0.8);
+      this.tag(cursor.y, this.price(ticks, info), "raised", axis);
+      const at = row(ticks);
+      if (at)
+        under = `   ${t.flow.visible} ${this.price(at.price, info)} : ${quantity(at.sell)} × ${quantity(at.buy)}`;
+    }
     const aimedAt = inside ? this.cursor!.y : 0;
+    const average = params.vwap ? this.averageAt(b.start) : NaN;
     this.share(
       params.symbol,
       inside
@@ -252,6 +300,7 @@ export class FlowView extends BarSurface {
     this.events.onReadout(
       `${formatTime(b.start, settings, "full")}   Vol ${quantity(b.buy + b.sell)}` +
         `   Δ ${quantity(b.buy - b.sell)}   POC ${this.price(b.base + b.poc * b.group, info)}` +
+        (Number.isNaN(average) ? "" : `   VWAP ${this.price(average, info)}`) +
         `   ${t.flow.cell(this.price(b.group, info))}${b.complete ? "" : `   ${t.flow.partial}`}${under}${tip}`,
     );
     renderer.draw(batch, this.color("panel"));
@@ -321,6 +370,68 @@ export class FlowView extends BarSurface {
       }
     }
     return tip;
+  }
+
+  /** VWAP du jour à l'heure d'une barre, `NaN` s'il n'est pas connu. */
+  private averageAt(start: number): number {
+    const { history } = this;
+    for (let i = history.length - 1; i >= 0 && history.at(i, 0) >= start; i--)
+      if (history.at(i, 0) === start) return history.at(i, 8);
+    return NaN;
+  }
+  private paintAverage(
+    first: number,
+    last: number,
+    bottom: number,
+    y: (p: number) => number,
+  ): void {
+    const { history, ctx } = this;
+    const [from, to] = [this.start(first), this.start(last)];
+    const points: [number, number][] = [];
+    for (let i = 0; i < history.length; i++) {
+      const start = history.at(i, 0);
+      if (start < from || start > to) continue;
+      // Le VWAP repart à minuit UTC.
+      const day = (ms: number) => Math.floor(ms / 86_400_000);
+      if (i && day(start) !== day(history.at(i - 1, 0))) points.push([0, NaN]);
+      points.push([this.xOf(start, this.step), y(history.at(i, 8))]);
+    }
+    // Un VWAP hors de l'échelle ne déborde pas sur les statistiques : sa valeur reste écrite.
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(0, 0, this.plot, bottom);
+    ctx.clip();
+    this.polyline(points, "panel", 4);
+    this.polyline(points, "accent", 1.75);
+    ctx.restore();
+  }
+
+  /** Profil des barres visibles. Renvoie de quoi lire la ligne d'un prix. */
+  private paintProfile(first: number, last: number, bottom: number, y: (p: number) => number) {
+    const { plot, params } = this;
+    this.box(plot, 0, PROFILE, bottom, "panel");
+    this.rule(plot, 0, 0, bottom, "line");
+    const p = visibleProfile(this.prints.bars.slice(first, last + 1), this.group, params.area);
+    if (!p) return null;
+    const most = Math.max(...p.buy.map((v, i) => v + p.sell[i]!));
+    p.buy.forEach((buy, i) => {
+      const sell = p.sell[i]!;
+      if (buy + sell === 0) return;
+      const price = (p.base + i) * p.group;
+      const [head, foot] = [Math.max(0, y(price + p.group)), Math.min(bottom, y(price))];
+      if (foot <= head) return;
+      const alpha = i === p.poc ? 1 : i >= p.low && i <= p.high ? 0.65 : 0.3;
+      const height = Math.max(1, foot - head - (foot - head > 3 ? 1 : 0));
+      const size = (v: number) => ((PROFILE - 8) * v) / most;
+      this.box(plot + 1, head, size(sell), height, "sell", alpha);
+      this.box(plot + 1 + size(sell), head, size(buy), height, "buy", alpha);
+      if (i === p.poc) this.box(plot + PROFILE - 5, head, 3, height, "text");
+    });
+    return (ticks: number) => {
+      const i = Math.floor(ticks / p.group) - p.base;
+      if (i < 0 || i >= p.buy.length) return null;
+      return { price: (p.base + i) * p.group, buy: p.buy[i]!, sell: p.sell[i]! };
+    };
   }
 
   private paintZones(first: number, last: number, y: (p: number) => number): void {
@@ -397,8 +508,15 @@ export class FlowView extends BarSurface {
       const marks = imbalance === "off" ? 0 : c.marks;
       const rule = MARK[imbalance === "off" ? "diagonal" : imbalance];
       const [bought, sold] = [(marks & rule.buy) !== 0, (marks & rule.sell) !== 0];
-      this.box(x, y, half, h, "sell", sold ? 0.5 : 0.05 + (0.3 * c.sell) / b.most);
-      this.box(x + half, y, half, h, "buy", bought ? 0.5 : 0.05 + (0.3 * c.buy) / b.most);
+      const { tint } = this.params;
+      if (tint === "delta")
+        this.box(x, y, w, h, side, 0.04 + 0.5 * (Math.abs(delta) / b.most) ** 0.7);
+      else if (tint === "volume") this.box(x, y, w, h, "muted", weight);
+      const [sells, buys] = tint === "sides" ? [c.sell, c.buy] : [0, 0];
+      if (sold || sells)
+        this.box(x, y, half, h, "sell", sold ? 0.5 : 0.05 + (0.3 * sells) / b.most);
+      if (bought || buys)
+        this.box(x + half, y, half, h, "buy", bought ? 0.5 : 0.05 + (0.3 * buys) / b.most);
       if (!text) return;
       this.text(quantity(c.sell), x + half - 4, middle, sold ? "text" : "muted", "right");
       this.text(quantity(c.buy), x + half + 4, middle, bought ? "text" : "muted");

@@ -64,7 +64,9 @@ export function zoneOffset(ms: number, s: Style): number {
 }
 
 export function formatNumber(value: number, s: Style, digits = 0): string {
-  return numberFormat(`${s.format}|${digits}`).format(value);
+  // Un nombre qui s'arrondit à zéro s'écrit sans signe : « 0,00 », jamais « -0,00 ».
+  const shown = Math.abs(value) < 0.5 * 10 ** -digits ? 0 : value;
+  return numberFormat(`${s.format}|${digits}`).format(shown);
 }
 
 /** Une quantité trop petite pour la précision affichée n'est pas zéro : « <0,001 ». */
