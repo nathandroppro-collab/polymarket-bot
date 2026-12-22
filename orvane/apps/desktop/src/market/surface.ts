@@ -144,8 +144,13 @@ export abstract class Surface implements Subscriber {
     this.style();
     this.dirty = true;
   }
+  /** Un panneau peut imposer son thème à son élément. */
+  protected dress(): void {
+    // Par défaut, celui de l'application.
+  }
   private restyle(): void {
-    const css = getComputedStyle(document.documentElement);
+    this.dress();
+    const css = getComputedStyle(this.host);
     for (const name of INKS) this.ink[name] = css.getPropertyValue(`--${name}`).trim();
     this.rowHeight = Number.parseFloat(css.getPropertyValue("--row")) - 4;
     this.style();

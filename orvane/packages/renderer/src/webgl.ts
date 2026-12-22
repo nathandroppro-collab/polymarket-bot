@@ -3,6 +3,7 @@ import {
   STEPS,
   STOPS,
   STRIDE,
+  VECTORS,
   upload,
   type HeatLayer,
   type RectRenderer,
@@ -27,7 +28,7 @@ void main() { pixel = tint; }`;
 
 const HEAT_VERTEX = `#version 300 es
 uniform vec2 size;
-uniform vec4 heat[13];
+uniform vec4 heat[${VECTORS}];
 out vec2 at;
 void main() {
   at = vec2(gl_VertexID & 1, gl_VertexID >> 1);
@@ -36,24 +37,51 @@ void main() {
 }`;
 const HEAT_FRAGMENT = `#version 300 es
 precision highp float;
-uniform vec4 heat[13];
+uniform vec4 heat[${VECTORS}];
 uniform highp sampler2D map;
 in vec2 at;
 out vec4 pixel;
 float threshold(int i) { return heat[3 + i / 4][i % 4]; }
+float value(vec2 cell) {
+  if (cell.y < 0.0 || cell.y >= heat[2].y) return -1.0;
+  return texelFetch(map, ivec2(int(cell.y), int(mod(cell.x, heat[2].x))), 0).r;
+}
+// Les seuils vont en croissant : quatre comparaisons suffisent à trouver le bon intervalle.
+float intensity(float v) {
+  if (v < threshold(0)) return 0.0;
+  int i = 0;
+  for (int jump = ${STEPS / 2}; jump > 0; jump /= 2) if (v >= threshold(i + jump)) i += jump;
+  float low = threshold(i);
+  float high = threshold(i + 1);
+  float part = high > low ? min((v - low) / (high - low), 1.0) : 1.0;
+  return (float(i) + part) / ${STEPS}.0;
+}
 void main() {
-  float column = mod(floor(heat[1].x + at.x * heat[1].y), heat[2].x);
-  float row = floor(heat[1].z + (1.0 - at.y) * heat[1].w);
-  if (row < 0.0 || row >= heat[2].y) discard;
-  float v = texelFetch(map, ivec2(int(row), int(column)), 0).r;
+  vec2 p = vec2(heat[1].x + at.x * heat[1].y, heat[1].z + (1.0 - at.y) * heat[1].w);
+  float v = value(floor(p));
   if (v < 0.0) discard;
+  float reach = heat[2].w;
   float level = 0.0;
-  for (int i = 0; i < ${STEPS}; i++) {
-    float low = threshold(i);
-    float high = threshold(i + 1);
-    level += high > low ? clamp((v - low) / (high - low), 0.0, 1.0) : step(high, v);
+  if (reach == 0.0) level = intensity(v);
+  else {
+    // Moyenne des cases voisines connues, d'autant plus légères qu'elles sont loin.
+    vec2 center = p - 0.5;
+    vec2 base = floor(center);
+    float total = 0.0;
+    int least = reach > 1.0 ? -1 : 0;
+    for (int i = least; i <= 1 - least; i++) for (int j = least; j <= 1 - least; j++) {
+      vec2 cell = base + vec2(float(i), float(j));
+      vec2 weights = max(1.0 - abs(center - cell) / reach, 0.0);
+      float weight = weights.x * weights.y;
+      if (weight == 0.0) continue;
+      float near = value(cell);
+      if (near < 0.0) continue;
+      level += weight * intensity(near);
+      total += weight;
+    }
+    level /= total;
   }
-  float s = pow(level / ${STEPS}.0, heat[2].z) * ${STOPS - 1}.0;
+  float s = pow(level, heat[2].z) * ${STOPS - 1}.0;
   int stop = int(min(floor(s), ${STOPS - 2}.0));
   pixel = mix(heat[8 + stop], heat[9 + stop], s - float(stop));
 }`;

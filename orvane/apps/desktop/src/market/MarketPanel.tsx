@@ -109,8 +109,8 @@ export function MarketPanel<V extends View>(props: {
   label: string;
   create: (host: HTMLElement, params: MarketParams, onView: (v: ViewData) => void) => V;
   controls: ReactNode;
-  /** Réglages moins courants, sur une seconde ligne. */
-  options?: ReactNode;
+  /** Réglages détaillés, dans un volet à droite. */
+  drawer?: ReactNode;
   /** Ligne sous la barre d'outils. */
   heading?: ReactNode;
   action?: (view: V) => ReactNode;
@@ -139,7 +139,7 @@ export function MarketPanel<V extends View>(props: {
             onChange={(link) => updatePanel(id, { link })}
           />
         </span>
-        {props.options && (
+        {props.drawer && (
           <button className="toggle" aria-pressed={open} onClick={() => setOpen(!open)}>
             {t.flow.options}
           </button>
@@ -147,10 +147,21 @@ export function MarketPanel<V extends View>(props: {
         {view && props.action?.(view)}
         <span ref={tag} className="quality" data-quality="none" />
       </div>
-      {open && <div className="tools">{props.options}</div>}
       {props.heading}
-      <div className="surface" ref={host} role="img" aria-label={`${props.label} ${params.symbol}`}>
-        {quality === "none" && <Missing />}
+      <div className="stage">
+        <div
+          className="surface"
+          ref={host}
+          role="img"
+          aria-label={`${props.label} ${params.symbol}`}
+        >
+          {quality === "none" && <Missing />}
+        </div>
+        {open && (
+          <aside className="drawer" aria-label={t.flow.options}>
+            {props.drawer}
+          </aside>
+        )}
       </div>
     </div>
   );

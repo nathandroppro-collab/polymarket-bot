@@ -429,6 +429,103 @@ fieldset {
   min-height: 1.4em;
   font-size: 0.9em;
 }
+.stage {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  container-type: inline-size;
+}
+.surface[data-theme] {
+  background: var(--ground);
+  color: var(--text);
+}
+.drawer {
+  flex: none;
+  width: 272px;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  background: var(--panel);
+  border-left: 1px solid var(--line);
+}
+@container (max-width: 600px) {
+  .drawer {
+    position: absolute;
+    inset: 0 0 0 auto;
+    max-width: 100%;
+  }
+}
+.drawer section {
+  padding: 4px var(--pad) 8px;
+  border-bottom: 1px solid var(--line);
+}
+.drawer h4 {
+  margin: 0;
+  padding: 3px 0;
+  font-size: inherit;
+  font-weight: 600;
+}
+.setting {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: calc(var(--row) + 2px);
+}
+.setting > span:first-child {
+  color: var(--muted);
+}
+.setting select {
+  width: 142px;
+  flex: none;
+}
+.slider {
+  flex-wrap: wrap;
+  gap: 0 8px;
+}
+.slider input {
+  width: 100%;
+}
+input[type="range"] {
+  appearance: none;
+  height: 14px;
+  padding: 0;
+  border: 0;
+  background: none;
+}
+input[type="range"]::-webkit-slider-runnable-track {
+  height: 2px;
+  background: var(--muted);
+}
+input[type="range"]::-webkit-slider-thumb {
+  appearance: none;
+  width: 8px;
+  height: 14px;
+  margin-top: -6px;
+  background: var(--accent);
+}
+.swatches {
+  display: flex;
+  gap: 3px;
+}
+.swatches button {
+  width: 34px;
+  padding: 2px;
+}
+.swatches button[aria-pressed="true"] {
+  border-color: var(--accent);
+}
+.swatches i {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+.flags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  padding: 3px 0;
+}
 .surface {
   position: relative;
   flex: 1;

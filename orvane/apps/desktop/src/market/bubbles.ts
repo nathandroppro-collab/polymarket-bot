@@ -6,8 +6,6 @@ const MOST = 40_000;
 /** Une absorption attend la fin du bloc de dix secondes suivant. */
 const SETTLE_MS = 40_000;
 const BLOCK_MS = 10_000;
-/** Écart visé entre deux bulles, en pixels. */
-export const SPACING = 15;
 const STEPS = [1, 2, 5, 10, 30, 60, 120, 300, 600, 1800, 3600, 7200, 14_400];
 
 export interface Bubble {
@@ -34,18 +32,32 @@ export function bubbleGrid(
   const step = STEPS.find((s) => (s * 1000) / msPerPixel >= spacing) ?? STEPS.at(-1)!;
   const least = Math.max(1, ticksPerPixel * spacing);
   const power = 10 ** Math.floor(Math.log10(least));
-  const group = power * ([1, 2, 5, 10].find((u) => u * power >= least * 0.999) ?? 10);
+  // La hauteur ronde la plus proche : des bulles trop espacées s'alignent en rangées.
+  const group = power * ([1, 2, 5, 10].find((u) => u * power >= least * 0.7) ?? 10);
   return { step, group: Math.round(group) };
 }
 
 /** Rayon : la surface suit le volume, `reference` donnant le rayon `size`. */
 export function bubbleRadius(volume: number, reference: number, size: number): number {
-  return Math.min(size * 1.9, size * Math.sqrt(volume / reference));
+  return Math.min(size * 2.4, size * Math.sqrt(volume / reference));
 }
-/** Volume dépassé par 8 % des bulles : un géant isolé n'écrase pas les autres. */
+/** Volume dépassé par 4 % des bulles : les gros échanges ressortent, sans qu'un géant écrase le reste. */
 export function referenceVolume(bubbles: readonly Bubble[]): number {
   const volumes = bubbles.map((b) => b.buy + b.sell).sort((a, b) => a - b);
-  return volumes[Math.floor(volumes.length * 0.92)] || 1;
+  return volumes[Math.floor(volumes.length * 0.96)] || 1;
+}
+
+/** Volume échangé à chaque pas de temps, tous prix réunis, du plus ancien au plus récent. */
+export function flows(bubbles: readonly Bubble[]): { ms: number; buy: number; sell: number }[] {
+  const out: { ms: number; buy: number; sell: number }[] = [];
+  for (const b of bubbles) {
+    const last = out.at(-1);
+    if (last?.ms === b.ms) {
+      last.buy += b.buy;
+      last.sell += b.sell;
+    } else out.push({ ms: b.ms, buy: b.buy, sell: b.sell });
+  }
+  return out;
 }
 
 /** Bulles et absorptions connues, complétées image après image. */
@@ -122,16 +134,49 @@ export class Bubbles {
   }
 }
 
-/** Disque partagé entre achats et ventes selon leur part. */
+/**
+ * `net` : couleur du côté le plus actif, d'autant plus franche qu'il domine. `pie` : disque
+ * partagé selon la part de chaque côté. `ring` : contour seul, le carnet reste visible.
+ */
 export function drawBubble(
   ctx: CanvasRenderingContext2D,
   b: Bubble,
   at: { x: number; y: number; radius: number },
   colors: { buy: string; sell: string; edge: string },
+  style: "net" | "pie" | "ring" = "pie",
 ): void {
   const { x, y, radius: r } = at;
   const share = b.buy / (b.buy + b.sell);
-  ctx.globalAlpha = 0.82;
+  const major = share >= 0.5 ? colors.buy : colors.sell;
+  if (style === "ring") {
+    for (const [width, color] of [
+      [3.5, colors.edge],
+      [1.75, major],
+    ] as const) {
+      ctx.beginPath();
+      ctx.arc(x, y, Math.max(1, r - 1), 0, 2 * Math.PI);
+      ctx.lineWidth = width;
+      ctx.strokeStyle = color;
+      ctx.stroke();
+    }
+    return;
+  }
+  if (style === "net") {
+    ctx.beginPath();
+    ctx.arc(x, y, r, 0, 2 * Math.PI);
+    ctx.fillStyle = colors.edge;
+    ctx.globalAlpha = 0.55;
+    ctx.fill();
+    ctx.globalAlpha = 0.6 + 0.4 * Math.abs(2 * share - 1);
+    ctx.fillStyle = major;
+    ctx.fill();
+    ctx.globalAlpha = 1;
+    ctx.lineWidth = r > 5 ? 1.5 : 1;
+    ctx.strokeStyle = colors.edge;
+    ctx.stroke();
+    return;
+  }
+  ctx.globalAlpha = 0.88;
   const slice = (from: number, to: number, color: string) => {
     ctx.beginPath();
     if (to - from < 1) ctx.moveTo(x, y);
@@ -140,7 +185,7 @@ export function drawBubble(
     ctx.fill();
   };
   // Une part trop mince ne se lirait pas : le disque prend la couleur de l'autre.
-  if (r < 4 || share < 0.08 || share > 0.92) slice(0, 1, share >= 0.5 ? colors.buy : colors.sell);
+  if (r < 4 || share < 0.08 || share > 0.92) slice(0, 1, major);
   else {
     slice(0, share, colors.buy);
     slice(share, 1, colors.sell);

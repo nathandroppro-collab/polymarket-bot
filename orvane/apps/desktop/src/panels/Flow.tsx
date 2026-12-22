@@ -43,7 +43,7 @@ function Panel({ id, params: raw }: PanelProps) {
           <Big {...props} />
         </>
       }
-      options={
+      drawer={
         <>
           <span className="segments" role="group" aria-label={t.flow.columns}>
             {COLUMNS.map((c) => {

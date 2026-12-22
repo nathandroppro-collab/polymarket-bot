@@ -13,7 +13,9 @@ export interface RectRenderer {
 /** Nombre de paliers entre les seuils d'une carte de chaleur. */
 export const STEPS = 16;
 /** Couleurs de l'échelle, de la plus faible intensité à la plus forte. */
-export const STOPS = 5;
+export const STOPS = 8;
+/** Paramètres envoyés aux shaders, en groupes de quatre nombres. */
+export const VECTORS = 8 + STOPS;
 
 /**
  * Valeurs d'une carte de chaleur : `width` colonnes circulaires de `height`
@@ -59,15 +61,34 @@ export interface HeatLayer {
   thresholds: readonly number[];
   /** 1 : tel quel ; plus grand : seules les fortes intensités ressortent. */
   contrast: number;
+  /** Lissage entre cases voisines : 0 aucun, sinon portée en cases (1 ou 2). */
+  smooth?: number;
   /** `STOPS` couleurs. */
   colors: readonly Color[];
 }
 
+/** Intensité d'une valeur, de 0 à 1 : le même calcul que dans les shaders. */
+export function heatLevel(v: number, thresholds: readonly number[], contrast: number): number {
+  let level = 0;
+  for (let i = 0; i < STEPS; i++) {
+    const [low, high] = [thresholds[i]!, thresholds[i + 1]!];
+    level += high > low ? Math.min(1, Math.max(0, (v - low) / (high - low))) : v >= high ? 1 : 0;
+  }
+  return (level / STEPS) ** contrast;
+}
+export function heatColor(level: number, colors: readonly Color[]): Color {
+  const s = Math.min(1, Math.max(0, level)) * (STOPS - 1);
+  const stop = Math.min(Math.floor(s), STOPS - 2);
+  const [a, b] = [colors[stop]!, colors[stop + 1]!];
+  const mix = (i: 0 | 1 | 2 | 3) => a[i] + (b[i] - a[i]) * (s - stop);
+  return [mix(0), mix(1), mix(2), mix(3)];
+}
+
 /** Paramètres de la carte, dans l'ordre attendu par les deux shaders. */
 export function heatUniforms(h: HeatLayer): Float32Array<ArrayBuffer> {
-  const out = new Float32Array(12 + STEPS + 4 + STOPS * 4);
+  const out = new Float32Array(VECTORS * 4);
   out.set([h.x, h.y, h.width, h.height, h.first, h.columns, h.bottom, h.rows]);
-  out.set([h.map.width, h.map.height, h.contrast], 8);
+  out.set([h.map.width, h.map.height, h.contrast, h.smooth ?? 0], 8);
   out.set(h.thresholds.slice(0, STEPS + 1), 12);
   h.colors.forEach((c, i) => out.set(c, 12 + STEPS + 4 + i * 4));
   return out;

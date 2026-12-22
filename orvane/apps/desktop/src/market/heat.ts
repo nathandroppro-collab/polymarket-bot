@@ -144,6 +144,22 @@ export class HeatStore {
     if (r < 0 || r >= HEIGHT || this.drawn[s] !== t) return -1;
     return this.map.data[s * HEIGHT + r]!;
   }
+  /** Vrai si le carnet était enregistré pendant cette colonne. */
+  known(t: number): boolean {
+    return !Number.isNaN(this.at(t).bid);
+  }
+  /**
+   * Rang de la première colonne enregistrée après la dernière interruption d'au moins
+   * `least` colonnes, ou `null` sans interruption parmi les colonnes reçues.
+   */
+  resumed(least: number): number | null {
+    let first = this.tip;
+    for (let t = this.tip; t > this.tip - WIDTH && this.held[this.slot(t)] === t; t--) {
+      if (this.known(t)) first = t;
+      else if (first - t >= least) return first;
+    }
+    return null;
+  }
   at(t: number): { bid: number; ask: number } {
     const s = this.slot(t);
     return this.drawn[s] === t ? { bid: this.bid[s]!, ask: this.ask[s]! } : { bid: NaN, ask: NaN };
@@ -152,27 +168,35 @@ export class HeatStore {
 
 export type Scale = "linear" | "log" | "percentile";
 
+/** Aucune quantité n'atteint ce seuil : tout reste sombre. */
+const NEVER = 1e37;
 /**
- * Seuils d'intensité d'après les quantités visibles et non nulles. Le maximum
- * est le 99,5ᵉ centile : un seul ordre géant n'éteint pas tout le reste. En
- * échelle log, la moitié la moins fournie reste sombre : les murs et les bulles ressortent.
+ * Seuils d'intensité d'après les quantités visibles et non nulles, d'au moins `least`. Sous
+ * le centile `floor`, une case reste sombre ; au-delà de `ceiling`, elle a la couleur la plus
+ * vive : un seul ordre géant n'éteint pas tout le reste.
  */
-export function thresholds(values: number[], scale: Scale): number[] {
-  const sorted = values.filter((v) => v > 0).sort((a, b) => a - b);
+export function thresholds(
+  values: number[],
+  scale: Scale,
+  { floor = 0.5, ceiling = 0.995, least = 0 } = {},
+): number[] {
+  const sorted = values.filter((v) => v > 0 && v >= least).sort((a, b) => a - b);
+  if (!sorted.length) return Array.from({ length: STEPS + 1 }, () => NEVER);
   const at = (q: number) => sorted[Math.min(sorted.length - 1, Math.floor(q * sorted.length))] ?? 1;
-  const [low, high] = [at(0.5), at(0.995)];
+  const [low, high] = [at(floor), at(ceiling)];
   return Array.from({ length: STEPS + 1 }, (_, i) => {
     const part = i / STEPS;
-    if (scale === "linear") return high * part;
-    if (scale === "percentile") return at(part * 0.995);
+    if (scale === "linear") return low + (high - low) * part;
+    if (scale === "percentile") return at(floor + part * (ceiling - floor));
     return low * (high / low) ** part;
   });
 }
 
 /** Durées de colonne proposées, en secondes : multiples de dix au-delà de dix. */
 const STEPS_S = [1, 2, 5, 10, 20, 30, 60, 120, 300, 600];
-export function columnStep(msPerPixel: number, pixels: number, coarse: boolean): number {
-  const least = Math.max(msPerPixel, (msPerPixel * pixels) / (WIDTH - 48)) / 1000;
+/** `wide` : largeur minimale d'une colonne, en pixels. */
+export function columnStep(msPerPixel: number, pixels: number, coarse: boolean, wide = 1): number {
+  const least = Math.max(msPerPixel * wide, (msPerPixel * pixels) / (WIDTH - 48)) / 1000;
   return STEPS_S.find((s) => s >= least && (!coarse || s >= 10)) ?? STEPS_S.at(-1)!;
 }
 /** Hauteur de ligne : 1, 2 ou 5 × 10ⁿ cases, d'au moins `ticks`. */

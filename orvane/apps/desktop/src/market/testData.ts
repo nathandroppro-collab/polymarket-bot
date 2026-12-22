@@ -208,13 +208,18 @@ function dots(d: DotsRequest, symbol: string, middle: (ms: number) => number, bi
   let count = 0;
   for (let n = Math.ceil(d.from / step); d.step > 0 && n * step < now && count < 20_000; n++) {
     const path = [0, 0.25, 0.5, 0.75, 1].map((x) => middle((n + x) * step) / group);
-    const spread = 1.5 + 2 * noise(n) + (base(symbol) * 0.00012) / group;
+    const spread = 0.3 + noise(n) ** 3 * 2 + (base(symbol) * 0.00004) / group;
     const low = Math.floor(Math.min(...path) - spread * noise(n + 0.2));
     const high = Math.floor(Math.max(...path) + spread * noise(n + 0.4));
     for (let r = low; r <= high && r - low < 60; r++) {
       const size = noise(n * 3.7 + r) ** 5 * 900_000 * d.step;
       const share = noise(n * 1.3 + r * 0.7);
-      out.push(n * step, (r + 0.5) * group, size * share, size * (1 - share));
+      out.push(
+        n * step,
+        (r + 0.1 + 0.8 * noise(n * 5.1 + r)) * group,
+        size * share,
+        size * (1 - share),
+      );
       count += 1;
     }
   }
@@ -235,20 +240,31 @@ function heat(v: HeatRequest): number[] {
   const since = start - 8 * 3_600_000;
   const now = Date.now();
   const middle = (ms: number) => priceAt(v.symbol, ms);
-  /** Murs de liquidité qui apparaissent et disparaissent, plus un fond irrégulier. */
+  /** Un mur par tranche de prix, posé, retiré puis reposé ; il ne dépend pas du regroupement. */
+  const slice = bin * 24;
+  const walls = (ms: number, from: number, to: number) => {
+    let sum = 0;
+    for (let w = Math.floor(from / slice); w * slice < to; w++) {
+      const price = (w + 0.9 * noise(w * 1.7)) * slice;
+      if (price < from || price >= to) continue;
+      const life = Math.floor(ms / (240_000 + 900_000 * noise(w * 2.9)) + noise(w) * 7);
+      const strength = noise(w * 3.1 + life * 5.3);
+      // Un mur que le prix vient de traverser n'est plus là.
+      const crossed = Math.abs(price - middle(ms)) < bin * 3;
+      if (strength > 0.45 && !crossed) sum += 6 + 60 * (strength - 0.45) ** 2 * 6;
+    }
+    return sum;
+  };
   const size = (ms: number, price: number) => {
-    const row = Math.floor(price / v.group);
-    const wall = Math.floor(price / (bin * 40));
-    const life = Math.floor(ms / 900_000 + noise(wall) * 7);
-    const strong = noise(wall * 3 + life) > 0.8 && Math.floor(price / v.group) % 9 === 0 ? 30 : 0;
+    const row = Math.floor(price / (bin * 2));
     const far = Math.abs(price - middle(ms)) / base(v.symbol);
+    const slow = noise(row * 1.3 + Math.floor(ms / 90_000 + noise(row) * 9) * 17);
+    const depth = Math.min(1, 0.15 + far * 900);
     return (
-      (1 +
-        strong +
-        0.9 * noise(Math.floor(row / 3) + Math.floor(ms / 240_000 + noise(row) * 9) * 17) ** 3 +
-        0.3 * noise(row)) *
+      ((0.4 + 1.6 * slow ** 3) * depth * (v.group / bin) ** 0.7 +
+        walls(ms, price, price + v.group)) *
       20_000 *
-      (1 + far * 60)
+      (1 + far * 30)
     );
   };
   const lines = (ms: number) => {

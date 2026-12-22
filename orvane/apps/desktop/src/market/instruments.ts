@@ -56,6 +56,33 @@ export interface MarketParams {
   split: boolean;
   scale: (typeof SCALES)[number];
   contrast: number;
+  /** Couleurs de la heatmap. */
+  heatColors: (typeof HEAT_COLORS)[number];
+  /** Part des cases laissée sombre, et part à partir de laquelle la couleur est la plus vive, en %. */
+  floor: number;
+  ceiling: number;
+  /** Montant au repos minimal d'une case de la heatmap. */
+  resting: number;
+  /** Lissage entre cases voisines, en cases. */
+  smooth: number;
+  /** Hauteur et largeur minimales d'une case, en pixels. */
+  detail: (typeof DETAILS)[number];
+  bubbleStyle: (typeof BUBBLE_STYLES)[number];
+  /** Montant minimal d'une bulle, et écart entre deux bulles en pixels. */
+  dust: number;
+  spacing: number;
+  /** Montants écrits dans les grandes bulles. */
+  amounts: boolean;
+  /** Lignes et colonnes de la heatmap. */
+  quotes: boolean;
+  last: boolean;
+  vwap: boolean;
+  candles: boolean;
+  book: boolean;
+  depth: boolean;
+  traded: boolean;
+  /** Bandeau du bas de la heatmap. */
+  strip: (typeof STRIPS)[number];
   /** Exécutions simultanées réunies en un seul ordre. */
   grouped: boolean;
   /** Taille des bulles de volume de la heatmap ; 0 : aucune. */
@@ -79,12 +106,19 @@ export const STACKS = [2, 3, 4, 5] as const;
 export const AREAS = [60, 68, 70, 80] as const;
 /** Le moteur ne garde un par un que les ordres d'au moins 10 000. */
 export const BIGS = [10_000, 25_000, 50_000, 100_000, 250_000, 500_000, 1_000_000] as const;
-export const CONTRASTS = [0.6, 0.8, 1, 1.3, 1.7, 2.2] as const;
-export const BUBBLES = [0, 0.7, 1, 1.5] as const;
+export const HEAT_COLORS = ["thermal", "violet", "copper", "gray"] as const;
+export const DETAILS = [1.6, 4, 8] as const;
+export const SMOOTHS = [0, 1, 2] as const;
+export const RESTING = [0, 10_000, 50_000, 100_000, 250_000, 500_000, 1_000_000] as const;
+export const BUBBLES = [0, 0.7, 1, 1.5, 2.2] as const;
+export const BUBBLE_STYLES = ["net", "pie", "ring"] as const;
+export const DUSTS = [0, 1000, 10_000, 50_000, 100_000, 500_000, 1_000_000] as const;
+export const SPACINGS = [10, 15, 25, 40] as const;
+export const STRIPS = ["off", "volume", "delta", "cvd"] as const;
 export const ABSORPTIONS = [0, 3, 5, 8, 12] as const;
 export const LINKS = [0, 1, 2, 3] as const;
 
-const DEFAULTS: MarketParams = {
+export const DEFAULTS: MarketParams = {
   symbol: "BTCUSDT",
   interval: "1m",
   link: 0,
@@ -109,6 +143,24 @@ const DEFAULTS: MarketParams = {
   split: false,
   scale: "log",
   contrast: 1.3,
+  heatColors: "thermal",
+  floor: 65,
+  ceiling: 99.6,
+  resting: 0,
+  smooth: 1,
+  detail: 4,
+  bubbleStyle: "net",
+  dust: 0,
+  spacing: 15,
+  amounts: false,
+  quotes: true,
+  last: true,
+  vwap: false,
+  candles: false,
+  book: true,
+  depth: false,
+  traded: true,
+  strip: "volume",
   grouped: false,
   bubbles: 1,
   absorption: 5,
@@ -135,12 +187,34 @@ const CHOICES: { [K in keyof MarketParams]?: readonly MarketParams[K][] } = {
   profile: PROFILES,
   split: [true, false],
   scale: SCALES,
-  contrast: CONTRASTS,
+  heatColors: HEAT_COLORS,
+  resting: RESTING,
+  smooth: SMOOTHS,
+  detail: DETAILS,
+  bubbleStyle: BUBBLE_STYLES,
+  dust: DUSTS,
+  spacing: SPACINGS,
+  amounts: [true, false],
+  quotes: [true, false],
+  last: [true, false],
+  vwap: [true, false],
+  candles: [true, false],
+  book: [true, false],
+  depth: [true, false],
+  traded: [true, false],
+  strip: STRIPS,
   bubbles: BUBBLES,
   absorption: ABSORPTIONS,
   grouped: [true, false],
   sound: [true, false],
 };
+
+/** Réglages continus, avec leurs bornes. */
+export const RANGES = {
+  contrast: [0.3, 3],
+  floor: [0, 95],
+  ceiling: [90, 100],
+} as const satisfies { [K in keyof MarketParams]?: readonly [number, number] };
 
 /** Relit des réglages enregistrés : une valeur invalide reprend sa valeur d'origine. */
 export function parseParams(raw: unknown): MarketParams {
@@ -149,6 +223,11 @@ export function parseParams(raw: unknown): MarketParams {
   for (const [key, values] of Object.entries(CHOICES)) {
     const found = (values as readonly unknown[]).find((v) => v === r[key]);
     if (found !== undefined) Object.assign(params, { [key]: found });
+  }
+  for (const [key, [low, high]] of Object.entries(RANGES)) {
+    const value = r[key];
+    if (typeof value === "number" && value >= low && value <= high)
+      Object.assign(params, { [key]: value });
   }
   const { anchor, columns, zone } = r;
   if (Array.isArray(zone) && zone.length === 2 && zone.every((n) => Number.isSafeInteger(n))) {

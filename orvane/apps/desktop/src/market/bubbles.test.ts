@@ -10,7 +10,7 @@ test("pas et groupe des bulles selon le zoom", () => {
 test("la surface suit le volume, avec une limite", () => {
   expect(bubbleRadius(100, 100, 8)).toBe(8);
   expect(bubbleRadius(25, 100, 8)).toBe(4);
-  expect(bubbleRadius(1e9, 100, 8)).toBeCloseTo(15.2);
+  expect(bubbleRadius(1e9, 100, 8)).toBeCloseTo(19.2);
   expect(referenceVolume([])).toBe(1);
 });
 test("les bulles arrivent en entier, puis par la fin seulement", () => {

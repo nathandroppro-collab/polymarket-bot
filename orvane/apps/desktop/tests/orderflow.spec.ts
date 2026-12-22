@@ -77,7 +77,7 @@ test("le footprint affiche barres, options et signaux", async ({ page }) => {
   const flow = panel(page, "FLOW").filter({ visible: true });
   await expect(flow.locator(".quality")).toContainText("ESTIMÉ · TEST");
   await expect(flow.locator(".readout")).toContainText(/Vol .+ Δ .+ POC/);
-  await flow.getByRole("button", { name: "Options" }).click();
+  await flow.getByRole("button", { name: "Réglages" }).click();
   const signals = flow.getByRole("button", { name: "Signaux" });
   await expect(signals).toHaveAttribute("aria-pressed", "true");
   await signals.click();
@@ -96,7 +96,87 @@ test("la heatmap se fige, reprend et change de regroupement", async ({ page }) =
   const follow = heat.getByRole("button", { name: "Reprendre le direct" });
   await follow.click();
   await expect(follow).toHaveCount(0);
-  await heat.getByLabel("Bulles").selectOption({ index: 0 });
+});
+
+test("la heatmap se règle : modèle, couleurs, seuils, bulles et colonnes", async ({ page }) => {
+  const errors: string[] = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  await open(page, "HEAT");
+  const heat = panel(page, "HEAT").filter({ visible: true });
+  const look = (name: string) => heat.getByRole("button", { name, exact: true });
+  await expect(look("Standard")).toHaveAttribute("aria-pressed", "true");
+  await heat.getByRole("button", { name: "Réglages" }).click();
+  const drawer = heat.getByRole("complementary", { name: "Réglages" });
+  // Toucher un réglage quitte le modèle.
+  await drawer.getByRole("button", { name: "Cuivre" }).click();
+  await expect(look("Standard")).toHaveAttribute("aria-pressed", "false");
+  await drawer.getByLabel("Contraste").fill("2.1");
+  await drawer.getByLabel("Seuil bas").fill("70");
+  await drawer.getByLabel("Taille minimale des ordres").selectOption({ index: 3 });
+  await drawer.getByLabel("Lissage").selectOption({ label: "Fort" });
+  await drawer.getByLabel("Dessin des bulles").selectOption({ label: "Anneau" });
+  await drawer.getByLabel("Bandeau du bas").selectOption({ label: "Delta cumulé" });
+  for (const name of ["VWAP du jour", "Chandeliers", "Cumul du carnet", "Montants écrits"])
+    await drawer.getByRole("button", { name, exact: true }).click();
+  await page.waitForTimeout(600);
+  await page.reload();
+  await heat.getByRole("button", { name: "Réglages" }).click();
+  await expect(drawer.getByLabel("Contraste")).toHaveValue("2.1");
+  await expect(drawer.getByLabel("Seuil bas")).toHaveValue("70");
+  await expect(drawer.getByLabel("Lissage")).toHaveValue("2");
+  await expect(drawer.getByRole("button", { name: "Cuivre" })).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+  expect(errors).toEqual([]);
+});
+
+test("les modèles de la heatmap s'appliquent, et le curseur lit chaque zone", async ({ page }) => {
+  const errors: string[] = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  await open(page, "HEAT");
+  const heat = panel(page, "HEAT").filter({ visible: true });
+  const look = (name: string) => heat.getByRole("button", { name, exact: true });
+  for (const name of ["Murs", "Sobre", "Complet", "Standard", "Échanges"]) {
+    await look(name).click();
+    await expect(look(name)).toHaveAttribute("aria-pressed", "true");
+  }
+  // Le curseur lit le carnet passé, le volume échangé, le carnet du moment et le bandeau.
+  const box = (await heat.locator(".surface").boundingBox())!;
+  const readout = heat.locator(".readout");
+  const at = (x: number, y: number) => page.mouse.move(box.x + x, box.y + y);
+  await at(box.width / 3, 200);
+  await expect(readout).toContainText(/\d\d:\d\d:\d\d .+ : /);
+  await at(box.width - 230, 200);
+  await expect(readout).toContainText("Échangé");
+  await at(box.width - 120, 200);
+  await expect(readout).toContainText(": Carnet");
+  await at(box.width / 3, box.height - 40);
+  await expect(readout).toContainText("CVD de la vue");
+  expect(errors).toEqual([]);
+});
+
+test("la heatmap s'étire par ses axes et reste sombre dans le thème clair", async ({ page }) => {
+  await open(page, "HEAT");
+  const heat = panel(page, "HEAT").filter({ visible: true });
+  const surface = heat.locator(".surface");
+  await expect(heat.locator(".readout")).toContainText("case 1 s × 10,00");
+  const box = (await surface.boundingBox())!;
+  const drag = async (x: number, y: number, dx: number, dy: number) => {
+    await page.mouse.move(box.x + x, box.y + y);
+    await page.mouse.down();
+    await page.mouse.move(box.x + x + dx, box.y + y + dy, { steps: 5 });
+    await page.mouse.up();
+  };
+  await drag(box.width - 30, 200, 0, 250);
+  await expect(heat.locator(".readout")).toContainText(/case 1 s × [2-9]\d,00/);
+  await drag(400, box.height - 6, -300, 0);
+  await expect(heat.locator(".readout")).toContainText(/case (5|10|20|30) s/);
+  await expect(surface).toHaveAttribute("data-theme", "dark");
+  const ground = () => surface.evaluate((e) => getComputedStyle(e).getPropertyValue("--ground"));
+  const before = await ground();
+  await page.evaluate(() => (document.documentElement.dataset["theme"] = "light"));
+  expect(await ground()).toBe(before);
 });
 
 test("les profils couvrent la séance comme les vingt derniers jours", async ({ page }) => {

@@ -3,6 +3,7 @@ import {
   STEPS,
   STOPS,
   STRIDE,
+  VECTORS,
   upload,
   type HeatLayer,
   type RectRenderer,
@@ -25,7 +26,7 @@ struct Out { @builtin(position) position: vec4f, @location(0) tint: vec4f }
 @fragment fn fragment(in: Out) -> @location(0) vec4f { return in.tint; }`;
 
 const HEAT_SHADER = `
-struct Heat { size: vec4f, heat: array<vec4f, 13> }
+struct Heat { size: vec4f, heat: array<vec4f, ${VECTORS}> }
 @group(0) @binding(0) var<uniform> u: Heat;
 @group(0) @binding(1) var map: texture_2d<f32>;
 struct Out { @builtin(position) position: vec4f, @location(0) at: vec2f }
@@ -35,21 +36,55 @@ struct Out { @builtin(position) position: vec4f, @location(0) at: vec2f }
   return Out(vec4f(p.x, -p.y, 0.0, 1.0), at);
 }
 fn threshold(i: i32) -> f32 { return u.heat[3 + i / 4][i % 4]; }
-@fragment fn fragment(in: Out) -> @location(0) vec4f {
-  let raw = floor(u.heat[1].x + in.at.x * u.heat[1].y);
-  let column = raw - floor(raw / u.heat[2].x) * u.heat[2].x;
-  let row = floor(u.heat[1].z + (1.0 - in.at.y) * u.heat[1].w);
-  if (row < 0.0 || row >= u.heat[2].y) { discard; }
-  let v = textureLoad(map, vec2i(i32(row), i32(column)), 0).r;
-  if (v < 0.0) { discard; }
-  var level = 0.0;
-  for (var i = 0; i < ${STEPS}; i++) {
-    let low = threshold(i);
-    let high = threshold(i + 1);
-    if (high > low) { level += clamp((v - low) / (high - low), 0.0, 1.0); }
-    else { level += step(high, v); }
+fn value(cell: vec2f) -> f32 {
+  if (cell.y < 0.0 || cell.y >= u.heat[2].y) { return -1.0; }
+  let column = cell.x - floor(cell.x / u.heat[2].x) * u.heat[2].x;
+  return textureLoad(map, vec2i(i32(cell.y), i32(column)), 0).r;
+}
+// Les seuils vont en croissant : quatre comparaisons suffisent à trouver le bon intervalle.
+fn intensity(v: f32) -> f32 {
+  if (v < threshold(0)) { return 0.0; }
+  var i = 0;
+  for (var jump = ${STEPS / 2}; jump > 0; jump /= 2) {
+    if (v >= threshold(i + jump)) { i += jump; }
   }
-  let s = pow(level / ${STEPS}.0, u.heat[2].z) * ${STOPS - 1}.0;
+  let low = threshold(i);
+  let high = threshold(i + 1);
+  var part = 1.0;
+  if (high > low) { part = min((v - low) / (high - low), 1.0); }
+  return (f32(i) + part) / ${STEPS}.0;
+}
+@fragment fn fragment(in: Out) -> @location(0) vec4f {
+  let p = vec2f(
+    u.heat[1].x + in.at.x * u.heat[1].y,
+    u.heat[1].z + (1.0 - in.at.y) * u.heat[1].w,
+  );
+  let v = value(floor(p));
+  if (v < 0.0) { discard; }
+  let reach = u.heat[2].w;
+  var level = 0.0;
+  if (reach == 0.0) { level = intensity(v); }
+  else {
+    // Moyenne des cases voisines connues, d'autant plus légères qu'elles sont loin.
+    let center = p - 0.5;
+    let base = floor(center);
+    var total = 0.0;
+    let least = select(0, -1, reach > 1.0);
+    for (var i = least; i <= 1 - least; i++) {
+      for (var j = least; j <= 1 - least; j++) {
+        let cell = base + vec2f(f32(i), f32(j));
+        let weights = max(vec2f(1.0) - abs(center - cell) / reach, vec2f(0.0));
+        let weight = weights.x * weights.y;
+        if (weight == 0.0) { continue; }
+        let near = value(cell);
+        if (near < 0.0) { continue; }
+        level += weight * intensity(near);
+        total += weight;
+      }
+    }
+    level /= total;
+  }
+  let s = pow(level, u.heat[2].z) * ${STOPS - 1}.0;
   let stop = i32(min(floor(s), ${STOPS - 2}.0));
   return mix(u.heat[8 + stop], u.heat[9 + stop], s - f32(stop));
 }`;
@@ -104,7 +139,7 @@ export async function createWebGpu(
     fragment: { module: heatModule, targets: [{ format }] },
   });
   const heatUniform = device.createBuffer({
-    size: 16 + 13 * 16,
+    size: 16 + VECTORS * 16,
     usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
   });
   let shown: HeatLayer["map"] | null = null;
