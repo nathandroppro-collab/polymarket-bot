@@ -12,6 +12,7 @@
 //! | CFTC | <https://publicreporting.cftc.gov/> |
 //! | BLS | <https://www.bls.gov/developers/api_signature.htm> |
 //! | Polymarket | <https://docs.polymarket.com/> |
+//! | Binance (clôtures quotidiennes) | <https://developers.binance.com/docs/binance-spot-api-docs/rest-api> |
 //!
 //! Rien n'est demandé tant qu'aucun écran ne le montre. Chaque réponse est gardée sur le
 //! disque avec son heure : elle s'affiche tout de suite, puis se renouvelle à son rythme.
@@ -29,6 +30,7 @@ use tokio::sync::Semaphore;
 use tokio::task::JoinSet;
 use tokio::time::sleep;
 
+use crate::binance::REST as BINANCE;
 use crate::explain;
 
 mod read;
@@ -44,6 +46,8 @@ const WORLD_BANK: &str = "https://api.worldbank.org/v2/country/all/indicator";
 const CFTC: &str = "https://publicreporting.cftc.gov/resource";
 const BLS: &str = "https://api.bls.gov/publicAPI/v1/timeseries/data/";
 const POLYMARKET: &str = "https://gamma-api.polymarket.com/events";
+/// Premier jour de cotation sur Binance : 17 août 2017.
+const BINANCE_OPENED: i32 = 17_395;
 
 const MINUTE: Duration = Duration::from_secs(60);
 const HOUR: Duration = Duration::from_secs(3600);
@@ -56,7 +60,7 @@ const AFTER_QUOTA: Duration = Duration::from_secs(2 * 3600);
 /// Requêtes ouvertes en même temps, toutes sources confondues.
 const AT_ONCE: usize = 6;
 /// À augmenter quand la forme des réponses change : les anciennes sont alors ignorées.
-const FORMAT: u32 = 1;
+const FORMAT: u32 = 2;
 
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
@@ -150,6 +154,10 @@ pub enum Query {
     Labor,
     Questions {
         topic: Topic,
+    },
+    /// Clôtures quotidiennes d'une paire de Binance depuis son premier jour.
+    Closes {
+        symbol: String,
     },
 }
 
@@ -573,6 +581,29 @@ impl Query {
                 ],
                 |b| Ok(Content::Questions(read::questions(&b[0])?)),
             ),
+            Self::Closes { symbol } => {
+                let safe = |c: char| c.is_ascii_uppercase() || c.is_ascii_digit();
+                if symbol.is_empty() || symbol.len() > 20 || !symbol.chars().all(safe) {
+                    return None;
+                }
+                // Mille jours par page : Binance n'en donne pas plus.
+                let ms = |day: i32| i64::from(day) * 86_400_000;
+                let page = |day: i32| -> Call {
+                    format!(
+                        "{BINANCE}/klines?symbol={symbol}&interval=1d&limit=1000\
+                         &startTime={}&endTime={}",
+                        ms(day),
+                        ms(day + 1000) - 1
+                    )
+                    .into()
+                };
+                plan(
+                    &format!("clotures-{symbol}"),
+                    HOUR,
+                    (BINANCE_OPENED..=now).step_by(1000).map(page).collect(),
+                    |b| Ok(Content::Series(read::closes(b, today())?)),
+                )
+            }
         }
     }
 }

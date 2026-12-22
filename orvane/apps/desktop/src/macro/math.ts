@@ -37,6 +37,11 @@ export function rank(days: readonly number[], day: number): number {
 export function at(s: Series | undefined, day: number): number | null {
   return s?.values[rank(s.days, day)] ?? null;
 }
+/** Valeur de ce jour précis : un mois jamais publié ne prend pas celle du mois d'avant. */
+export function exact(s: Series | undefined, day: number): number | null {
+  const i = s ? rank(s.days, day) : -1;
+  return s && s.days[i] === day ? s.values[i]! : null;
+}
 export function last(s: Series | undefined): { day: number; value: number } | null {
   const i = (s?.days.length ?? 0) - 1;
   return s && i >= 0 ? { day: s.days[i]!, value: s.values[i]! } : null;

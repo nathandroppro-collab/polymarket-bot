@@ -451,13 +451,18 @@ fn amount(v: &Value, name: &str) -> Option<f64> {
     v.as_f64().or_else(|| v.as_str().and_then(number))
 }
 
-/// Un indicateur de la Banque mondiale, par pays (code ISO à deux lettres) et par année.
+/// Un indicateur de la Banque mondiale, par pays (code ISO à deux lettres) et par année. La zone
+/// euro s'y nomme « XC » : elle prend le « XM » de la BRI, qui désigne ici les pays à faible revenu.
 pub fn world(body: &[u8]) -> Result<Vec<Series>, Error> {
     const WHAT: &str = "réponse de la Banque mondiale";
     let reply: Value = serde_json::from_slice(body)?;
     let mut bag = Bag::default();
     for r in list(&reply, "/1", WHAT)? {
-        let country = r.pointer("/country/id").and_then(Value::as_str);
+        let country = match r.pointer("/country/id").and_then(Value::as_str) {
+            Some("XC") => Some("XM"),
+            Some("XM") => None,
+            other => other,
+        };
         let day = text(r, "date").and_then(period);
         let value = r.get("value").and_then(Value::as_f64);
         if let (Some(country), Some(day), Some(v)) = (country, day, value) {
@@ -599,6 +604,28 @@ pub fn auctions(bodies: &[Vec<u8>]) -> Result<Vec<Auction>, Error> {
     Ok(out)
 }
 
+/// Clôtures quotidiennes de Binance ; la journée en cours n'est pas une clôture.
+pub fn closes(bodies: &[Vec<u8>], today: i32) -> Result<Vec<Series>, Error> {
+    const WHAT: &str = "clôtures de Binance";
+    let mut bag = Bag::default();
+    for body in bodies {
+        let reply: Value = serde_json::from_slice(body)?;
+        // Ouverture, puis o, h, l, c en texte.
+        for row in list(&reply, "", WHAT)? {
+            let opened = row.get(0).and_then(Value::as_i64);
+            let day = opened.and_then(|ms| i32::try_from(ms / 86_400_000).ok());
+            let close = row.get(4).and_then(Value::as_str).and_then(number);
+            let (Some(day), Some(close)) = (day, close) else {
+                return Err(Error::Unreadable(WHAT));
+            };
+            if day < today {
+                bag.push("close", day, close);
+            }
+        }
+    }
+    bag.sorted(WHAT)
+}
+
 /// Questions ouvertes de Polymarket ; le prix de « Oui » tient lieu de probabilité.
 pub fn questions(body: &[u8]) -> Result<Vec<Question>, Error> {
     let reply: Value = serde_json::from_slice(body)?;
@@ -621,9 +648,21 @@ pub fn questions(body: &[u8]) -> Result<Vec<Question>, Error> {
             let names = text(m, "outcomes")
                 .and_then(|t| serde_json::from_str::<Vec<String>>(t).ok())
                 .unwrap_or_default();
-            let Some(price) = prices.first().and_then(|p| number(p)) else {
+            // Comme Polymarket : le milieu de l'achat et de la vente, ou le dernier échange quand
+            // plus de 10 points les séparent. Sans échange non plus, il n'y a pas de prix : la
+            // source écrit alors 0,5, une valeur par défaut.
+            let [bid, ask, last] = ["bestBid", "bestAsk", "lastTradePrice"].map(|n| amount(m, n));
+            let tight = ask.unwrap_or(1.0) - bid.unwrap_or(0.0) < 0.1 + 1e-9;
+            let price = if tight {
+                prices.first().and_then(|p| number(p))
+            } else {
+                last.filter(|p| *p > 0.0)
+            };
+            let Some(price) = price else {
                 continue;
             };
+            // Les variations sont celles du prix de la source : elles ne valent que pour lui.
+            let change = |name| tight.then(|| amount(m, name)).flatten();
             let label = [text(m, "groupItemTitle"), names.first().map(String::as_str)]
                 .into_iter()
                 .flatten()
@@ -632,11 +671,11 @@ pub fn questions(body: &[u8]) -> Result<Vec<Question>, Error> {
             answers.push(Choice {
                 label: label.to_owned(),
                 price,
-                bid: amount(m, "bestBid"),
-                ask: amount(m, "bestAsk"),
-                day: amount(m, "oneDayPriceChange"),
-                week: amount(m, "oneWeekPriceChange"),
-                month: amount(m, "oneMonthPriceChange"),
+                bid,
+                ask,
+                day: change("oneDayPriceChange"),
+                week: change("oneWeekPriceChange"),
+                month: change("oneMonthPriceChange"),
                 volume: amount(m, "volumeNum").unwrap_or(0.0),
             });
         }

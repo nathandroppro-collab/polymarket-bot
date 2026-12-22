@@ -103,6 +103,7 @@ export type Query =
   | { kind: Whole }
   | { kind: "curve"; year: number; real: boolean }
   | { kind: "world"; indicator: string }
+  | { kind: "closes"; symbol: string }
   | { kind: "questions"; topic: Topic };
 type Kind = Query["kind"];
 
@@ -127,6 +128,7 @@ export const ORIGINS: Record<Kind, readonly [Text, "endOfDay" | "delayed"]> = {
   news: ["Fed, discours|Fed, speeches", "delayed"],
   labor: ["BLS", "delayed"],
   world: ["Banque mondiale|World Bank", "delayed"],
+  closes: ["Binance, clôtures|Binance, closes", "endOfDay"],
   questions: ["Polymarket", "delayed"],
 };
 

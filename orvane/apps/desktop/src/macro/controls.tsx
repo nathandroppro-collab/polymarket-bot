@@ -47,6 +47,29 @@ export function RangePick(props: {
 export const start = (months: number, end: number, first: number) =>
   months ? Math.max(first, shift(end, -months)) : first;
 
+/** Jusqu'à quatre courbes, chacune choisie dans une liste. */
+export function Picks(props: {
+  value: readonly string[];
+  options: readonly (readonly [string, string])[];
+  onChange: (value: string[]) => void;
+}) {
+  const { value, options } = props;
+  const language = useApp((s) => s.settings.language);
+  return (
+    <>
+      {value.map((chosen, i) => (
+        <span key={i} className="swatch" style={{ borderColor: SERIES[i] }}>
+          <Pick
+            label={`${translate("Courbe|Curve", language)} ${i + 1}`}
+            value={chosen}
+            options={options.filter(([o]) => o === chosen || !value.includes(o))}
+            onChange={(o) => props.onChange(value.map((v, k) => (k === i ? o : v)))}
+          />
+        </span>
+      ))}
+    </>
+  );
+}
 /** Jusqu'à quatre zones côte à côte. */
 export function AreaPicks(props: {
   value: readonly string[];
@@ -54,22 +77,9 @@ export function AreaPicks(props: {
   language: "fr" | "en";
   onChange: (codes: string[]) => void;
 }) {
-  const { value, options, language } = props;
+  const { value, options, language, onChange } = props;
   const names = options.map((c) => [c, areaName(c, language)] as const);
-  return (
-    <>
-      {value.map((code, i) => (
-        <span key={i} className="swatch" style={{ borderColor: SERIES[i] }}>
-          <Pick
-            label={language === "en" ? `Curve ${i + 1}` : `Courbe ${i + 1}`}
-            value={code}
-            options={names.filter(([c]) => c === code || !value.includes(c))}
-            onChange={(c) => props.onChange(value.map((v, k) => (k === i ? c : v)))}
-          />
-        </span>
-      ))}
-    </>
-  );
+  return <Picks value={value} options={names} onChange={onChange} />;
 }
 /** Boutons à enfoncer : quatre courbes au plus. */
 export function Toggles(props: {

@@ -2,7 +2,7 @@ import { useMemo, type ReactNode } from "react";
 import type { ModuleCode, PanelModule, PanelProps } from "../modules";
 import { areaName, bankName, current, policyArea, sortAreas } from "../macro/areas";
 import { RECESSIONS } from "../macro/cycle";
-import { decisions, MOVES, sides, type Decision } from "../macro/decisions";
+import { decisions, MOVE_LABELS, sides, type Decision } from "../macro/decisions";
 import { AreaPicks, RangePick, RANGES, start, Toggles } from "../macro/controls";
 import { Frame, useDesk, type Desk } from "../macro/Frame";
 import { History } from "../macro/History";
@@ -45,7 +45,7 @@ function Range({
 }
 
 function FedDesk({ desk }: { desk: BankDesk }) {
-  const { params, tr, number, signed, date } = desk;
+  const { params, tr, number, date } = desk;
   const overnight = useSource({ kind: "overnight" });
   const agenda = useSource({ kind: "agenda" });
   const questions = useSource({ kind: "questions", topic: "rates" });
@@ -147,9 +147,7 @@ function FedDesk({ desk }: { desk: BankDesk }) {
             )}
             data={{
               type: "plot",
-              x: MOVES.map((m) =>
-                Math.abs(m) === 50 ? `${signed(m, 0)} ${tr("et plus|or more")}` : signed(m, 0),
-              ),
+              x: [...MOVE_LABELS],
               values: [near.odds.map((p) => p * 100)],
             }}
           />
@@ -819,7 +817,7 @@ function Money(props: PanelProps) {
 const ODDS = { bank: "US" };
 function Odds(props: PanelProps) {
   const desk = useDesk(props, ODDS);
-  const { params, change: save, tr, date, signed, language } = desk;
+  const { params, change: save, tr, date, language } = desk;
   const questions = useSource({ kind: "questions", topic: "rates" });
   const agenda = useSource({ kind: "agenda" });
   const policy = useSource({ kind: "policy" });
@@ -837,16 +835,13 @@ function Odds(props: PanelProps) {
   const path = mine.map((_, i) =>
     level === null ? null : mine.slice(0, i + 1).reduce((v, d) => v + d.expected / 100, level),
   );
-  const moves = MOVES.map((m) =>
-    Math.abs(m) === 50 ? `${signed(m, 0)} ${tr("et plus|or more")}` : signed(m, 0),
-  );
   const next = (code: string): Decision | undefined => all.find((d) => d.area === code);
   return (
     <Frame
       desk={{ ...desk, params: {}, change: () => undefined }}
       sources={[questions, policy, agenda]}
       estimated="taux attendus|expected rates"
-      note="Prix des paris de Polymarket, une question par réunion, ramenés à 100 % : ce que parient ses utilisateurs, pas une prévision officielle. « 50 et plus » compte pour 50.|Polymarket betting prices, one question per meeting, scaled to 100%: what its users bet, not an official forecast. “50 or more” counts as 50."
+      note="Prix des paris de Polymarket, une question par réunion, ramenés à 100 % : ce que parient ses utilisateurs, pas une prévision officielle. « ≥ +50 » compte pour 50.|Polymarket betting prices, one question per meeting, scaled to 100%: what its users bet, not an official forecast. “≥ +50” counts as 50."
     >
       <Line weight={4}>
         <Put
@@ -894,7 +889,7 @@ function Odds(props: PanelProps) {
           block={matrix(
             `${bankName(chosen, language)} : ${tr("probabilité de chaque décision, %|probability of each decision, %")}`,
             mine.map((d) => date(d.day)).join(";"),
-            moves.join(";"),
+            MOVE_LABELS.join(";"),
             { scale: "plain", digits: 0 },
           )}
           data={{ type: "matrix", values: mine.map((d) => d.odds.map((p) => p * 100)) }}

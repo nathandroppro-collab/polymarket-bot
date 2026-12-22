@@ -43,6 +43,7 @@ export const MORE_TITLES = {
   SWAPS: "Swaps de taux|Interest rate swaps",
   REELS: "Taux réels|Real rates",
   ADJUDICATIONS: "Adjudications|Debt auctions",
+  ENDETTEMENT: "Endettement|Debt burden",
   CREDIT: "Écarts de crédit|Credit spreads",
   CDS: "CDS|Credit default swaps",
   NOTATIONS: "Notes de crédit|Credit ratings",

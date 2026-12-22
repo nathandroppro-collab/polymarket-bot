@@ -23,7 +23,7 @@ for (let part = 0; part < PARTS; part++)
     page.on("console", (m) => m.type() === "error" && errors.push(m.text()));
     await open(page);
     const all = await page.locator(".menu .waiting kbd").allTextContents();
-    expect(all.length).toBe(107);
+    expect(all.length).toBe(90);
     for (const code of all.filter((_, i) => i % PARTS === part)) {
       await command(page, code);
       const screen = panel(page, code).filter({ visible: true });

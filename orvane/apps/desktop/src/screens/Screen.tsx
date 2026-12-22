@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { backend } from "../backend";
 import { formatNumber, formatTime } from "../format";
 import { useApp, useT } from "../state";
-import { Matrix, Plot, Scatter, Spark, Surface, Tree } from "./charts";
+import { Matrix, Plot, Scatter, Spark, Surface, Tree, type CellPick } from "./charts";
 import {
   tr,
   type Block,
@@ -64,6 +64,16 @@ function Value({ kind, cell }: { kind: Kind; cell: Cell | undefined }) {
     default:
       return cell;
   }
+}
+
+/** Un texte long est coupé à l'écran, et entier au survol. */
+function look(kind: Kind, cell: Cell | undefined) {
+  if (isNumber(kind)) return { className: "num" };
+  if (kind.type !== "text" || kind.cut === undefined || typeof cell !== "string") return {};
+  return {
+    ...{ className: kind.cut ? "cut" : "cut wide", title: cell },
+    ...(kind.cut > 0 && { style: { maxWidth: `${kind.cut}em` } }),
+  };
 }
 
 /** Lignes à choisir : un clic, ou Entrée sur le premier libellé. */
@@ -157,7 +167,7 @@ function Table(props: { block: TableBlock; rows: Cell[][] | null; pick?: RowPick
                 })}
               >
                 {columns.map((c, k) => (
-                  <td key={c.label} className={isNumber(c.kind) ? "num" : ""}>
+                  <td key={c.label} {...look(c.kind, r[k])}>
                     {pick && k === 0 ? (
                       <button>
                         {pick.color && <i style={{ background: pick.color(r) ?? "transparent" }} />}
@@ -201,6 +211,7 @@ export function Content(props: {
   block: Block;
   data: BlockData | null;
   pick?: RowPick | undefined;
+  cell?: CellPick | undefined;
 }) {
   const { block, data } = props;
   const language = useApp((s) => s.settings.language);
@@ -212,7 +223,13 @@ export function Content(props: {
     case "plot":
       return <Plot block={block} data={data?.type === "plot" ? data : null} />;
     case "matrix":
-      return <Matrix block={block} data={data?.type === "matrix" ? data.values : null} />;
+      return (
+        <Matrix
+          block={block}
+          data={data?.type === "matrix" ? data.values : null}
+          cell={props.cell}
+        />
+      );
     case "tree":
       return <Tree block={block} items={data?.type === "tree" ? data.items : null} />;
     case "scatter":
@@ -249,10 +266,16 @@ export function Line(props: { weight?: number; fixed?: boolean; children: ReactN
     </div>
   );
 }
-export function Section(props: { title: Text; width?: number; children: ReactNode }) {
+/** `fixed`, dans une colonne : pas plus haut que son contenu. */
+export function Section(props: {
+  title: Text;
+  width?: number;
+  fixed?: boolean;
+  children: ReactNode;
+}) {
   const language = useApp((s) => s.settings.language);
   return (
-    <section style={{ flexGrow: props.width ?? 1 }}>
+    <section style={props.fixed ? { flex: "none" } : { flexGrow: props.width ?? 1 }}>
       <h3>{tr(props.title, language)}</h3>
       {props.children}
     </section>
@@ -264,11 +287,17 @@ export function Put(props: {
   block: Block;
   data: BlockData | null;
   width?: number;
+  fixed?: boolean;
   pick?: RowPick;
+  cell?: CellPick;
 }) {
   return (
-    <Section title={props.block.title} width={props.width ?? 1}>
-      <Content block={props.block} data={props.data} pick={props.pick} />
+    <Section
+      title={props.block.title}
+      width={props.width ?? 1}
+      {...(props.fixed && { fixed: true })}
+    >
+      <Content block={props.block} data={props.data} pick={props.pick} cell={props.cell} />
     </Section>
   );
 }

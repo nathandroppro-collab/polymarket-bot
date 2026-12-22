@@ -178,7 +178,8 @@ const question = (topic: string, i: number): Question => ({
   volumeDay: Math.round(6e5 * noise(i) ** 4) + 500,
   liquidity: Math.round(5e5 * noise(i + 3)),
   answers: ["A", "B", "C"].slice(0, 1 + (i % 3)).map((label, k, all) => ({
-    label: `Réponse ${label}`,
+    // Une question fermée n'a que « Yes » à la source.
+    label: all.length === 1 ? "Yes" : `Réponse ${label}`,
     price: all.length === 1 ? noise(i + 0.4) : [0.55, 0.3, 0.15][k]!,
     bid: null,
     ask: null,
@@ -188,6 +189,29 @@ const question = (topic: string, i: number): Question => ({
     volume: 1e5,
   })),
 });
+
+/** Statistiques attendues, titrées comme à la source : l'agenda les reconnaît à leur titre. */
+const expected = (): Question[] => {
+  const date = new Date(shift(end, -1) * DAY_MS);
+  const month = MONTHS[date.getUTCMonth()]!;
+  const year = date.getUTCFullYear();
+  return [
+    `${month} Inflation US - Annual`,
+    `${month} Inflation US - Monthly`,
+    `${month} Unemployment Rate`,
+    `Core CPI YoY - ${month} ${year}`,
+    `U.K. Annual Inflation ${year}`,
+    `Germany GDP growth in Q4 ${year}?`,
+  ].map((title, i) => ({
+    ...question("figure", 3 * i),
+    title,
+    ends: `${new Date((end + 3 + 2 * i) * DAY_MS).toISOString().slice(0, 10)}T13:30:00Z`,
+    answers: ["≤2.8%", "2.9%", "3.0%", "≥3.1%"].map((label, k) => ({
+      ...{ label, price: [0.1, 0.5, 0.3, 0.12][k]!, bid: null, ask: null },
+      ...{ day: null, week: null, month: null, volume: 1e5 },
+    })),
+  }));
+};
 
 function auctions(): Auction[] {
   const terms: [string, number][] = [
@@ -250,6 +274,12 @@ function answer(q: Query): Partial<Contents> {
           make(k, daily(9, end - 3), (d) => wave(k, d, v, v * 0.12)),
         ),
       );
+    case "closes": {
+      const days = Array.from({ length: 2600 }, (_, i) => end - 2599 + i);
+      return list([
+        make("close", days, (d) => 100 * Math.exp(wave(q.symbol, d, 0, 1.1) + 0.04 * noise(d))),
+      ]);
+    }
     case "money":
       return list(
         [
@@ -452,7 +482,10 @@ function answer(q: Query): Partial<Contents> {
                     .replace("?", " 2030"),
                 })),
               ]
-            : Array.from({ length: 30 }, (_, i) => question(q.topic, i)),
+            : [
+                ...(q.topic === "economy" ? expected() : []),
+                ...Array.from({ length: 30 }, (_, i) => question(q.topic, i)),
+              ],
       };
   }
 }

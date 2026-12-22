@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { useMemo, type ReactNode } from "react";
 import { NumberField, Result, Signed, useNumber } from "../calc/Fields";
 import { option } from "../calc/finance";
 import {
@@ -28,6 +28,7 @@ import { Matrix, Plot } from "../screens/charts";
 import { matrix, plot, type MatrixBlock, type PlotBlock } from "../screens/model";
 import { useTr } from "../screens/useTr";
 import { useApp } from "../state";
+import { useNow } from "../useNow";
 import { numbers } from "./Risk";
 
 type Text = string;
@@ -899,14 +900,6 @@ const tools = [
   }),
 ];
 
-function useNow(every: number): number {
-  const [now, setNow] = useState(Date.now);
-  useEffect(() => {
-    const id = setInterval(() => setNow(Date.now()), every);
-    return () => clearInterval(id);
-  }, [every]);
-  return now;
-}
 const clock = (minute: number) =>
   `${`${Math.floor(minute / 60)}`.padStart(2, "0")}:${`${minute % 60}`.padStart(2, "0")}`;
 

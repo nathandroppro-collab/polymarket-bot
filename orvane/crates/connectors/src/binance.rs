@@ -25,7 +25,7 @@ use tokio::time::{Instant, sleep, timeout};
 use crate::sync::{BookSync, Step};
 use crate::{backoff, explain};
 
-const REST: &str = "https://data-api.binance.vision/api/v3";
+pub(crate) const REST: &str = "https://data-api.binance.vision/api/v3";
 const STREAM: &str = "https://data-stream.binance.vision/stream";
 const SNAPSHOT_LEVELS: &str = "5000";
 const HISTORY_BARS: &str = "1000";

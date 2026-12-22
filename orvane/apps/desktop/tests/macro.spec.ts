@@ -26,7 +26,27 @@ const SCREENS = {
   PROBAS: "Polymarket",
   INFLATION: "BRI, inflation",
   PAYS: "Banque mondiale",
+  FX: "Fed H.10",
+  CROISES: "Fed H.10",
+  FORCEFX: "Fed H.10",
+  PORTAGE: "Fed H.10",
+  PARITES: "Banque mondiale",
+  COT: "CFTC",
+  LIQUIDITE: "Fed H.4.1",
+  ADJUDICATIONS: "Fiscal Data",
+  ENDETTEMENT: "BRI, crédit",
+  IMMOBILIER: "BRI, logement",
+  COMMERCE: "Banque mondiale",
+  CAL: "Fed, agenda",
+  DISCOURS: "Fed, discours",
+  RECESSION: "Fed H.15",
+  EMPLOI: "BLS",
+  PREVISIONS: "Polymarket",
+  SAISON: "Binance, clôtures",
+  MACRO: "BRI, taux directeurs",
 };
+/** Les écrans se partagent entre plusieurs tests, qui avancent en même temps. */
+const PARTS = 5;
 
 test("les écrans macro, sans moteur, nomment la source et ne montrent aucune valeur", async ({
   page,
@@ -43,30 +63,50 @@ test("les écrans macro, sans moteur, nomment la source et ne montrent aucune va
   expect(errors).toEqual([]);
 });
 
-test("les écrans macro calculent sans valeur absurde, dans chaque onglet", async ({ page }) => {
-  test.setTimeout(90_000);
-  const errors = watch(page);
-  await open(page, "/?donnees-de-test");
-  for (const code of Object.keys(SCREENS)) {
-    await command(page, code);
-    const desk = panel(page, code);
-    await expect(desk.locator(".blocks").first()).toBeVisible();
-    const tabs = desk.getByRole("tab");
-    for (let i = 0; i < Math.max(1, await tabs.count()); i++) {
-      if (await tabs.count()) await tabs.nth(i).click();
-      await expect(desk.locator(".origins")).toContainText("TEST");
-      const text = await desk.innerText();
-      expect(text, `${code} ${i}`).not.toMatch(/NaN|∞|undefined|null|Invalid/);
-      expect(text.length, `${code} ${i}`).toBeGreaterThan(80);
-      const drawn = await desk
-        .locator(".plot path, .plot rect")
-        .evaluateAll((all) => all.map((e) => e.outerHTML).filter((h) => /NaN|Infinity/.test(h)));
-      expect(drawn, `${code} ${i}`).toEqual([]);
+for (let part = 0; part < PARTS; part++)
+  test(`les écrans macro calculent sans valeur absurde, dans chaque onglet, ${part + 1}/${PARTS}`, async ({
+    page,
+  }) => {
+    test.setTimeout(90_000);
+    const errors = watch(page);
+    await open(page, "/?donnees-de-test");
+    for (const code of Object.keys(SCREENS).filter((_, i) => i % PARTS === part)) {
+      await command(page, code);
+      const desk = panel(page, code);
+      await expect(desk.locator(".blocks").first()).toBeVisible();
+      const tabs = desk.getByRole("tab");
+      for (let i = 0; i < Math.max(1, await tabs.count()); i++) {
+        if (await tabs.count()) await tabs.nth(i).click();
+        await expect(desk.locator(".origins")).toContainText("TEST");
+        const text = await desk.innerText();
+        expect(text, `${code} ${i}`).not.toMatch(/NaN|∞|undefined|null|Invalid/);
+        expect(text.length, `${code} ${i}`).toBeGreaterThan(80);
+        const drawn = await desk
+          .locator(".plot path, .plot rect")
+          .evaluateAll((all) => all.map((e) => e.outerHTML).filter((h) => /NaN|Infinity/.test(h)));
+        expect(drawn, `${code} ${i}`).toEqual([]);
+        // Une étiquette de valeur ne recouvre aucun chiffre de l'axe.
+        const hidden = await desk.locator(".plot.dated svg").evaluateAll((all) =>
+          all.flatMap((svg) => {
+            const chips = [...svg.querySelectorAll(".chip rect")].map((e) =>
+              e.getBoundingClientRect(),
+            );
+            return [...svg.querySelectorAll("text")]
+              .filter((e) => !e.closest(".chip"))
+              .filter((e) => {
+                const box = e.getBoundingClientRect();
+                const middle = box.top + box.height / 2;
+                return chips.some((c) => box.right > c.left && middle > c.top && middle < c.bottom);
+              })
+              .map((e) => e.textContent);
+          }),
+        );
+        expect(hidden, `${code} ${i}`).toEqual([]);
+      }
+      await page.keyboard.press("Control+w");
     }
-    await page.keyboard.press("Control+w");
-  }
-  expect(errors).toEqual([]);
-});
+    expect(errors).toEqual([]);
+  });
 
 test("une courbe datée s'agrandit à la molette, se déplace et revient à sa période", async ({
   page,
@@ -184,4 +224,156 @@ test("le globe se teinte avec une donnée et mène à la fiche du pays", async (
   await page.getByRole("button", { name: "Globe", exact: true }).first().click();
   await expect(shown.locator("option:checked")).toHaveText("Taux directeur");
   expect(errors).toEqual([]);
+});
+
+test("l'agenda filtre par pays et montre l'avis des parieurs", async ({ page }) => {
+  const errors = watch(page);
+  await open(page, "/?donnees-de-test");
+  await command(page, "CAL France");
+  await page.keyboard.press("Alt+Enter");
+  const desk = panel(page, "CAL");
+  const area = desk.getByLabel("Zone");
+  await expect(area.locator("option:checked")).toHaveText("France");
+  // Un pays de l'euro partage les décisions de la BCE, et rien d'autre ici.
+  const rows = desk.locator("section", { hasText: "Précédent" }).locator("tbody tr");
+  await expect(rows.first()).toContainText("Décision de taux");
+  const zones = await rows.locator("td:nth-child(3)").allTextContents();
+  expect(new Set(zones)).toEqual(new Set(["Zone euro"]));
+
+  await area.selectOption({ label: "Toutes les zones" });
+  await desk.getByLabel("Type").selectOption({ label: "Statistiques" });
+  await expect(rows).toHaveCount(6);
+  await rows.filter({ hasText: "Inflation sur un an" }).first().click();
+  const bets = desk.locator("section", { hasText: "Ce que les parieurs attendent" }).last();
+  await expect(bets.locator("tbody tr")).toHaveCount(4);
+  await expect(bets).toContainText("≤ 2,8 %");
+  await expect(desk).toContainText("Dernier chiffre connu");
+
+  // La grille du mois garde les filtres ; un mois plus loin, le rendez-vous reste choisi.
+  await desk.getByRole("tab", { name: "Mois" }).click();
+  await expect(desk.locator(".month b")).toHaveCount(7);
+  await desk.getByRole("button", { name: "Mois suivant" }).click();
+  await expect(desk.getByRole("button", { name: "Aujourd'hui" })).toBeVisible();
+  await expect(bets).toContainText("≤ 2,8 %");
+  expect(errors).toEqual([]);
+});
+
+test("une question fermée montre oui et non, et leur somme fait cent", async ({ page }) => {
+  await open(page, "/?donnees-de-test");
+  await command(page, "PREVISIONS");
+  await page.keyboard.press("Alt+Enter");
+  const desk = panel(page, "PREVISIONS");
+  await desk.getByRole("tab", { name: "Crypto" }).click();
+  const lists = desk.locator("section", { hasText: "Questions les plus suivies" });
+  await lists.getByRole("button", { name: "Question de test 1", exact: true }).click();
+  const answers = desk.locator("section", { hasText: "Vente, ¢" }).locator("tbody tr");
+  await expect(answers).toHaveCount(2);
+  const chances = await answers.locator("td:nth-child(2)").allTextContents();
+  expect(chances.reduce((n, s) => n + Number.parseInt(s, 10), 0)).toBe(100);
+  expect((await answers.locator("td:first-child").allTextContents()).sort()).toEqual([
+    "Non",
+    "Oui",
+  ]);
+});
+
+test("la saisonnalité change d'instrument, de période et de mesure", async ({ page }) => {
+  await open(page, "/?donnees-de-test");
+  await command(page, "SAISON");
+  await page.keyboard.press("Alt+Enter");
+  const desk = panel(page, "SAISON");
+  const grid = desk.locator(".matrix");
+  await expect(grid.first()).toBeVisible();
+  const years = () => desk.locator(".matrix tbody tr").count();
+  const all = await years();
+  expect(all).toBeGreaterThan(6);
+  await desk.getByLabel("Années retenues").selectOption({ label: "3 dernières années" });
+  await expect.poll(years).toBe(4);
+  const bitcoin = await grid.first().innerText();
+  await desk.getByLabel("Instrument").selectOption({ label: "EUR / USD" });
+  await expect.poll(() => grid.first().innerText()).not.toBe(bitcoin);
+  await desk.locator(".tools").getByRole("button", { name: "Médiane" }).click();
+  await expect(desk).toContainText("Rendement médian de chaque mois");
+  // Le choix se retrouve après une relance.
+  await page.waitForTimeout(400);
+  await page.reload();
+  await expect(desk.getByLabel("Instrument").locator("option:checked")).toHaveText("EUR / USD");
+});
+
+test("le tableau de l'économie mène à l'explorateur, quatre courbes au plus", async ({ page }) => {
+  const errors = watch(page);
+  await open(page, "/?donnees-de-test");
+  await command(page, "MACRO Japon");
+  await page.keyboard.press("Alt+Enter");
+  const desk = panel(page, "MACRO");
+  await expect(desk.getByLabel("Pays").locator("option:checked")).toHaveText("Japon");
+  const rows = desk.locator("tbody tr");
+  const all = await rows.count();
+  await desk.getByRole("button", { name: "Taux", exact: true }).click();
+  await expect.poll(() => rows.count()).toBeLessThan(all);
+  await desk.getByRole("button", { name: "Taux réel" }).click();
+  await expect(desk.locator("tr[aria-selected=true]")).toContainText("Taux réel");
+  await desk.getByRole("button", { name: "Comparer dans l'explorateur" }).click();
+  await expect(desk.getByRole("tab", { name: "Explorateur" })).toHaveAttribute(
+    "aria-selected",
+    "true",
+  );
+  const curves = desk.locator(".curves li");
+  await expect(curves.filter({ hasText: "Taux réel" }).first()).toBeVisible();
+  const add = desk.getByRole("button", { name: "Ajouter une courbe" });
+  while (await add.isEnabled()) {
+    const before = await curves.count();
+    await add.click();
+    await expect(curves).toHaveCount(before + 1);
+  }
+  await expect(curves).toHaveCount(4);
+  // L'inflation américaine a sa propre source : au Japon, la courbe reste une inflation.
+  await desk.getByLabel("Pays, courbe 3").selectOption({ label: "États-Unis" });
+  await desk.getByLabel("Indicateur, courbe 3").selectOption({ label: "Inflation sur un an" });
+  await desk.getByLabel("Pays, courbe 3").selectOption({ label: "Suisse" });
+  // Chaque menu dit ce que sa courbe montre.
+  await expect(desk.locator(".legend span")).toHaveCount(4);
+  const picked = await curves.evaluateAll((all) =>
+    all.map((li) =>
+      [...li.querySelectorAll("select")].map((s) => s.selectedOptions[0]?.textContent).join(", "),
+    ),
+  );
+  expect(picked[2]).toBe("Suisse, Inflation sur un an");
+  expect(await desk.locator(".legend span").allTextContents()).toEqual(picked);
+  // Deux unités : deux graphiques, jamais deux échelles sur le même.
+  await desk.getByLabel("Indicateur, courbe 4").selectOption({ label: "PIB" });
+  await expect(desk.locator(".plot.dated")).toHaveCount(2);
+  await desk.getByRole("button", { name: "Retirer la courbe 4" }).click();
+  await expect(desk.locator(".plot.dated")).toHaveCount(1);
+  expect(errors).toEqual([]);
+});
+
+test("un écran de devises suit le pays demandé, ou dit que sa monnaie n'est pas cotée", async ({
+  page,
+}) => {
+  await open(page, "/?donnees-de-test");
+  await command(page, "FX Suisse");
+  const desk = panel(page, "FX");
+  await expect(desk.getByLabel("Première monnaie").locator("option:checked")).toContainText("USD");
+  await expect(desk.getByLabel("Contre").locator("option:checked")).toContainText("CHF");
+  await command(page, "FX Pologne");
+  await expect(desk.locator(".needs")).toContainText("USD/PLN : la Fed ne cote pas");
+});
+
+test("la fiche du globe ne propose que ce qui a des chiffres pour ce pays", async ({ page }) => {
+  await open(page, "/?donnees-de-test");
+  await page.getByRole("button", { name: "Globe", exact: true }).first().click();
+  await page.keyboard.press("Alt+Enter");
+  const globe = panel(page, "GLOBE");
+  await expect(globe.locator(".globe")).toHaveAttribute("data-ready", "true");
+  const card = globe.locator(".globe-card");
+  const offered = () => card.locator(".functions kbd").allTextContents();
+  await globe.getByLabel("Aller à un pays").fill("suisse");
+  await expect(card.getByRole("button", { name: /Endettement/ })).toBeVisible();
+  expect(await offered()).toEqual(
+    expect.arrayContaining(["PAYS", "MACRO", "EMPLOI", "ENDETTEMENT", "IMMOBILIER", "FX"]),
+  );
+  await globe.getByLabel("Aller à un pays").fill("cuba");
+  await expect(card.locator("h3")).toContainText("Cuba");
+  for (const code of ["ENDETTEMENT", "IMMOBILIER", "FX", "PARITES", "BANQUES"])
+    expect(await offered()).not.toContain(code);
 });

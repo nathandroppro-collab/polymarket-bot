@@ -136,6 +136,9 @@ fn overnight_rates_and_reverse_repos() {
 fn world_bank_indicator() {
     let all = world(sample!("world.json")).unwrap();
     assert_eq!(last(&all, "FR").0, day(2025, 12, 31));
+    // « XM » : la zone euro, comme à la BRI, et non les pays à faible revenu (4,89 %).
+    assert!((last(&all, "XM").1 - 6.2839).abs() < 1e-4);
+    assert!(!all.iter().any(|s| s.key == "XC"));
     assert!(world(br#"[{"message":[{"id":"120"}]}]"#).is_err());
 }
 
@@ -193,6 +196,17 @@ fn prediction_markets() {
     let total: f64 = january.answers.iter().map(|a| a.price).sum();
     assert!((total - 1.0).abs() < 0.03, "{total}");
     assert!(questions(b"{}").is_err());
+    // Acheteur à 0,30, vendeur à 0,89 : le dernier échange, à 0,31, dit plus que leur milieu.
+    let wide = all[1].answers.iter().find(|a| a.label == "TeraWulf");
+    let wide = wide.unwrap();
+    assert_eq!(
+        (wide.price, wide.bid, wide.ask),
+        (0.31, Some(0.3), Some(0.89))
+    );
+    assert_eq!((wide.day, wide.week, wide.month), (None, None, None));
+    // « Other » n'a ni offre ni échange : le 0,5 de la source n'est pas un prix.
+    let names: Vec<_> = all[2].answers.iter().map(|a| a.label.as_str()).collect();
+    assert_eq!(names, ["Apple", "NVIDIA"]);
 }
 
 #[test]
@@ -269,4 +283,39 @@ fn labor_statistics() {
         labor(sample!("bls-quota.json")),
         Err(Error::Quota)
     ));
+}
+
+#[test]
+fn daily_closes_leave_out_the_day_in_progress() {
+    // Forme documentée par Binance : douze champs par bougie, prix en texte.
+    let row = |day: i64, close: &str| {
+        let ms = day * 86_400_000;
+        format!(
+            r#"[{ms},"1.0","2.0","0.5","{close}","10",{},"20",5,"4","8","0"]"#,
+            ms + 86_399_999
+        )
+    };
+    let page = |rows: &[String]| format!("[{}]", rows.join(",")).into_bytes();
+    let pages = [
+        page(&[row(17_395, "4285.08"), row(17_396, "4108.37")]),
+        page(&[]),
+        page(&[row(20_800, "45000.5"), row(20_801, "45100")]),
+    ];
+    let read = closes(&pages, 20_801).unwrap();
+    assert_eq!(read.len(), 1);
+    assert_eq!(read[0].key, "close");
+    assert_eq!(read[0].days, [17_395, 17_396, 20_800]);
+    assert_eq!(read[0].values, [4285.08, 4108.37, 45000.5]);
+    assert!(
+        closes(&[page(&[])], 20_801).is_err(),
+        "paire sans historique"
+    );
+    assert!(
+        closes(
+            &[br#"{"code":-1121,"msg":"Invalid symbol."}"#.to_vec()],
+            20_801
+        )
+        .is_err()
+    );
+    assert!(closes(&[b"[[1]]".to_vec()], 20_801).is_err());
 }

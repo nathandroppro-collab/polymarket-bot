@@ -88,6 +88,33 @@ try {
     assert.match(await country.locator("dd").first().textContent(), /\d/);
     console.log("statistiques :", await country.locator(".origins .quality").first().textContent());
     await page.keyboard.press("Control+w");
+    // Chaque organisme répond à au moins un écran. Le BLS est laissé de côté : il n'accepte que
+    // 25 demandes par jour et par adresse.
+    const asked = {
+      FX: "Fed H.10",
+      COT: "CFTC",
+      LIQUIDITE: "Fed H.4.1",
+      ADJUDICATIONS: "Fiscal Data",
+      ENDETTEMENT: "BRI, crédit",
+      CAL: "Fed, agenda",
+      DISCOURS: "Fed, discours",
+      PREVISIONS: "Polymarket",
+      SAISON: "Binance, clôtures",
+    };
+    for (const [code, source] of Object.entries(asked)) {
+      await page.keyboard.press("Control+k");
+      await page.locator(".command input").fill(code);
+      await page.keyboard.press("Enter");
+      const desk = page.locator(`[data-panel=${code}]`);
+      const origin = desk.locator(".origins .quality").filter({ hasText: source }).first();
+      await origin.filter({ hasText: "lu à" }).waitFor({ timeout: 60_000 });
+      const said = await origin.textContent();
+      assert.doesNotMatch(said, /INTERROMPU/, code);
+      const cell = desk.locator("tbody td, tbody th").filter({ hasText: /\d/ }).first();
+      await cell.waitFor({ timeout: 10_000 });
+      console.log(`${code} :`, said);
+      await page.keyboard.press("Control+w");
+    }
   }
 
   // Une fenêtre ouverte se retrouve après un redémarrage du serveur.

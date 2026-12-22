@@ -2,9 +2,6 @@ import { facts, matrix, news, plot, row, tab, table, tree, type Screen } from ".
 
 const MOVES =
   "Dernier|Last:n2@500;Var.|Chg:c2@5;Var. %|Chg %:p2;Semaine|Week:p2@3;Année|YTD:p1@14;30 jours|30 days:spark";
-const COUNTRIES =
-  "États-Unis|United States;Zone euro|Euro area;Royaume-Uni|United Kingdom;Japon|Japan;Chine|China;Canada;Suisse|Switzerland;Australie|Australia";
-const CURRENCIES = "USD;EUR;GBP;JPY;CHF;AUD;CAD;NZD";
 const STRIKES =
   "−10 %|−10%;−7,5 %|−7.5%;−5 %|−5%;−2,5 %|−2.5%;0 %|0%;+2,5 %|+2.5%;+5 %|+5%;+7,5 %|+7.5%;+10 %|+10%";
 const YEARS = "2019;2020;2021;2022;2023;2024;2025";
@@ -209,57 +206,6 @@ export const SCREENS: readonly Screen[] = [
     ],
   },
   {
-    code: "FX",
-    aliases: ["DEVISES", "FOREX"],
-    needs:
-      "Cours de change : Twelve Data ou pont MetaTrader 5|Currency prices: Twelve Data or MetaTrader 5 bridge",
-    phase: 4,
-    tabs: [
-      tab(
-        "Matrice|Matrix",
-        row(
-          3,
-          [
-            matrix(
-              "Variation du jour en %, ligne contre colonne|Day change in %, row against column",
-              CURRENCIES,
-              CURRENCIES,
-            ),
-            3,
-          ],
-          [
-            plot("Force relative|Relative strength", "Score", {
-              style: "bars",
-              around: 3,
-              x: CURRENCIES,
-            }),
-            2,
-          ],
-        ),
-        row(
-          2,
-          table(
-            "Paires principales|Major pairs",
-            "Paire|Pair;Bid:n5@1;Ask:n5@1;Écart, pips|Spread, pips:n1@1;Jour|Day:p2;Points forward 1M|1M forward points:c1@12;Carry annuel|Annual carry:p2;Vol. implicite 1M|1M implied vol.:r1@8;Séance|Session:spark",
-            "EURUSD;GBPUSD;USDJPY;USDCHF;AUDUSD;USDCAD;NZDUSD",
-          ),
-        ),
-      ),
-      tab(
-        "Volatilité|Volatility",
-        row(
-          1,
-          matrix(
-            "Volatilité implicite à la monnaie, %|At-the-money implied volatility, %",
-            "EURUSD;GBPUSD;USDJPY;USDCHF;AUDUSD;USDCAD",
-            "1S|1W;1M;3M;6M;1A|1Y",
-            { scale: "plain", around: 9, digits: 1 },
-          ),
-        ),
-      ),
-    ],
-  },
-  {
     code: "METAUX",
     aliases: ["METALS", "OR"],
     needs:
@@ -338,34 +284,6 @@ export const SCREENS: readonly Screen[] = [
       ),
     ],
   },
-  {
-    code: "COT",
-    aliases: ["CFTC"],
-    needs: "Rapports COT de la CFTC (public, hebdomadaire)|CFTC COT reports (public, weekly)",
-    phase: 7,
-    note: "Positions du mardi, publiées le vendredi.|Tuesday positions, published on Friday.",
-    tabs: [
-      tab(
-        "Positions",
-        row(
-          3,
-          table(
-            "Gestionnaires et producteurs|Managed money and producers",
-            "Marché|Market;Longs:n0@200000;Shorts:n0@120000;Net:c0@90000;Var. semaine|Week chg:c0@12000;Percentile 3 ans|3-year percentile:part;Position ouverte|Open interest:n0@500000;1 an|1 year:spark",
-            "Or|Gold;Argent|Silver;WTI;Gaz naturel|Natural gas;EUR;GBP;JPY;S&P 500;Nasdaq 100;US 10A|US 10Y;Bitcoin",
-          ),
-        ),
-        row(
-          2,
-          plot(
-            "Position nette, contrats|Net position, contracts",
-            "Gestionnaires|Managed money;Producteurs|Producers;Autres|Other",
-            { style: "bars", around: 150000, digits: 0 },
-          ),
-        ),
-      ),
-    ],
-  },
   // Macro
   {
     code: "ACTU",
@@ -374,88 +292,6 @@ export const SCREENS: readonly Screen[] = [
       "Flux RSS officiels des banques centrales et des bourses ; fil sous licence en option|Official central bank and exchange RSS feeds; licensed wire optional",
     phase: 7,
     tabs: [tab("Fil|Feed", row(1, news("Actualités|News")))],
-  },
-  {
-    code: "CAL",
-    aliases: ["ECO", "CALENDRIER"],
-    needs:
-      "Dates officielles BLS, BCE, Eurostat ; consensus souvent payant|Official BLS, ECB and Eurostat dates; consensus is often paid",
-    phase: 7,
-    tabs: [
-      tab(
-        "Semaine|Week",
-        row(
-          3,
-          table(
-            "Annonces|Releases",
-            "Date:date;Heure|Time:time;Pays|Country:t@US,EU,UK,JP,CN;Annonce|Release:t@Emploi,Inflation,PIB,Indice des directeurs d'achat,Ventes au détail;Importance:part;Précédent|Previous:n1@3;Consensus:n1@3;Publié|Actual:n1@3;Surprise:c1;Réaction EURUSD|EURUSD move:p2@0.4",
-            22,
-          ),
-        ),
-        row(
-          2,
-          plot(
-            "Historique de l'annonce choisie|History of the selected release",
-            "Publié|Actual;Consensus",
-            { around: 3, unit: "%" },
-          ),
-          plot(
-            "Réaction moyenne du prix après l'annonce|Average price move after the release",
-            "Surprise positive|Positive surprise;Surprise négative|Negative surprise",
-            { x: "0;5 min;15 min;30 min;1 h;2 h;4 h", around: 0.3, digits: 2, unit: "%" },
-          ),
-        ),
-      ),
-    ],
-  },
-  {
-    code: "MACRO",
-    aliases: ["ECONOMIE"],
-    needs:
-      "FRED, BCE, Eurostat, Banque mondiale, BLS (publics)|FRED, ECB, Eurostat, World Bank, BLS (public)",
-    phase: 7,
-    tabs: [
-      tab(
-        "Tableau de bord|Dashboard",
-        row(
-          3,
-          table(
-            "Indicateurs par pays|Indicators by country",
-            "Pays|Country;PIB an|GDP YoY:p1@2;Inflation:r1@3;Inflation sous-jacente|Core inflation:r1@3;Chômage|Unemployment:n1@5;Taux directeur|Policy rate:n2@3;Dette / PIB|Debt / GDP:n0@95;PMI:n1@50;Inflation 5 ans|5-year inflation:spark",
-            COUNTRIES,
-          ),
-        ),
-        row(
-          3,
-          plot(
-            "Inflation, variation annuelle|Inflation, year on year",
-            "États-Unis|United States;Zone euro|Euro area;Royaume-Uni|United Kingdom;Japon|Japan",
-            { around: 3, unit: "%" },
-          ),
-          plot("Croissance du PIB|GDP growth", "États-Unis|United States;Zone euro|Euro area", {
-            style: "bars",
-            around: 2,
-            unit: "%",
-            x: YEARS,
-          }),
-        ),
-      ),
-      tab(
-        "Séries|Series",
-        row(
-          1,
-          plot("Série choisie|Selected series", "Série|Series", { style: "area", around: 100 }),
-        ),
-        row(
-          1,
-          table(
-            "Catalogue",
-            "Série|Series;Source:t@FRED,BCE,Eurostat;Fréquence|Frequency:t@Mensuelle,Trimestrielle;Dernière valeur|Latest:n2@100;Date:date",
-            "Emploi non agricole|Nonfarm payrolls;Masse monétaire M2|M2 money supply;Ventes au détail|Retail sales;Production industrielle|Industrial production;Confiance|Confidence",
-          ),
-        ),
-      ),
-    ],
   },
   // Entreprises
   {

@@ -2,7 +2,7 @@
 
 Terminal de marché de bureau, mono-utilisateur. Le cahier des charges est dans [SPEC.md](SPEC.md), l'état réel dans [PROGRESS.md](PROGRESS.md), la suite dans [ROADMAP.md](ROADMAP.md).
 
-La version actuelle montre l'interface complète. Les données réelles couvrent Bitcoin et Ether (marché au comptant de Binance et options de Deribit, en direct), les taux, l'inflation et les économies de chaque pays (statistiques officielles). Les autres écrans attendent leur source et l'annoncent. Les données sont publiques et gratuites, sans clé ni compte. **Aucun ordre ne peut être passé.**
+La version actuelle montre l'interface complète. Les données réelles couvrent Bitcoin et Ether (marché au comptant de Binance et options de Deribit, en direct), et l'économie : taux, inflation, emploi, devises, positions, liquidité, dette et agenda (statistiques officielles). Les autres écrans attendent leur source et l'annoncent. Les données sont publiques et gratuites, sans clé ni compte. **Aucun ordre ne peut être passé.**
 
 ## Utiliser
 
@@ -22,6 +22,12 @@ Choisis une fonction dans le menu de gauche ou sur le globe, tape une commande n
 | `PAYS Japon`             | Fiche d'un pays ; `INFLATION Japon` fait de même                    |
 | `BANQUES`, `PROBAS`      | Banques centrales, probabilités de leurs prochaines décisions       |
 | `TAUX`, `REELS`          | Courbe des taux américains depuis 1962, taux réels                  |
+| `MACRO Japon`            | Tous les indicateurs d'un pays, puis comparaison libre              |
+| `CAL`, `DISCOURS`        | Agenda économique, avis des parieurs, discours de la Fed            |
+| `EMPLOI`, `RECESSION`    | Emploi américain, signaux de récession et leur bilan depuis 1962    |
+| `FX`, `COT`              | Devises et leur force, positions des fonds sur 42 marchés           |
+| `LIQUIDITE`, `SAISON`    | Bilans des banques centrales, saisonnalité de 38 marchés            |
+| `PREVISIONS`             | Marchés prédictifs, en lecture seule                                |
 | `STRAT`, `OBLIG`, `VALO` | Calculs d'options, d'obligation et de valorisation                  |
 | `RISQUE`, `JOURNAL`      | Taille de position, journal de trading                              |
 | `SOURCES`                | État réel de la source : délai, coupures, pertes                    |
@@ -59,7 +65,7 @@ ssh -L 4180:127.0.0.1:4180 utilisateur@adresse-du-vps
 
 ## Développer
 
-Prérequis : Node 22, pnpm 10, Rust stable (1.90 ou plus), et les [dépendances de Tauri 2](https://v2.tauri.app/start/prerequisites/) pour ton système.
+Prérequis : Node 22, pnpm 10, Rust par `rustup` (la version exacte est dans `rust-toolchain.toml` et s'installe seule), et les [dépendances de Tauri 2](https://v2.tauri.app/start/prerequisites/) pour ton système.
 
 | Commande         | Effet                                                                            |
 | ---------------- | -------------------------------------------------------------------------------- |

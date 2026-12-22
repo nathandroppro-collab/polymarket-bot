@@ -4,6 +4,7 @@ import { backend } from "../backend";
 import { saveParams } from "../dock";
 import { formatNumber } from "../format";
 import { BY_CODE, bankOf, COUNTRIES, countryName, currencyName } from "../globe/countries";
+import { QUOTED } from "../macro/currencies";
 import { GlobeView, type Hover, type Scene } from "../globe/GlobeView";
 import { FunctionButton } from "../Menu";
 import { GROUPS, type GroupId } from "../groups";
@@ -26,12 +27,15 @@ const ABOUT_COUNTRY: ModuleCode[] = [
   "INFLATION",
   "EMPLOI",
   "COMMERCE",
+  "ENDETTEMENT",
+  "IMMOBILIER",
   "BANQUES",
   "TAUX",
   "SOUVERAINS",
   "CAL",
   "INDICES",
   "FX",
+  "PARITES",
   "HORLOGE",
 ];
 interface Params {
@@ -194,11 +198,18 @@ function Card(props: {
     return end ? [{ m, ...end }] : [];
   });
   const has = (id: MeasureId) => figures.some((f) => f.m.id === id);
+  const quoted = QUOTED.includes(country?.currency ?? "");
   /** Une fonction branchée ne se propose que si elle a quelque chose à dire de ce pays. */
   const useful: Partial<Record<ModuleCode, boolean>> = {
     INFLATION: has("inflation"),
     BANQUES: has("policy"),
     TAUX: choice.code === "US",
+    EMPLOI: has("jobless"),
+    COMMERCE: has("gdp"),
+    ENDETTEMENT: has("debt"),
+    IMMOBILIER: has("housing"),
+    FX: quoted,
+    PARITES: quoted && choice.code !== "US",
   };
   return (
     <aside className="globe-card">

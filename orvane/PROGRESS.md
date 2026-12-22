@@ -1,5 +1,54 @@
 # État réel du projet
 
+## Économie, devises et agenda — 22 décembre 2026
+
+Seconde partie de la demande « plus comme Trade Sider, Bloomberg et Andra ». Le menu compte **162 fonctions** : 72 utilisables et 90 qui attendent une source.
+
+### Ce qui fonctionne
+
+- **`MACRO`** : tous les indicateurs d'un pays (42 pour les États-Unis), avec leur place sur dix ans ; un explorateur compare jusqu'à quatre courbes de pays et d'indicateurs différents, un graphique par unité.
+- **`CAL`** : agenda de la Fed, décisions de taux et statistiques attendues, avec le dernier chiffre connu et l'avis des parieurs. **`DISCOURS`** : textes de la Fed.
+- **`EMPLOI`**, **`INFLATION`** poste par poste : chiffres du BLS. **`RECESSION`** : six signaux, ce qu'ils ont annoncé depuis 1962 et leurs fausses alertes, et une probabilité calculée par Orvane.
+- **`FX`**, `CROISES`, `FORCEFX`, `PORTAGE`, `PARITES` : 23 monnaies, force relative, corrélations, volatilité, cours à terme théoriques, juste valeur.
+- **`COT`** : positions des fonds sur 42 contrats, extrêmes sur trois ans.
+- **`LIQUIDITE`** : liquidité nette de la Fed, bilans des banques centrales, masse monétaire. **`ADJUDICATIONS`** : demande pour la dette américaine.
+- **`ENDETTEMENT`**, `IMMOBILIER`, `COMMERCE` : comparaison des pays.
+- **`PREVISIONS`** : marchés prédictifs, en lecture seule. **`SAISON`** : saisonnalité de 38 marchés.
+- **`GLOBE`** : la fiche d'un pays ne propose que les fonctions qui ont des chiffres pour lui.
+
+### Défauts trouvés et corrigés
+
+- **« Zone euro » affichait les chiffres des pays à faible revenu** (chômage 4,9 % au lieu de 6,3 %) : la Banque mondiale et la BRI donnent un sens différent au code `XM`. Trouvé en comparant l'écran à la source, avant toute publication.
+- La dette fédérale du tableau était un million de fois trop grande : la source la donne en dollars, pas en millions.
+- La Fed date trois auditions de 1899 et en oublie parfois l'intervenant ; l'adresse du texte donne le vrai jour et le nom.
+- Des réponses sans aucune offre s'affichaient à 50 % dans `PREVISIONS` : c'est la valeur par défaut de Polymarket, pas un avis. Elles sont écartées.
+- Dans l'explorateur de `MACRO`, une courbe d'inflation américaine passée au Japon devenait un taux directeur. L'indicateur suit maintenant le pays.
+- Des chiffres d'axe étaient à moitié cachés par les étiquettes de valeur.
+- **L'intégration continue a échoué sur `237f601`** : une nouvelle version de Rust, sortie entre-temps, ajoutait une règle. La version est maintenant fixée dans `rust-toolchain.toml`.
+
+### Tests
+
+| Suite                         | Résultat                                                                           |
+| ----------------------------- | ---------------------------------------------------------------------------------- |
+| Rust                          | 115 réussis, clippy sans avertissement                                             |
+| Unitaires TypeScript          | 242 réussis                                                                        |
+| Interface dans Chromium       | 64 réussis                                                                         |
+| Application installée, Linux  | réussi sur le marché réel ; premier affichage en 916 ms, moteur à 211 Mio          |
+| `orvane-web` dans Chromium    | réussi sur le marché réel ; neuf écrans de ce bloc lus à leur source, avec la date |
+| Modèle de récession           | recalculé hors de l'application sur les mêmes 756 mois : mêmes coefficients        |
+| `pnpm audit` et `cargo audit` | aucune faille connue ; les 4 mêmes avertissements « non maintenu »                 |
+
+Reçu → affiché, sans carte graphique : médiane 42 ms, p95 99 ms. L'objectif de 50 ms reste à mesurer sur la machine cible.
+
+### Limites
+
+- **Production industrielle, ventes de détail et consensus des économistes** ne sont pas connectés. L'agenda n'a pas les dates du BLS ; il donne le jour où se ferme la question des parieurs.
+- Les devises paraissent le lundi pour la semaine écoulée. Ce ne sont pas des cours en direct.
+- Le fichier des adjudications américaines s'arrête à la mi-octobre 2026, à la source.
+- Le BLS limite les demandes à 25 par jour et par adresse. L'écran garde les derniers chiffres reçus.
+- Le modèle de récession a peu d'exemples : huit récessions depuis 1962. Même réglé sur ces années-là, il ne dépasse pas 26 % avant celle de 2008 et 17 % au début de celle de 2020.
+- Corrélations, saisonnalité et panier de portage décrivent le passé. Aucun n'est un signal testé.
+
 ## Taux, inflation et pays — 22 décembre 2026
 
 Suite de la demande « plus comme Trade Sider, Bloomberg et Andra ». Le menu compte **161 fonctions** : 54 utilisables et 107 qui attendent une source.
@@ -40,7 +89,6 @@ Les 21 fichiers officiels se lisent en 6 secondes la première fois. Le BLS, lui
 - Les probabilités viennent de parieurs. Aucune source gratuite des contrats à terme sur les fed funds n'a été trouvée.
 - La BRI donne le taux directeur avec quelques jours de retard ; seule la Fed est lue chaque matin.
 - Les chiffres de la Banque mondiale sont annuels, et la dette publique y manque pour plusieurs pays ; celle de la BRI passe devant quand elle existe.
-- Pas encore branchés : devises, positions CFTC, liquidité, adjudications, crédit, discours, agenda économique, emploi.
 
 ## Options, globe, heatmap et order flow — 22 décembre 2026
 

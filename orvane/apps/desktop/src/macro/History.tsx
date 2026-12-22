@@ -14,6 +14,8 @@ export interface Curve {
   series: Series | undefined;
   /** Une valeur tient jusqu'à la suivante : un taux directeur, une fourchette. */
   step?: boolean;
+  /** Rang de sa couleur, si la courbe est nommée ailleurs dans l'écran. */
+  color?: number;
 }
 const [LEFT, RIGHT, TOP, BOTTOM] = [4, 66, 8, 20];
 /** Jour visé, commun à tous les graphiques datés. */
@@ -121,6 +123,7 @@ export function History(props: {
   const { ref, width, height } = useSize<HTMLDivElement>();
   const settings = useApp((s) => s.settings);
   const { language } = settings;
+  const ink = (i: number) => SERIES[curves[i]?.color ?? i];
   const aimed = useAim((s) => s.day);
   const [moved, setMoved] = useState<{ base: string; from: number; to: number } | null>(null);
   const drag = useRef<{ x: number; from: number; to: number } | null>(null);
@@ -190,8 +193,12 @@ export function History(props: {
     const above = chips[k - 1];
     if (above && c.y - above.y < 15) c.y = above.y + 15;
   });
-  const over = (chips.at(-1)?.y ?? 0) - (TOP + h - 6);
-  if (over > 0) chips.forEach((c) => (c.y -= over));
+  // En bas du cadre, seules remontent celles qui se touchent.
+  let floor = TOP + h - 6;
+  for (const c of [...chips].reverse()) {
+    c.y = Math.min(c.y, floor);
+    floor = c.y - 15;
+  }
 
   const move = (a: number, b: number) => {
     // Cinq jours au moins, un siècle au plus : au-delà, l'axe ne dit plus rien.
@@ -205,7 +212,7 @@ export function History(props: {
         <p className="legend">
           {curves.map((c, i) => (
             <span key={c.name}>
-              <i style={{ background: SERIES[i] }} />
+              <i style={{ background: ink(i) }} />
               {tr(c.name, language)}
             </span>
           ))}
@@ -261,7 +268,7 @@ export function History(props: {
             {ticks.map((v) => (
               <g key={v}>
                 <line x1={LEFT} x2={LEFT + w} y1={py(v)} y2={py(v)} className="grid" />
-                {range && (
+                {range && chips.every((c) => Math.abs(c.y - py(v)) >= 13) && (
                   <text x={width - 6} y={py(v) + 4} textAnchor="end">
                     {formatNumber(v, settings, decimals)}
                   </text>
@@ -285,13 +292,12 @@ export function History(props: {
               {props.fill && paths[0] && (
                 <path
                   d={`${paths[0]}L${px(Math.min(to, shown[0]!.days.at(-1)!))} ${py(Math.max(low, Math.min(0, high)))}L${px(Math.max(from, shown[0]!.days[0]!))} ${py(Math.max(low, Math.min(0, high)))}Z`}
-                  fill={SERIES[0]}
+                  fill={ink(0)}
                   opacity="0.14"
                 />
               )}
               {paths.map(
-                (d, i) =>
-                  d && <path key={i} d={d} fill="none" stroke={SERIES[i]} strokeWidth="1.6" />,
+                (d, i) => d && <path key={i} d={d} fill="none" stroke={ink(i)} strokeWidth="1.6" />,
               )}
             </g>
             {day !== null && (
@@ -306,7 +312,7 @@ export function History(props: {
                       cx={px(day)}
                       cy={py(v)}
                       r="3.5"
-                      fill={SERIES[i]}
+                      fill={ink(i)}
                       stroke="var(--panel)"
                       strokeWidth="2"
                     />
@@ -320,7 +326,7 @@ export function History(props: {
                   y={c.y - 7}
                   width={3}
                   height={14}
-                  style={{ fill: SERIES[c.i] }}
+                  style={{ fill: ink(c.i) }}
                 />
                 <text x={width - 6} y={c.y + 4} textAnchor="end">
                   {formatNumber(c.v, settings, rebased ? 1 : digits)}
@@ -342,7 +348,7 @@ export function History(props: {
             <b>{formatTime(noon(day), { ...settings, timeZone: "UTC" }, "date")}</b>
             {curves.map((c, i) => (
               <span key={c.name}>
-                <i style={{ background: SERIES[i] }} />
+                <i style={{ background: ink(i) }} />
                 {tr(c.name, language)} <b>{values[i] === null ? "–" : write(values[i]!)}</b>
               </span>
             ))}

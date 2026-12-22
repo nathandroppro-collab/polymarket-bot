@@ -732,6 +732,23 @@ input[type="range"]::-webkit-slider-thumb {
   background: var(--panel);
   padding: 0;
 }
+/* Une grande matrice défile sans perdre ses intitulés. */
+.matrix thead th {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  background: var(--panel);
+}
+.matrix th[scope="row"],
+.matrix thead th:first-child {
+  position: sticky;
+  left: 0;
+  z-index: 1;
+  background: var(--panel);
+}
+.matrix thead th:first-child {
+  z-index: 3;
+}
 .data thead button {
   border: 0;
   background: none;
@@ -742,6 +759,19 @@ input[type="range"]::-webkit-slider-thumb {
 .data tbody tr:hover {
   background: var(--raised);
 }
+.data td.cut,
+.data td.cut > button {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.data td.cut > button {
+  display: block;
+  max-width: 100%;
+}
+.data td.wide {
+  width: 100%;
+  max-width: 0;
+}
 .data tbody td:first-child {
   font-weight: 600;
 }
@@ -751,6 +781,13 @@ input[type="range"]::-webkit-slider-thumb {
 .matrix td:hover {
   outline: 1px solid var(--accent);
   outline-offset: -1px;
+}
+.matrix td[data-choice] {
+  cursor: pointer;
+}
+.matrix td[aria-selected="true"] {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
 }
 .matrix tr:hover th {
   color: var(--text);
@@ -918,6 +955,55 @@ input[type="range"]::-webkit-slider-thumb {
 .swatch {
   border-left: 3px solid;
 }
+/* Barres couchées, de part et d'autre de zéro. */
+.ranks {
+  list-style: none;
+  margin: 0;
+  padding: 2px var(--pad);
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+}
+.ranks li {
+  display: grid;
+  grid-template-columns: minmax(0, 13em) 1fr 3.5em;
+  align-items: center;
+  gap: 8px;
+  height: calc(var(--row) - 2px);
+}
+.ranks i {
+  position: relative;
+  height: 10px;
+}
+.ranks b {
+  position: absolute;
+  inset-block: 0;
+  background: var(--buy);
+}
+.ranks b[data-down="true"] {
+  background: var(--sell);
+}
+.curves {
+  list-style: none;
+  margin: 0;
+  padding: 2px var(--pad) 4px;
+  display: grid;
+  gap: 4px;
+}
+.curves li {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 3fr) auto;
+  gap: 4px;
+  border-left: 3px solid;
+  padding-left: 6px;
+}
+.curves select {
+  width: 100%;
+  min-width: 0;
+}
+.curves + button {
+  margin: 0 var(--pad) 6px;
+}
 .column {
   flex: 1 1 0;
   min-width: 0;
@@ -932,6 +1018,89 @@ input[type="range"]::-webkit-slider-thumb {
   display: flex;
   flex-direction: column;
   background: var(--panel);
+}
+/* Quelques lignes de texte dans un bloc. */
+.prose {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: 2px var(--pad) var(--pad);
+}
+.prose p {
+  margin: 0 0 4px;
+  overflow-wrap: anywhere;
+}
+.prose .dim {
+  color: var(--muted);
+}
+/* Mois en grille : un jour par case, ses rendez-vous dessous. */
+.months {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.month {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 1px;
+  background: var(--line);
+  border-top: 1px solid var(--line);
+}
+.month > b {
+  padding: 2px 6px;
+  background: var(--panel);
+  color: var(--muted);
+  font-weight: 400;
+}
+.month > div {
+  min-height: 0;
+  overflow: hidden auto;
+  background: var(--panel);
+}
+.month > div > span {
+  display: block;
+  padding: 1px 6px;
+  color: var(--muted);
+}
+.month > div[data-out="true"] {
+  opacity: 0.45;
+}
+.month > div[data-today="true"] {
+  box-shadow: inset 0 2px var(--accent);
+}
+.month > div[data-today="true"] > span {
+  color: var(--text);
+  font-weight: 600;
+}
+.month div button {
+  display: block;
+  width: 100%;
+  height: auto;
+  padding: 1px 6px;
+  border: 0;
+  border-left: 2px solid transparent;
+  background: none;
+  text-align: left;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.month div button[data-weight="1"] {
+  color: var(--muted);
+}
+.month div button[data-weight="3"] {
+  border-left-color: var(--accent);
+}
+.month div button:hover,
+.month div button[aria-pressed="true"] {
+  background: var(--raised);
+  color: var(--text);
+}
+.month time {
+  margin-right: 5px;
+  color: var(--muted);
 }
 /* Ligne à choisir. */
 .choice {

@@ -1,9 +1,22 @@
 import { useMemo } from "react";
 import { areaName, bankName, current, MAJORS, policyArea, sortAreas } from "../macro/areas";
-import { AreaPicks, RangePick, RANGES, start } from "../macro/controls";
+import { AreaPicks, Picks, RangePick, RANGES, start } from "../macro/controls";
+import { RECESSIONS } from "../macro/cycle";
 import { Frame, useDesk, type Desk } from "../macro/Frame";
 import { History } from "../macro/History";
-import { at, change, last, outline, realRate, shift, since, today, yearOf } from "../macro/math";
+import { ITEMS, pace, paces, recent } from "../macro/labor";
+import {
+  at,
+  change,
+  exact,
+  last,
+  outline,
+  realRate,
+  shift,
+  since,
+  today,
+  yearOf,
+} from "../macro/math";
 import { YEARLY } from "../macro/measures";
 import { useSource, useSources, type Series, type Source } from "../macro/source";
 import { COUNTRIES } from "../globe/countries";
@@ -19,8 +32,13 @@ const PRICES = {
   range: 120,
   country: "US",
   compared: ["US", "XM", "GB", "JP"] as string[],
+  items: ["CUUR0000SA0", "CUUR0000SA0L1E", "CUUR0000SAH1", "CUUR0000SAF1"] as string[],
 };
-const PRICE_TABS = ["Monde|World", "Comparer|Compare"];
+const PRICE_TABS = [
+  "Monde|World",
+  "Comparer|Compare",
+  "États-Unis, par poste|United States, by item",
+];
 type PriceDesk = Desk<typeof PRICES>;
 const PRICE_COLUMNS =
   "Zone|Area;Inflation:r1;Mois|Month;1 mois, pts|1 month, pts:c1;3 mois|3 months:c1;12 mois|12 months:c1;Plus haut, 10 ans|10-year high:r1;Taux réel|Real rate:n1;10 ans|10 years:spark";
@@ -165,9 +183,164 @@ function PriceCompare({ desk }: { desk: PriceDesk }) {
     </Frame>
   );
 }
+/** Indices corrigés des saisons : les seuls dont la variation d'un mois à l'autre a un sens. */
+const [ALL, CORE] = ["CUSR0000SA0", "CUSR0000SA0L1E"];
+/** Prix à la production, demande finale. */
+const FACTORY = "WPUFD4";
+/** Le BLS ne remet que dix ans à la fois : les hausses sur un an commencent en 2018. */
+const ITEM_RANGES = [12, 24, 60, 0];
+function PriceItems({ desk }: { desk: PriceDesk }) {
+  const { params, change: save, tr, month, number } = desk;
+  const labor = useSource({ kind: "labor" });
+  const lines = useMemo(
+    () =>
+      [...ITEMS, [FACTORY, "Prix à la production|Producer prices"] as const].map(([key, name]) => ({
+        ...{ key, name, series: paces(labor.series.get(key)) },
+      })),
+    [labor],
+  );
+  const get = (key: string) => lines.find((l) => l.key === key)?.series;
+  const end = last(get("CUUR0000SA0"))?.day ?? today();
+  const range = ITEM_RANGES.includes(params.range) ? params.range : 0;
+  const names = lines.map((l) => [l.key, tr(l.name)] as const);
+  const wanted = params.items.filter((k) => names.some(([key]) => key === k));
+  const chosen = wanted.length ? wanted : PRICES.items;
+  const [all, core] = [labor.series.get(ALL), labor.series.get(CORE)];
+  const [monthly, underlying] = [paces(all, 1), paces(core, 1)];
+  const bars = recent(underlying, last(core)?.day ?? end, 24);
+  const ranked = lines
+    .filter((l) => l.key !== FACTORY && last(l.series))
+    .sort((a, b) => last(b.series)!.value - last(a.series)!.value);
+  const ends = [0, ...ranked.map((l) => last(l.series)!.value)];
+  const [low, high] = [Math.min(...ends), Math.max(...ends)];
+  /** Place d'une valeur sur la largeur, de 0 à 100. */
+  const place = (v: number) => ((v - low) / (high - low || 1)) * 100;
+  return (
+    <Frame
+      desk={desk}
+      tabs={PRICE_TABS}
+      controls={
+        <>
+          <Picks value={chosen} options={names} onChange={(items) => save({ items })} />
+          <RangePick value={range} options={ITEM_RANGES} onChange={(r) => save({ range: r })} />
+        </>
+      }
+      sources={[labor]}
+      note="Chiffres du BLS. Sur un an : indices bruts. Sur un mois et en rythme annuel : indices corrigés des saisons. Octobre 2025 n'a jamais paru : aucune variation ne s'y appuie.|BLS figures. Over a year: unadjusted indexes. Over a month and annualised: seasonally adjusted indexes. October 2025 was never published: no change relies on it."
+    >
+      <Line fixed>
+        <Put
+          block={facts(
+            `${tr("États-Unis,|United States,")} ${month(end)}`,
+            "Inflation sur un an|Inflation over a year:r1;Hors énergie et alimentation|Excluding food and energy:r1;Sur un mois|Over a month:p2;Sous-jacente, un mois|Core, one month:p2;Sous-jacente, 3 mois annualisés|Core, 3 months annualised:r1;Sous-jacente, 6 mois annualisés|Core, 6 months annualised:r1;Prix à la production, un an|Producer prices, one year:r1",
+          )}
+          data={{
+            type: "facts",
+            values: [
+              last(get("CUUR0000SA0"))?.value ?? null,
+              last(get("CUUR0000SA0L1E"))?.value ?? null,
+              last(monthly)?.value ?? null,
+              last(underlying)?.value ?? null,
+              pace(core, 3, { annual: true }),
+              pace(core, 6, { annual: true }),
+              last(get(FACTORY))?.value ?? null,
+            ],
+          }}
+        />
+      </Line>
+      <Line weight={4}>
+        <Section width={3} title="Hausse sur un an, %|Rise over a year, %">
+          <History
+            title="Hausse sur un an|Rise over a year"
+            curves={chosen.map((key) => ({
+              name: lines.find((l) => l.key === key)!.name,
+              series: get(key),
+            }))}
+            from={start(range, end, get("CUUR0000SA0")?.days[0] ?? end - 1)}
+            to={end}
+            digits={1}
+            unit="%"
+            zero
+            bands={RECESSIONS}
+          />
+        </Section>
+        <Put
+          width={2}
+          block={plot(
+            "Hausse d'un mois sur l'autre, %|Month-on-month rise, %",
+            "Ensemble|All items;Hors énergie et alimentation|Excluding food and energy",
+            { style: "bars", digits: 2, unit: "%" },
+          )}
+          data={{
+            type: "plot",
+            x: bars.map((b) => month(b.day)),
+            values: [bars.map((b) => exact(monthly, b.day)), bars.map((b) => b.value)],
+          }}
+        />
+      </Line>
+      <Line weight={4}>
+        <Put
+          width={3}
+          block={table(
+            "Postes du panier|Basket items",
+            "Poste|Item;Sur un an|Over a year:r1;Trois mois avant|Three months earlier:r1;Un an avant|A year earlier:r1;Plus bas depuis 2018|Low since 2018:r1;Plus haut|High:r1;Depuis 2018|Since 2018:spark",
+          )}
+          data={{
+            type: "table",
+            rows: lines.map(({ name, series: s }): Cell[] => {
+              const now = last(s);
+              return [
+                tr(name),
+                now?.value ?? null,
+                now && exact(s, shift(now.day, -3)),
+                now && exact(s, shift(now.day, -12)),
+                now && Math.min(...s.values),
+                now && Math.max(...s.values),
+                outline(s, 600),
+              ];
+            }),
+          }}
+          pick={{
+            is: (r) => chosen.some((key) => names.find(([k]) => k === key)?.[1] === r[0]),
+            on: (r) => {
+              const key = names.find(([, n]) => n === r[0])?.[0];
+              if (key && !chosen.includes(key)) save({ items: [key, ...chosen.slice(0, 3)] });
+            },
+          }}
+        />
+        <Section
+          width={2}
+          title="Du plus cher au moins cher, sur un an, %|Highest to lowest, over a year, %"
+        >
+          <ol className="ranks">
+            {ranked.map((l) => {
+              const v = last(l.series)!.value;
+              return (
+                <li key={l.key}>
+                  <span>{tr(l.name)}</span>
+                  <i>
+                    <b
+                      data-down={v < 0}
+                      style={{
+                        left: `${place(Math.min(0, v))}%`,
+                        width: `${Math.abs(place(v) - place(0))}%`,
+                      }}
+                    />
+                  </i>
+                  <span className="num">{number(v, 1)}</span>
+                </li>
+              );
+            })}
+          </ol>
+        </Section>
+      </Line>
+    </Frame>
+  );
+}
 function Prices(props: PanelProps) {
-  const desk = useDesk(props, PRICES, { tab: [0, 1], range: RANGES });
-  return desk.params.tab === 1 ? <PriceCompare desk={desk} /> : <PriceWorld desk={desk} />;
+  const desk = useDesk(props, PRICES, { tab: [0, 1, 2], range: RANGES });
+  const View = [PriceWorld, PriceCompare, PriceItems][desk.params.tab]!;
+  return <View desk={desk} />;
 }
 
 /* ---------- Fiche pays ---------- */

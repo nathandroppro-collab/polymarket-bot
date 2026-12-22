@@ -42,6 +42,11 @@ fn every_query() -> Vec<Query> {
     ] {
         all.push(Query::Questions { topic });
     }
+    for symbol in ["BTCUSDT", "1INCHUSDT"] {
+        all.push(Query::Closes {
+            symbol: symbol.into(),
+        });
+    }
     all
 }
 
@@ -82,6 +87,10 @@ fn only_known_requests_leave() {
         &"A".repeat(40),
     ] {
         assert!(world(wrong).is_none(), "{wrong}");
+    }
+    for wrong in ["", "btcusdt", "BTC/USDT", "BTC&limit=1", &"A".repeat(21)] {
+        let symbol = wrong.to_owned();
+        assert!(Query::Closes { symbol }.plan().is_none(), "{wrong}");
     }
     let curve = |year, real| Query::Curve { year, real }.plan();
     assert!(curve(1989, false).is_none());

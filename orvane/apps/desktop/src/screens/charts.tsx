@@ -58,7 +58,7 @@ export function Plot({
   while (decimals < 6 && Math.abs(step * 10 ** decimals - Math.round(step * 10 ** decimals)) > 1e-6)
     decimals += 1;
   // Une échéance est courte, une date est longue : chacune prend la place qu'il lui faut.
-  const label = Math.max(44, 14 + 7.2 * Math.max(0, ...x.map((name) => name.length)));
+  const label = Math.max(24, 12 + 7.2 * Math.max(0, ...x.map((name) => name.length)));
   const every = Math.max(1, Math.ceil(x.length / Math.max(1, w / label)));
   // Une date est longue : la première est décalée pour tenir dans le cadre.
   const shift = block.x ? 0 : every >> 1;
@@ -362,12 +362,23 @@ export function Spark({ values }: { values: number[] }) {
 const tint = (ink: string, part: number) =>
   `color-mix(in srgb, var(--${ink}) ${Math.round(Math.min(1, Math.abs(part)) * 62)}%, transparent)`;
 
-export function Matrix({ block, data }: { block: MatrixBlock; data: (number | null)[][] | null }) {
+/** Cases à choisir : rang de la ligne et de la colonne. */
+export interface CellPick {
+  on: (row: number, column: number) => void;
+  is: (row: number, column: number) => boolean;
+}
+
+export function Matrix(props: {
+  block: MatrixBlock;
+  data: (number | null)[][] | null;
+  cell?: CellPick | undefined;
+}) {
+  const { block, data, cell } = props;
   const settings = useApp((s) => s.settings);
   const { language } = settings;
   const known = (data ?? []).flat().filter((v): v is number => v !== null);
   const [low, high] = [Math.min(...known), Math.max(...known)];
-  const most = Math.max(...known.map(Math.abs));
+  const most = block.limit ?? Math.max(...known.map(Math.abs));
   const fill = (v: number) =>
     block.scale === "signed"
       ? tint(v >= 0 ? "buy" : "sell", v / most)
@@ -396,6 +407,12 @@ export function Matrix({ block, data }: { block: MatrixBlock; data: (number | nu
                     key={c}
                     className="num"
                     style={typeof v === "number" ? { background: fill(v) } : undefined}
+                    {...(cell &&
+                      typeof v === "number" && {
+                        "data-choice": true,
+                        "aria-selected": cell.is(i, k),
+                        onClick: () => cell.on(i, k),
+                      })}
                   >
                     {typeof v === "number"
                       ? formatNumber(Number(v.toFixed(block.digits)) || 0, settings, block.digits)

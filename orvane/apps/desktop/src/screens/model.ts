@@ -5,7 +5,8 @@
 export type Text = string;
 
 export type Kind =
-  | { type: "text"; choices: string[] }
+  /** `cut` : largeur la plus grande, en em, ou 0 pour prendre la place qui reste. */
+  | { type: "text"; choices: string[]; cut?: number }
   | { type: "number"; digits: number; around: number }
   /** Variation : signe, couleur d'achat ou de vente. */
   | { type: "change"; digits: number; around: number }
@@ -53,6 +54,8 @@ export interface MatrixBlock {
   around: number;
   /** Teinte selon le signe, ou selon l'intensité. */
   scale: "signed" | "plain";
+  /** Écart à partir duquel la teinte est pleine ; sinon, le plus grand de la grille. */
+  limit?: number;
 }
 /** Nuage de points : deux mesures, chacune sur son axe. */
 export interface ScatterBlock {
@@ -140,7 +143,7 @@ export interface Screen {
   tabs: Tab[];
 }
 
-/** « Libellé:genre@ordre de grandeur » : n2@100, c2, p1, r1, part, spark, date, time, ou t@a,b. */
+/** « Libellé:genre@ordre de grandeur » : n2@100, c2, p1, r1, part, spark, date, time, t@a,b, ou cut@12. */
 export function column(spec: string): Column {
   const cut = spec.lastIndexOf(":");
   const label = cut < 0 ? spec : spec.slice(0, cut);
@@ -161,6 +164,8 @@ export function column(spec: string): Column {
     case "date":
     case "time":
       return { label, kind: { type: letter } };
+    case "cut":
+      return { label, kind: { type: "text", choices: [], cut: Number(hint) } };
     default:
       return { label, kind: { type: "text", choices: hint ? hint.split(",") : [] } };
   }
@@ -195,7 +200,7 @@ export const matrix = (
   title: Text,
   rows: string,
   cols: string,
-  options: Partial<Pick<MatrixBlock, "digits" | "around" | "scale">> = {},
+  options: Partial<Pick<MatrixBlock, "digits" | "around" | "scale" | "limit">> = {},
 ): MatrixBlock => ({
   type: "matrix",
   title,

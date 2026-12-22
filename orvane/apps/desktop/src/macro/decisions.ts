@@ -24,6 +24,8 @@ const TITLE = /^(.+?) (?:Interest Rates:|Decision in) ([A-Z][a-z]+)(?: \d{4})?\?
 const MOVE = /^(\d+)(\+?) bps (decrease|increase)$/i;
 
 export const MOVES = [-50, -25, 0, 25, 50] as const;
+/** Les mêmes, en points de base ; les deux bouts comptent aussi tout ce qui va plus loin. */
+export const MOVE_LABELS = ["≤ −50", "−25", "0", "+25", "≥ +50"] as const;
 export interface Decision {
   area: string;
   /** Jour de la réunion s'il est connu, sinon jour où la question se ferme. */

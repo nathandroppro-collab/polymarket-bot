@@ -86,6 +86,7 @@ export const GROUPS = {
     "OBLIG",
     "OBLIGSCAN",
     "EMISSIONS",
+    "ENDETTEMENT",
     "CREDIT",
     "CDS",
     "NOTATIONS",

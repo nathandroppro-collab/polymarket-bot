@@ -17,7 +17,6 @@ const MOVES =
 const COUNTRIES =
   "États-Unis|United States;Zone euro|Euro area;Allemagne|Germany;France;Italie|Italy;Royaume-Uni|United Kingdom;Japon|Japan;Chine|China;Canada;Suisse|Switzerland;Australie|Australia;Inde|India;Brésil|Brazil";
 const SHORT = "États-Unis|United States;Zone euro|Euro area;Royaume-Uni|United Kingdom;Japon|Japan";
-const G10 = "USD;EUR;GBP;JPY;CHF;AUD;CAD;NZD;SEK;NOK";
 const MONTHS = "Jan;Fév|Feb;Mar;Avr|Apr;Mai|May;Juin|Jun;Juil|Jul;Août|Aug;Sep;Oct;Nov;Déc|Dec";
 const YEARS = "2019;2020;2021;2022;2023;2024;2025";
 const TENORS = "1S|1W;1M;2M;3M;6M;9M;1A|1Y;2A|2Y;3A|3Y;5A|5Y";
@@ -34,8 +33,6 @@ const EQUITY = "Fournisseur de cours d'actions et d'indices|Equity and index pri
 const FUTURES =
   "Fournisseur de futures : Databento ou courtier|Futures provider: Databento or broker";
 const EDGAR = "SEC EDGAR (public)";
-const STATS =
-  "FRED, Eurostat, OCDE, Banque mondiale (publics)|FRED, Eurostat, OECD, World Bank (public)";
 const BONDS =
   "Prix obligataires sous licence ; TRACE retardé en option|Licensed bond prices; delayed TRACE optional";
 
@@ -231,50 +228,6 @@ export const MORE_SCREENS: readonly Screen[] = [
     ),
   ),
   screen(
-    "SAISON",
-    "SEAG SEASONALITY",
-    5,
-    "Historique long de chaque instrument|Long history for each instrument",
-    tab(
-      "Mois|Months",
-      row(
-        2,
-        plot("Rendement moyen par mois|Average return by month", "Rendement|Return", {
-          style: "bars",
-          x: MONTHS,
-          around: 2,
-          unit: "%",
-        }),
-      ),
-      row(
-        3,
-        matrix("Rendement mensuel, %|Monthly return, %", YEARS, MONTHS, { around: 5, digits: 1 }),
-      ),
-      row(
-        1,
-        table(
-          "Régularité|Consistency",
-          `Mesure|Measure;${MONTHS.split(";")
-            .map((m) => `${m}:part`)
-            .join(";")}`,
-          "Mois en hausse|Positive months",
-        ),
-      ),
-    ),
-    tab(
-      "Semaine et heure|Week and hour",
-      row(
-        1,
-        matrix(
-          "Rendement moyen, points de base|Average return, basis points",
-          "Lundi|Monday;Mardi|Tuesday;Mercredi|Wednesday;Jeudi|Thursday;Vendredi|Friday;Samedi|Saturday;Dimanche|Sunday",
-          "0 h;2 h;4 h;6 h;8 h;10 h;12 h;14 h;16 h;18 h;20 h;22 h",
-          { around: 6, digits: 1 },
-        ),
-      ),
-    ),
-  ),
-  screen(
     "SENTIMENT",
     "HUMEUR FEAR",
     7,
@@ -298,31 +251,6 @@ export const MORE_SCREENS: readonly Screen[] = [
         plot("Rapport put / call|Put / call ratio", "Actions|Equity;Indices|Index", {
           around: 1,
           digits: 2,
-        }),
-      ),
-    ),
-  ),
-  screen(
-    "PREVISIONS",
-    "PREDICT POLYMARKET",
-    7,
-    "API publique de Polymarket, lecture seule|Polymarket public API, read only",
-    tab(
-      "Marchés prédictifs|Prediction markets",
-      row(
-        3,
-        table(
-          "Questions",
-          "Question:t@Question de test A,Question de test B;Probabilité|Probability:part;Var. 24 h|24h chg:c1@4;Volume:n0@900000;Liquidité|Liquidity:n0@90000;Échéance|Expiry:date;30 jours|30 days:spark",
-          16,
-        ),
-      ),
-      row(
-        2,
-        plot("Probabilité dans le temps|Probability over time", "Oui|Yes", {
-          style: "area",
-          around: 50,
-          unit: "%",
         }),
       ),
     ),
@@ -706,159 +634,6 @@ export const MORE_SCREENS: readonly Screen[] = [
       ),
     ),
   ),
-  screen(
-    "EMPLOI",
-    "JOBS NFP",
-    7,
-    "BLS, Eurostat (publics)|BLS, Eurostat (public)",
-    tab(
-      "États-Unis|United States",
-      row(
-        1,
-        facts(
-          "Dernier rapport|Latest report",
-          "Emplois créés|Payrolls:c0@160000;Chômage|Unemployment:r1@4;Participation:r1@62;Salaire horaire, an|Hourly earnings, YoY:p1@4;Demandes d'allocations|Jobless claims:n0@220000;Postes vacants|Job openings:n0@7600000",
-        ),
-      ),
-      row(
-        3,
-        plot("Emplois créés par mois|Monthly payrolls", "Emplois|Jobs", {
-          style: "bars",
-          around: 180000,
-          digits: 0,
-        }),
-        plot("Chômage|Unemployment", SHORT, { around: 5, unit: "%" }),
-      ),
-    ),
-  ),
-  screen(
-    "LIQUIDITE",
-    "M2 BILANS FEDBS",
-    7,
-    "Fed, BCE et Trésor américain (publics)|Fed, ECB and US Treasury (public)",
-    tab(
-      "Bilans|Balance sheets",
-      row(
-        1,
-        facts(
-          "États-Unis, Md$|United States, $bn",
-          "Bilan de la Fed|Fed balance sheet:n0@6700;Réserves|Reserves:n0@3200;Compte du Trésor|Treasury account:n0@700;Reverse repo:n0@200;Liquidité nette|Net liquidity:n0@5800;M2:n0@21500",
-        ),
-      ),
-      row(
-        3,
-        plot("Liquidité nette américaine, Md$|US net liquidity, $bn", "Liquidité|Liquidity", {
-          style: "area",
-          around: 5800,
-          digits: 0,
-        }),
-        plot("Bilans, base 100|Balance sheets, base 100", "Fed;BCE|ECB;BoJ;PBoC", { around: 100 }),
-      ),
-    ),
-  ),
-  screen(
-    "RECESSION",
-    "CYCLE",
-    7,
-    STATS,
-    tab(
-      "Cycle",
-      row(
-        1,
-        table(
-          "Signaux|Signals",
-          "Signal;Niveau|Level:n2@1;Seuil|Threshold:n2@1;État|State:t@Normal,Alerte;Délai moyen, mois|Average lead, months:n0@12;Fausses alertes|False alarms:n0@2;10 ans|10 years:spark",
-          "Pente 10A-3M|10Y-3M slope;Règle de Sahm|Sahm rule;Indicateur avancé|Leading index;Permis de construire|Building permits;Conditions financières|Financial conditions;PMI manufacturier|Manufacturing PMI;Crédit|Credit",
-        ),
-      ),
-      row(
-        1,
-        plot("Probabilité à douze mois|Twelve-month probability", "Probabilité|Probability", {
-          style: "area",
-          around: 28,
-          unit: "%",
-        }),
-      ),
-    ),
-  ),
-  screen(
-    "COMMERCE",
-    "ECTR ECHANGES",
-    7,
-    "Comtrade et Eurostat (publics)|Comtrade and Eurostat (public)",
-    tab(
-      "Partenaires|Partners",
-      row(
-        1,
-        table(
-          "Échanges, Md$|Trade, $bn",
-          "Partenaire|Partner;Exportations|Exports:n1@90;Importations|Imports:n1@110;Solde|Balance:c1@40;Part|Share:part;10 ans|10 years:spark",
-          COUNTRIES,
-        ),
-        tree(
-          "Exportations par produit|Exports by product",
-          "Machines|Machinery;Énergie|Energy;Chimie|Chemicals;Véhicules|Vehicles;Agriculture;Textile",
-        ),
-      ),
-      row(
-        1,
-        plot("Solde commercial, Md$|Trade balance, $bn", "Solde|Balance", {
-          style: "bars",
-          around: 60,
-          digits: 0,
-        }),
-      ),
-    ),
-  ),
-  screen(
-    "IMMOBILIER",
-    "HOUSING LOGEMENT",
-    7,
-    STATS,
-    tab(
-      "Logement|Housing",
-      row(
-        1,
-        plot("Prix des logements, base 100|House prices, base 100", SHORT, { around: 100 }),
-        plot("Taux hypothécaire à 30 ans|30-year mortgage rate", "États-Unis|United States", {
-          style: "area",
-          around: 6.5,
-          digits: 2,
-          unit: "%",
-        }),
-      ),
-      row(
-        1,
-        table(
-          "Activité|Activity",
-          "Série|Series;Dernier|Latest:n0@1400000;Mois|Month:p1@2;An|Year:p1@5;5 ans|5 years:spark",
-          "Mises en chantier|Housing starts;Permis|Permits;Ventes de logements neufs|New home sales;Ventes de logements anciens|Existing home sales;Stocks|Inventory",
-        ),
-      ),
-    ),
-  ),
-  screen(
-    "DISCOURS",
-    "SPEECHES",
-    7,
-    "Flux officiels des banques centrales|Official central bank feeds",
-    tab(
-      "Banquiers centraux|Central bankers",
-      row(
-        3,
-        [news("Discours et comptes rendus|Speeches and minutes"), 3],
-        [
-          table(
-            "Membres|Members",
-            "Membre|Member:t@Membre A,Membre B;Banque|Bank:t@Fed,BCE;Vote:t@Oui,Non;Ton|Tone:c1@1;Dernier discours|Last speech:date",
-            14,
-          ),
-          2,
-        ],
-      ),
-      row(2, plot("Ton moyen|Average tone", "Fed;BCE|ECB", { around: 1, digits: 2 })),
-    ),
-  ),
 
   // Taux et crédit
   screen(
@@ -914,24 +689,6 @@ export const MORE_SCREENS: readonly Screen[] = [
           unit: "%",
         }),
       ),
-    ),
-  ),
-  screen(
-    "ADJUDICATIONS",
-    "AUCTIONS",
-    7,
-    "TreasuryDirect et agences de dette (publics)|TreasuryDirect and debt agencies (public)",
-    tab(
-      "Adjudications|Auctions",
-      row(
-        1,
-        table(
-          "Résultats|Results",
-          "Date:date;Pays|Country:t@US,DE,FR,IT;Titre|Security:t@2 ans,5 ans,10 ans,30 ans;Montant, Md|Amount, bn:n1@38;Rendement|Yield:r3@4;Couverture|Bid-to-cover:n2@2.5;Écart, pb|Tail, bp:c1@1;Acheteurs étrangers|Indirect bidders:part",
-          18,
-        ),
-      ),
-      row(1, plot("Couverture|Bid-to-cover", "2A|2Y;10A|10Y;30A|30Y", { around: 2.5, digits: 2 })),
     ),
   ),
   screen(
@@ -1091,69 +848,6 @@ export const MORE_SCREENS: readonly Screen[] = [
 
   // Devises
   screen(
-    "CROISES",
-    "FXC CROSS",
-    4,
-    "BCE (quotidien, public) ; courtier forex en direct|ECB (daily, public); live forex broker",
-    tab(
-      "Taux croisés|Cross rates",
-      row(1, matrix("Taux|Rate", G10, G10, { scale: "plain", around: 1, digits: 4 })),
-      row(1, matrix("Variation du jour, %|Day change, %", G10, G10, { around: 0.6 })),
-    ),
-  ),
-  screen(
-    "FORCEFX",
-    "WCRS CLASSEMENT",
-    4,
-    "BCE (public), puis courtier forex|ECB (public), then forex broker",
-    tab(
-      "Classement|Ranking",
-      row(
-        1,
-        plot("Force de chaque devise, %|Strength of each currency, %", "Force|Strength", {
-          style: "bars",
-          x: G10,
-          around: 1.2,
-          digits: 2,
-        }),
-        table(
-          "Contre dollar|Versus dollar",
-          "Devise|Currency;Jour|Day:p2@0.5;Semaine|Week:p2@1;Mois|Month:p2@2;Année|YTD:p2@6;Rendement avec portage|Return with carry:p2@7;90 jours|90 days:spark",
-          G10,
-        ),
-      ),
-      row(1, plot("Force dans le temps|Strength over time", "USD;EUR;JPY;GBP", { around: 100 })),
-    ),
-  ),
-  screen(
-    "PORTAGE",
-    "FRD CARRY FORWARDS",
-    7,
-    "Taux courts officiels et cours forex|Official short rates and forex prices",
-    tab(
-      "Portage|Carry",
-      row(
-        1,
-        matrix("Portage annualisé, %|Annualised carry, %", G10, G10, { around: 3 }),
-        table(
-          "Points de terme|Forward points",
-          `Paire|Pair;${TENORS.split(";")
-            .slice(1, 7)
-            .map((x) => `${x}:c1@40`)
-            .join(";")}`,
-          "EURUSD;GBPUSD;USDJPY;USDCHF;AUDUSD;USDCAD;EURGBP;EURJPY",
-        ),
-      ),
-      row(
-        1,
-        plot("Panier de portage, base 100|Carry basket, base 100", "Panier|Basket", {
-          style: "area",
-          around: 100,
-        }),
-      ),
-    ),
-  ),
-  screen(
     "VOLFX",
     "OVDVFX",
     9,
@@ -1175,26 +869,6 @@ export const MORE_SCREENS: readonly Screen[] = [
           around: 0.8,
           digits: 2,
           unit: "%",
-        }),
-      ),
-    ),
-  ),
-  screen(
-    "PARITES",
-    "REER PPA",
-    7,
-    "BRI et OCDE (publics)|BIS and OECD (public)",
-    tab(
-      "Juste valeur|Fair value",
-      row(
-        1,
-        table(
-          "Écart à la juste valeur|Gap to fair value",
-          "Devise|Currency;Parité de pouvoir d'achat|Purchasing power parity:p1@12;Taux effectif réel|Real effective rate:p1@7;Écart de taux réel|Real rate gap:p1@2;10 ans|10 years:spark",
-          G10,
-        ),
-        plot("Taux de change effectif réel|Real effective exchange rate", "USD;EUR;JPY;CHF", {
-          around: 100,
         }),
       ),
     ),
