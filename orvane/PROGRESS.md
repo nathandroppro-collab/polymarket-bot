@@ -1,5 +1,51 @@
 # État réel du projet
 
+## Options, globe, heatmap et order flow — 22 décembre 2026
+
+Demandes de l'utilisateur après la phase 2. Le menu compte maintenant **161 fonctions** : 47 utilisables et 114 qui attendent une source.
+
+### Ce qui fonctionne
+
+- **Options réelles de Deribit** (BTC et ETH) : `OPTIONS`, `VOL`, `GEX`, `FLUX`, `GRECS`, `SKEW`, `REALISE`, `DOULEUR`, `DISTRIB`, `OPTSCAN`. Le flux réunit les exécutions en ordres et reconnaît les stratégies (décision 0008).
+- **`GLOBE`** : pays, heure, monnaie, banque centrale, bourses ouvertes, accès aux fonctions (décision 0009).
+- **`HEAT` refaite** : quatre palettes, seuils, lissage, bulles, colonnes, cinq modèles, chandeliers et VWAP par-dessus (décision 0010).
+- **Order flow** : profil des barres visibles et VWAP du jour dans `FLOW` ; murs, cumul et équilibre dans `DOM` ; filtre par côté dans `TAPE` ; nouvel écran **`SIGFLUX`**, la liste des signaux.
+
+### Défauts trouvés et corrigés
+
+- **Figement de la page** quand un autre onglet recouvrait la heatmap pendant un changement de réglage. Introduit avec la nouvelle heatmap, présent dans une seule version. Un test le reproduit.
+- **L'intégration continue a échoué sur trois envois** (`aaac16c`, `fddde38`, `2c3f76e`) : l'essai de l'application attendait l'ancienne liste d'onglets, et trois essais de la heatmap dépassaient 15 s sur les machines de GitHub, sans carte graphique. Elle réussit de nouveau depuis `42ad803`, sans test retiré.
+- **Deribit était interrogé en boucle**, contre l'avis de sa documentation. Transactions et prix de référence arrivent maintenant en flux.
+- **Les positions ouvertes ont 8 heures de retard** chez Deribit, et rien ne le disait. Six écrans portent maintenant `DIFFÉRÉ`.
+
+### Tests
+
+| Suite                         | Résultat                                                                                                         |
+| ----------------------------- | ---------------------------------------------------------------------------------------------------------------- |
+| Rust                          | 89 réussis, clippy sans avertissement                                                                            |
+| Unitaires TypeScript          | 124 réussis                                                                                                      |
+| Interface dans Chromium       | 48 réussis                                                                                                       |
+| Application installée, Linux  | réussi sur le marché réel                                                                                        |
+| `orvane-web` dans Chromium    | réussi sur le marché réel, options de Deribit comprises                                                          |
+| `pnpm audit` et `cargo audit` | aucune faille connue ; 4 avertissements « non maintenu » (`chrono`, `zbus_names`, `zvariant`, `zvariant_derive`) |
+
+Un essai du graphique échouait à certaines heures de la journée : la ligne du POC tombait entre deux rangées de pixels, donc floue. Elle est maintenant calée sur l'écran, comme les lignes du carnet dans la heatmap, et l'essai tourne à heure fixe.
+
+### Mesures
+
+- **Flux d'options comparé à la liste officielle**, sur 35 minutes : 327 transactions sur 327 pour BTC et 72 sur 72 pour ETH, sans perte ni double. Délai bourse → interface : 0,33 s en médiane, 0,59 s au p95.
+- **Coupure provoquée** : signalée en 0,1 s, tout est relu en 2,6 à 3,2 s, sans trou dans la numérotation.
+- **Heatmap sans carte graphique**, par image, en médiane : 17 ms sans lissage, 33 ms avec le lissage léger du modèle Standard, 67 ms avec un lissage fort.
+- **Globe** : 16,7 ms par image en médiane pendant une rotation, 33 ms au p95, sans carte graphique.
+- **Mémoire de la page**, 40 minutes : la mémoire totale passe de 287 à 308 Mio entre la 32e et la 40e minute. La hausse ralentit sans s'arrêter tout à fait.
+
+### Limites
+
+- Le flux d'options commence 24 heures avant l'ouverture de l'écran ; il n'est pas enregistré.
+- `GEX` et `GRECS` reposent sur une hypothèse choisie par l'utilisateur, `DISTRIB` sur un lissage : ils sont `ESTIMÉ`.
+- Le globe n'affiche encore aucune valeur économique par pays.
+- Aucune de ces mesures n'a été faite avec une carte graphique.
+
 ## Phase 2 : order flow — 22 décembre 2026
 
 Critère : « calculs vérifiés à la main et heatmap fluide sur une journée ». Les calculs sont vérifiés. La heatmap d'une journée tient dans le temps d'une image pour ce qui dépend du code ; **sa fluidité à l'écran reste à confirmer sur une machine avec carte graphique**.

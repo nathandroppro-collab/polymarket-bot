@@ -262,7 +262,8 @@ export class ChartView extends BarSurface {
     for (const [start, poc] of this.marks.developing) {
       const x = this.xOf(start, spacing);
       if (Number.isNaN(x) || x < -half || x > plot + half) continue;
-      points.push([x - half, y(poc)], [x + half, y(poc)]);
+      const at = this.crisp(y(poc), 1.5);
+      points.push([x - half, at], [x + half, at]);
     }
     this.polyline(points, "accent", 1.5);
     const end = points.at(-1);
@@ -271,7 +272,7 @@ export class ChartView extends BarSurface {
       this.label(t.flow.noDayPoc, plot - 6, 10, "muted", "right");
     ctx.setLineDash([6, 4]);
     for (const p of this.marks.naked) {
-      const at = y(p.price);
+      const at = this.crisp(y(p.price));
       if (!(at > 0 && at < height)) continue;
       const from = this.xOf(p.day + DAY, DAY);
       this.polyline(

@@ -65,6 +65,8 @@ test("une zone tracée sur le graphique affiche son profil, se garde et s'efface
 });
 
 test("les niveaux et les POC se superposent au graphique", async ({ page }) => {
+  // À cette heure, le POC tombe entre deux rangées de pixels : sans calage, sa ligne serait floue.
+  await page.clock.setFixedTime("2026-12-22T04:00:00Z");
   await open(page, "GRAPH");
   const chart = panel(page, "GRAPH");
   await expect(chart.locator(".readout")).toContainText("O ");

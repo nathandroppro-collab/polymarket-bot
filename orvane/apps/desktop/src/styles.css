@@ -393,6 +393,9 @@ fieldset {
   color: var(--muted);
   white-space: nowrap;
 }
+.quality + .quality {
+  margin-left: 0;
+}
 .quality:is([data-quality="interrupted"], [data-quality="delayed"], [data-quality="estimated"]),
 .alert {
   color: var(--warn);

@@ -23,6 +23,7 @@ use tokio::task::JoinSet;
 use tokio::time::{Instant, sleep, timeout};
 
 use crate::sync::{BookSync, Step};
+use crate::{backoff, explain};
 
 const REST: &str = "https://data-api.binance.vision/api/v3";
 const STREAM: &str = "https://data-stream.binance.vision/stream";
@@ -39,14 +40,13 @@ const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
 const STABLE: Duration = Duration::from_secs(60);
 /// Binance envoie un ping toutes les 20 s : au-delà, la liaison est morte.
 const SILENCE: Duration = Duration::from_secs(30);
-const MAX_BACKOFF_S: f64 = 60.0;
 const SOURCE: Source = Source::BinanceSpot;
 
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
-    #[error("réseau : {0}")]
+    #[error("réseau")]
     Http(#[source] reqwest::Error),
-    #[error("WebSocket : {0}")]
+    #[error("liaison coupée")]
     WebSocket(#[from] reqwest_websocket::Error),
     #[error("message illisible : {0}")]
     Json(#[from] serde_json::Error),
@@ -605,26 +605,6 @@ pub async fn run(
         }
         sleep(wait).await;
     }
-}
-
-/// Le message et ses causes : « réseau : … : connexion refusée ».
-fn explain(e: &Error) -> String {
-    let mut text = e.to_string();
-    let mut cause = std::error::Error::source(e);
-    while let Some(c) = cause {
-        let c_text = c.to_string();
-        if !text.contains(&c_text) {
-            text = format!("{text} : {c_text}");
-        }
-        cause = c.source();
-    }
-    text
-}
-
-/// 1 s, 2 s, 4 s… jusqu'à 60 s, réduit au hasard de moitié au plus.
-fn backoff(failures: i32) -> Duration {
-    let max = 2f64.powi(failures.min(10)).min(MAX_BACKOFF_S);
-    Duration::from_secs_f64(max * (0.5 + 0.5 * fastrand::f64()))
 }
 
 async fn session(

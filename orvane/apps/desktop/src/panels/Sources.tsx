@@ -14,7 +14,28 @@ interface Row {
 }
 const same = (s: string): Text => ({ fr: s, en: s });
 
-/** Sources prévues par la section 4 de SPEC.md. Aucune n'est encore connectée. */
+/** Sources interrogées seulement quand un écran les demande. */
+interface Asked {
+  source: string;
+  gives: Text;
+  screens: string;
+  rhythm: Text;
+  terms: Text;
+}
+const ASKED: Asked[] = [
+  {
+    source: "Deribit",
+    gives: { fr: "Options sur Bitcoin et Ether", en: "Bitcoin and Ether options" },
+    screens: "OPTIONS, VOL, GEX, FLUX, GRECS, SKEW, REALISE, DOULEUR, DISTRIB, OPTSCAN",
+    rhythm: {
+      fr: "Transactions et prix de référence en direct ; offres toutes les 15 s ; positions ouvertes avec 8 h de retard",
+      en: "Live trades and mark prices; quotes every 15 s; open interest 8 h late",
+    },
+    terms: { fr: "Sans clé ; usage personnel", en: "No key; personal use" },
+  },
+];
+
+/** Sources prévues par la section 4 de SPEC.md, pas encore connectées. */
 const ROWS: Row[] = [
   {
     market: { fr: "Autres bourses crypto", en: "Other crypto exchanges" },
@@ -55,16 +76,6 @@ const ROWS: Row[] = [
       en: "One exchange does not represent all volume",
     },
     phase: 4,
-  },
-  {
-    market: { fr: "Options crypto", en: "Crypto options" },
-    free: same("Deribit"),
-    pro: { fr: "Historique L2/L3", en: "L2/L3 history" },
-    limit: {
-      fr: "Liquidité concentrée sur BTC et ETH",
-      en: "Liquidity concentrated on BTC and ETH",
-    },
-    phase: 6,
   },
   {
     market: { fr: "Options US", en: "US options" },
@@ -181,6 +192,29 @@ function Panel() {
   return (
     <>
       <Open />
+      <table>
+        <caption>{s.asked}</caption>
+        <thead>
+          <tr>
+            <th>{s.source}</th>
+            <th>{s.provides}</th>
+            <th>{s.rhythm}</th>
+            <th>{s.gives}</th>
+            <th>{s.terms}</th>
+          </tr>
+        </thead>
+        <tbody>
+          {ASKED.map((r) => (
+            <tr key={r.source}>
+              <th scope="row">{r.source}</th>
+              <td>{r.gives[language]}</td>
+              <td>{r.rhythm[language]}</td>
+              <td>{r.screens}</td>
+              <td className="dim">{r.terms[language]}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
       <table>
         <caption>{s.planned}</caption>
         <thead>

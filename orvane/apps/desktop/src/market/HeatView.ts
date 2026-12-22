@@ -678,8 +678,8 @@ export class HeatView extends GpuSurface {
       }
     }
     // Un pixel d'écart garde les deux lignes visibles quand l'écart de prix est minuscule.
-    for (const at of bid) at[1] += 1;
-    for (const at of ask) at[1] -= 1;
+    for (const at of bid) at[1] = this.crisp(at[1] + 1, 1.5);
+    for (const at of ask) at[1] = this.crisp(at[1] - 1, 1.5);
     // Un liseré sombre détache les lignes des murs les plus vifs.
     for (const line of [bid, ask]) this.polyline(line, "ground", 3);
     this.polyline(bid, "buy", 1.5);

@@ -105,6 +105,8 @@ export function Desk(props: {
   note?: string;
   /** Les valeurs reposent sur une hypothèse, pas sur une mesure. */
   estimated?: boolean;
+  /** L'écran montre ou utilise les positions ouvertes, que Deribit publie en retard. */
+  positions?: boolean;
   children: ReactNode;
 }) {
   const t = useT();
@@ -137,6 +139,17 @@ export function Desk(props: {
           </span>
         )}
         {props.controls}
+        {props.positions && (
+          <span
+            className="quality"
+            data-quality="delayed"
+            title={tr(
+              "Deribit publie toujours les positions ouvertes avec 8 heures de retard.|Deribit always publishes open interest 8 hours late.",
+            )}
+          >
+            {t.quality.delayed} · {tr("positions d'il y a 8 h|open interest from 8 h ago")}
+          </span>
+        )}
         <Tag read={read} estimated={props.estimated ?? false} />
       </div>
       {props.note && (

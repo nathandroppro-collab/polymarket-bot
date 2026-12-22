@@ -185,6 +185,7 @@ function OptionsPanel(props: PanelProps) {
       params={params}
       read={{ chain, past }}
       tabs={["Chaîne|Chain", "Échéances|Expiries"]}
+      positions
       controls={
         params.tab === 0 && (
           <>
@@ -588,6 +589,7 @@ function GexPanel(props: PanelProps) {
       read={{ chain, trades }}
       tabs={["Gamma"]}
       estimated
+      positions={params.dealers !== "flow"}
       note={DEALER_NOTE}
       controls={
         <>
@@ -695,6 +697,7 @@ function GrecsPanel(props: PanelProps) {
       read={{ chain, trades }}
       tabs={["Expositions|Exposures"]}
       estimated
+      positions={params.dealers !== "flow"}
       note={DEALER_NOTE}
       controls={
         <>
@@ -849,6 +852,7 @@ function DouleurPanel(props: PanelProps) {
       params={params}
       read={{ chain }}
       tabs={["Positions ouvertes|Open interest"]}
+      positions
       controls={
         <>
           <ExpiryPick use={u} list={all.map((s) => s.expiry)} all />
@@ -1083,6 +1087,7 @@ function OptscanPanel(props: PanelProps) {
       params={params}
       read={{ chain }}
       tabs={["Contrats échangés|Traded contracts"]}
+      positions
       controls={
         <>
           <TypePick use={u} />
@@ -1232,6 +1237,7 @@ function FluxPanel(props: PanelProps) {
       params={params}
       read={{ chain, trades }}
       tabs={["Transactions|Trades", "Carte|Map", "Cumul|Cumulative", "Contrats|Contracts"]}
+      positions={params.tab === 3}
       controls={
         <>
           <Pick

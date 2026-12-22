@@ -14,6 +14,7 @@ export interface Contract {
   ask: number | null;
   mark: number;
   iv: number;
+  /** Contrats ouverts il y a 8 heures. */
   open: number;
   volume: number;
   forward: number;
@@ -66,10 +67,14 @@ export type Query =
   | { kind: "past"; currency: Currency };
 
 const DAY_MS = 86_400_000;
-const EVERY = { chain: 3000, trades: 2000, past: 600_000 } satisfies Record<Kind, number>;
+/** Le moteur local répond de mémoire : seul lui parle à la bourse, à son rythme. */
+const EVERY = { chain: 2000, trades: 500, past: 600_000 } satisfies Record<Kind, number>;
 const RETRY_MS = 5000;
-/** Au-delà, la dernière réponse est trop ancienne pour être dite en direct. */
-const STALE_MS = { chain: 20_000, trades: 20_000, past: 1_500_000 } satisfies Record<Kind, number>;
+/**
+ * Au-delà, la dernière réponse est trop ancienne pour être dite en direct. L'heure de la
+ * chaîne est celle de ses offres, relevées toutes les 15 s.
+ */
+const STALE_MS = { chain: 35_000, trades: 20_000, past: 1_500_000 } satisfies Record<Kind, number>;
 
 /** Les exécutions nouvelles s'ajoutent à celles déjà reçues. */
 export function join(known: Trades | null, fresh: Trades): Trades {

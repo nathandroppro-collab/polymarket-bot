@@ -9,11 +9,11 @@ publish.workspace = true
 orvane-core.workspace = true
 crossbeam-channel.workspace = true
 fastrand = "2"
-futures-util = "0.3"
+futures-util = { version = "0.3", features = ["sink"] }
 reqwest = { version = "0.13", features = ["json", "query"] }
 reqwest-websocket = "0.6"
 serde.workspace = true
-serde_json.workspace = true
+serde_json = { workspace = true, features = ["raw_value"] }
 thiserror.workspace = true
 tokio = { version = "1", features = ["macros", "rt", "sync", "time"] }
 

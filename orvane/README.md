@@ -2,11 +2,11 @@
 
 Terminal de marché de bureau, mono-utilisateur. Le cahier des charges est dans [SPEC.md](SPEC.md), l'état réel dans [PROGRESS.md](PROGRESS.md), la suite dans [ROADMAP.md](ROADMAP.md).
 
-La version actuelle montre l'interface complète. Les données réelles couvrent Bitcoin et Ether au comptant, en direct de Binance ; les autres écrans attendent leur source et l'annoncent. Les données sont publiques et gratuites, sans clé ni compte. **Aucun ordre ne peut être passé.**
+La version actuelle montre l'interface complète. Les données réelles couvrent Bitcoin et Ether : marché au comptant, en direct de Binance, et options, en direct de Deribit. Les autres écrans attendent leur source et l'annoncent. Les données sont publiques et gratuites, sans clé ni compte. **Aucun ordre ne peut être passé.**
 
 ## Utiliser
 
-Choisis une fonction dans le menu de gauche, tape une commande n'importe où, ou ouvre la barre avec `Ctrl K`. Dans le menu, un carré plein signale une fonction utilisable, un carré vide une fonction qui attend sa source.
+Choisis une fonction dans le menu de gauche ou sur le globe, tape une commande n'importe où, ou ouvre la barre avec `Ctrl K`. Dans le menu, un carré plein signale une fonction utilisable, un carré vide une fonction qui attend sa source.
 
 | Commande                 | Effet                                                               |
 | ------------------------ | ------------------------------------------------------------------- |
@@ -15,6 +15,10 @@ Choisis une fonction dans le menu de gauche, tape une commande n'importe où, ou
 | `BTC TAPE`               | Transactions                                                        |
 | `BTC FLOW`, `HEAT`       | Footprint, heatmap de liquidité                                     |
 | `BTC PROFIL`, `CVD`      | Profil de volume, delta cumulé                                      |
+| `BTC SIGFLUX`            | Liste des signaux d'order flow                                      |
+| `OPTIONS`, `VOL`, `GEX`  | Chaîne d'options, volatilité implicite, exposition au gamma         |
+| `FLUX`                   | Transactions d'options, stratégies reconnues                        |
+| `GLOBE`                  | Pays, banques centrales, bourses ouvertes, accès aux fonctions      |
 | `STRAT`, `OBLIG`, `VALO` | Calculs d'options, d'obligation et de valorisation                  |
 | `RISQUE`, `JOURNAL`      | Taille de position, journal de trading                              |
 | `SOURCES`                | État réel de la source : délai, coupures, pertes                    |
@@ -28,7 +32,8 @@ Les panneaux d'un même groupe de couleur changent de symbole ensemble. L'interf
 
 - `Maj` + glisser sur `GRAPH` affiche le profil de volume de la période choisie.
 - « Niveaux » trace ouverture, haut, bas, clôture, VWAP, POC et value area de la veille et de la semaine précédente. « POC » trace celui du jour et les POC vierges.
-- « Signaux », dans les options de `FLOW`, montre extrêmes fragiles, épuisements et absorptions. Les définitions sont dans la [décision 0006](docs/decisions/0006-order-flow.md).
+- « Réglages », dans `FLOW` et `HEAT`, ouvre tous les réglages. `HEAT` y propose cinq modèles prêts, puis couleurs, seuils, lissage, bulles et colonnes.
+- Les signaux (extrêmes fragiles, épuisements, absorptions…) se choisissent dans les réglages de `FLOW`. Leurs définitions sont dans la [décision 0006](docs/decisions/0006-order-flow.md).
 - « 24 h », dans `HEAT`, montre toute la journée enregistrée.
 
 ## Installer
@@ -77,9 +82,10 @@ Les espaces de travail et les réglages sont dans `orvane.db`, dans le dossier d
 - `cargo run --release -p orvane-recorder --example soak -- <minutes> <dossier>` compare le carnet et les barres à ceux de la bourse.
 - `cargo run --release -p orvane-engine --example throughput -- <dossier vide>` mesure le débit du moteur sur des événements fabriqués.
 - `cargo run --release -p orvane-recorder --example repeat -- <sortie> <dossier>...` prépare 24 heures de carnet en répétant de vrais enregistrements, pour mesurer la heatmap.
+- `cargo run --release -p orvane-connectors --example options` contrôle les options réelles de Deribit.
 - `node apps/desktop/e2e/endurance.mjs <programme> <minutes> <dossier>` relève les mesures de l'application installée (Linux).
 - L'adresse `?donnees-de-test`, dans un navigateur seulement, affiche des données fabriquées sous un bandeau permanent « DONNÉES DE TEST ».
 
 ## Ajouter un panneau
 
-Crée un fichier dans `apps/desktop/src/panels/` qui exporte `module` (code, autres noms, composant) ajoute son titre dans `i18n.ts` et sa rubrique dans `GROUPS` (`modules.ts`). Un écran d'information se décrit sans code d'affichage dans `screens/catalog.ts`. Il apparaît alors dans la barre de commande et l'aide.
+Crée un fichier dans `apps/desktop/src/panels/` qui exporte `module` (code, autres noms, composant), puis ajoute son titre dans `i18n.ts` et sa rubrique dans `groups.ts`. Un écran d'information se décrit sans code d'affichage dans `screens/catalog.ts`. Il apparaît alors dans la barre de commande et l'aide.

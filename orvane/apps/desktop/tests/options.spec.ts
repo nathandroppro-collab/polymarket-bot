@@ -42,7 +42,7 @@ test("les écrans d'options calculent sans valeur absurde, dans chaque onglet", 
     await command(page, code);
     const desk = panel(page, code);
     await expect(desk.locator(".blocks").first()).toBeVisible();
-    await expect(desk.locator(".quality")).toContainText("TEST");
+    await expect(desk.locator(".quality").last()).toContainText("TEST");
     const tabs = desk.getByRole("tab");
     for (let i = 0; i < Math.max(1, await tabs.count()); i++) {
       if (await tabs.count()) await tabs.nth(i).click();
@@ -53,6 +53,27 @@ test("les écrans d'options calculent sans valeur absurde, dans chaque onglet", 
     await page.keyboard.press("Control+w");
   }
   expect(errors).toEqual([]);
+});
+
+test("les positions ouvertes sont dites en retard, sur les écrans qui les utilisent", async ({
+  page,
+}) => {
+  await open(page, "/?donnees-de-test");
+  const late = (code: string) => panel(page, code).getByText("DIFFÉRÉ · positions d'il y a 8 h");
+  for (const code of ["OPTIONS", "DOULEUR", "OPTSCAN", "GRECS"]) {
+    await command(page, code);
+    await expect(late(code)).toBeVisible();
+    await page.keyboard.press("Control+w");
+  }
+  await command(page, "SKEW");
+  await expect(panel(page, "SKEW").locator(".quality")).toHaveCount(1);
+  // D'après le flux du jour, les positions ouvertes ne servent plus.
+  await command(page, "GEX");
+  await expect(late("GEX")).toBeVisible();
+  await panel(page, "GEX")
+    .getByLabel("Hypothèse")
+    .selectOption({ label: "Hypothèse : flux de 24 h" });
+  await expect(late("GEX")).toHaveCount(0);
 });
 
 test("le flux d'options se filtre, et le réglage survit au rechargement", async ({ page }) => {

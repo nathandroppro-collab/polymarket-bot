@@ -110,6 +110,14 @@ export abstract class Surface implements Subscriber {
     this.text(text, x, y, ink, align);
   }
 
+  /** Hauteur d'une ligne horizontale calée sur les pixels de l'écran : entre deux, elle serait floue. */
+  protected crisp(y: number, width = 1): number {
+    const s = this.scale;
+    // Une épaisseur impaire se centre sur un pixel, une paire entre deux.
+    const half = (Math.floor(width * s) % 2) / 2;
+    return (Math.round(y * s - half) + half) / s;
+  }
+
   /** Ligne brisée ; `NaN` l'interrompt. */
   protected polyline(points: readonly (readonly [number, number])[], ink: Ink, width = 1): void {
     const { ctx } = this;
