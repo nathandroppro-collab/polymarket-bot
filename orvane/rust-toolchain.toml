@@ -1,0 +1,5 @@
+# Même compilateur et mêmes règles de vérification sur la CI et sur chaque machine.
+[toolchain]
+channel = "1.100.0"
+profile = "minimal"
+components = ["clippy", "rustfmt"]

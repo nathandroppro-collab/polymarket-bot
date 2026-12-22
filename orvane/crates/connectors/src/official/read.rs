@@ -3,6 +3,7 @@
 
 use std::collections::HashMap;
 
+use quick_xml::escape::resolve_html5_entity;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -748,7 +749,7 @@ fn meetings(page: &str) -> Vec<Meeting> {
                 .collect();
             let mut names = name.split('/').map(month);
             let start = names.next().flatten();
-            let end = names.next().map_or(start, |m| m);
+            let end = names.next().unwrap_or(start);
             if let (Some(a), Some(b), Some(first), Some(last)) = (
                 start,
                 end,
@@ -790,39 +791,25 @@ fn entities(text: &str) -> String {
     while let Some(at) = rest.find('&') {
         out.push_str(&rest[..at]);
         let after = &rest[at + 1..];
-        let end = after.find(';').filter(|e| *e <= 8);
+        let end = after.find(';').filter(|e| *e <= 32);
         let Some((name, next)) = end.map(|e| (&after[..e], &after[e + 1..])) else {
             out.push('&');
             rest = after;
             continue;
         };
-        let known = match name {
-            "amp" => Some('&'),
-            "lt" => Some('<'),
-            "gt" => Some('>'),
-            "quot" => Some('"'),
-            "apos" => Some('\''),
-            "nbsp" => Some(' '),
-            "rsquo" | "lsquo" => Some('’'),
-            "ndash" => Some('–'),
-            "mdash" => Some('—'),
-            "ldquo" => Some('“'),
-            "rdquo" => Some('”'),
-            _ => name
-                .strip_prefix('#')
-                .and_then(|n| match n.strip_prefix(['x', 'X']) {
-                    Some(hex) => u32::from_str_radix(hex, 16).ok(),
-                    None => n.parse().ok(),
-                })
-                .and_then(char::from_u32),
-        };
-        match known {
-            Some(c) => out.push(c),
-            None => {
-                out.push('&');
-                out.push_str(name);
-                out.push(';');
-            }
+        if let Some(code) = name.strip_prefix('#') {
+            let code = match code.strip_prefix(['x', 'X']) {
+                Some(hex) => u32::from_str_radix(hex, 16).ok(),
+                None => code.parse().ok(),
+            };
+            out.extend(code.and_then(char::from_u32));
+        } else if let Some(text) = resolve_html5_entity(name) {
+            out.push_str(text);
+        } else {
+            // Une esperluette ordinaire : le texte reste tel quel.
+            out.push('&');
+            rest = after;
+            continue;
         }
         rest = next;
     }

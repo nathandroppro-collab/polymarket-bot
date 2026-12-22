@@ -11,7 +11,7 @@ crossbeam-channel.workspace = true
 csv = "1.4"
 fastrand = "2"
 futures-util = { version = "0.3", features = ["sink"] }
-quick-xml = { version = "0.42", features = ["serialize"] }
+quick-xml = { version = "0.42", features = ["escape-html", "serialize"] }
 reqwest = { version = "0.13", features = ["gzip", "json", "query"] }
 reqwest-websocket = "0.6"
 serde.workspace = true

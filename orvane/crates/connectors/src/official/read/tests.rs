@@ -247,6 +247,10 @@ fn speeches() {
 fn text_without_markup() {
     assert_eq!(plain("&lt;p&gt;A &amp;amp; B&lt;/p&gt;"), "A & B");
     assert_eq!(plain("R&D  &unknown; &#x2019;"), "R&D &unknown; ’");
+    assert_eq!(
+        plain("S&amp;P, Bras&amp;iacute;lia&nbsp;: 5&nbsp;%"),
+        "S&P, Brasília : 5 %"
+    );
 }
 
 #[test]
