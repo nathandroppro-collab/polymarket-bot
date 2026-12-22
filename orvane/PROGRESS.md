@@ -37,18 +37,18 @@ Seconde partie de la demande « plus comme Trade Sider, Bloomberg et Andra ». L
 | Unitaires TypeScript          | 242 réussis                                                                        |
 | Interface dans Chromium       | 65 réussis, dont toutes les pages prêtes à 1280 × 800                              |
 | Application installée, Linux  | trois essais réussis sur le marché réel ; premier affichage en 0,9 à 1,2 s         |
-| `orvane-web` dans Chromium    | réussi sur le marché réel ; neuf écrans de ce bloc lus à leur source, avec la date |
+| `orvane-web`, Linux           | réussi sur le marché réel ; neuf écrans de ce bloc lus à leur source, avec la date |
 | Modèle de récession           | recalculé hors de l'application sur les mêmes 756 mois : mêmes coefficients        |
 | `pnpm audit` et `cargo audit` | aucune faille connue ; les 4 mêmes avertissements « non maintenu »                 |
 
-Mesures sans carte graphique, à refaire sur la machine cible :
+Mesures sans carte graphique, à refaire sur la machine cible. Deux relevés par système :
 
-| Mesure                | Objectif  | Linux, deux relevés     | Windows (CI), un relevé |
-| --------------------- | --------- | ----------------------- | ----------------------- |
-| Reçu → affiché, p95   | < 50 ms   | 99 et 163 ms            | 30 ms                   |
-| Image, médiane et p99 | < 16,6 ms | 27 et 33 ms, p99 165 ms | 16 ms, p99 63 ms        |
-| Premier affichage     | < 3 s     | 0,9 à 1,2 s             | 3,8 s                   |
-| Mémoire du moteur     |           | 211 Mio                 | 66 Mio                  |
+| Mesure                | Objectif  | Linux                          | Windows (CI)                 |
+| --------------------- | --------- | ------------------------------ | ---------------------------- |
+| Reçu → affiché, p95   | < 50 ms   | 99 et 163 ms                   | 30 et 30 ms                  |
+| Image, médiane et p99 | < 16,6 ms | 27 et 33 ms, p99 154 et 165 ms | 16 et 16 ms, p99 47 et 63 ms |
+| Premier affichage     | < 3 s     | 0,9 et 1,2 s                   | 0,7 et 3,8 s                 |
+| Mémoire du moteur     |           | 211 Mio                        | 66 Mio                       |
 
 ### Limites
 

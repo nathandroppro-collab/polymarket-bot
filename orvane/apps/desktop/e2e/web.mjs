@@ -1,7 +1,8 @@
 // Orvane dans un navigateur : accès par le lien seulement, travail gardé, marché réel.
 //
 // node e2e/web.mjs <programme orvane-web>
-// ORVANE_E2E_MARKET=1 exige des données réelles ; sinon, le réseau est facultatif.
+// ORVANE_E2E_MARKET=1 exige des données réelles et chaque source officielle ; sinon, l'essai
+// attend le marché, dit s'il l'a reçu, et une source injoignable n'est pas une erreur.
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { existsSync, mkdtempSync, rmSync } from "node:fs";
@@ -62,12 +63,17 @@ try {
   assert.equal(page.url(), `${origin}/`, "la clé quitte l'adresse");
   await page.locator(".dv-tab").first().waitFor();
   assert.equal(await page.locator(".test-data").count(), 0);
+  const tag = page.locator("[data-panel=GRAPH] .quality");
+  const live = await tag
+    .filter({ hasText: "LIVE" })
+    .waitFor({ timeout: 30_000 })
+    .then(
+      () => true,
+      () => false,
+    );
+  console.log(live ? "données réelles :" : "marché non reçu :", await tag.textContent());
   if (process.env.ORVANE_E2E_MARKET) {
-    const tag = page.locator("[data-panel=GRAPH] .quality");
-    await page.waitForFunction((e) => /LIVE/.test(e.textContent), await tag.elementHandle(), {
-      timeout: 30_000,
-    });
-    console.log("données réelles :", await tag.textContent());
+    assert.ok(live, "La source devait être joignable");
     // Les options viennent d'une autre bourse, Deribit.
     await page.keyboard.press("Control+k");
     await page.locator(".command input").fill("OPTIONS");
