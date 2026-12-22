@@ -23,7 +23,7 @@ for (let part = 0; part < PARTS; part++)
     page.on("console", (m) => m.type() === "error" && errors.push(m.text()));
     await open(page);
     const all = await page.locator(".menu .waiting kbd").allTextContents();
-    expect(all.length).toBe(114);
+    expect(all.length).toBe(107);
     for (const code of all.filter((_, i) => i % PARTS === part)) {
       await command(page, code);
       const screen = panel(page, code).filter({ visible: true });
@@ -109,12 +109,13 @@ test("le menu reste affiché, cherche, replie et signale les fonctions ouvertes"
 
 test("les courbes de mêmes dates partagent leur repère", async ({ page }) => {
   await open(page, "/?donnees-de-test");
-  await command(page, "CREDIT");
-  const plots = panel(page, "CREDIT").locator(".plot");
-  await command(page, "REELS");
-  const real = panel(page, "REELS").locator(".plot");
-  await real.first().hover();
-  await expect(real.nth(1).locator(".tip")).toBeVisible();
+  await command(page, "VIX");
+  const plots = panel(page, "VIX").locator(".plot");
+  await expect(plots).not.toHaveCount(0);
+  await command(page, "SENTIMENT");
+  const mood = panel(page, "SENTIMENT").locator(".plot");
+  await mood.first().hover();
+  await expect(mood.nth(1).locator(".tip")).toBeVisible();
   await expect(plots).toHaveCount(0);
 });
 

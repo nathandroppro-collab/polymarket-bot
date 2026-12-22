@@ -1,0 +1,801 @@
+//! Statistiques et agendas officiels : données publiques, sans clé.
+//!
+//! | Organisme | Documentation |
+//! |---|---|
+//! | Réserve fédérale (H.4.1, H.6, H.10, H.15) | <https://www.federalreserve.gov/datadownload/> |
+//! | Réserve fédérale (agenda, discours) | <https://www.federalreserve.gov/feeds/feeds.htm> |
+//! | Fed de New York | <https://markets.newyorkfed.org/static/docs/markets-api.html> |
+//! | Trésor américain | <https://home.treasury.gov/resource-center/data-chart-center/interest-rates> |
+//! | Fiscal Data | <https://fiscaldata.treasury.gov/api-documentation/> |
+//! | Banque des règlements internationaux | <https://stats.bis.org/api-doc/v2/> |
+//! | Banque mondiale | <https://datahelpdesk.worldbank.org/knowledgebase/articles/889392> |
+//! | CFTC | <https://publicreporting.cftc.gov/> |
+//! | BLS | <https://www.bls.gov/developers/api_signature.htm> |
+//! | Polymarket | <https://docs.polymarket.com/> |
+//!
+//! Rien n'est demandé tant qu'aucun écran ne le montre. Chaque réponse est gardée sur le
+//! disque avec son heure : elle s'affiche tout de suite, puis se renouvelle à son rythme.
+
+use std::collections::HashMap;
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex, PoisonError};
+use std::time::Duration;
+
+use orvane_core::now_ns;
+use serde::{Deserialize, Serialize};
+use serde_json::value::{RawValue, to_raw_value};
+use serde_json::{Value, json};
+use tokio::sync::Semaphore;
+use tokio::task::JoinSet;
+use tokio::time::sleep;
+
+use crate::explain;
+
+mod read;
+use read::{CONTRACT, Content, REPORTED, REPORTS, Turn, civil, day};
+
+const FED: &str = "https://www.federalreserve.gov";
+const NEW_YORK: &str = "https://markets.newyorkfed.org/api";
+const TREASURY: &str =
+    "https://home.treasury.gov/resource-center/data-chart-center/interest-rates/pages/xml";
+const FISCAL: &str = "https://api.fiscaldata.treasury.gov/services/api/fiscal_service";
+const BIS: &str = "https://stats.bis.org/api/v2/data/dataflow/BIS";
+const WORLD_BANK: &str = "https://api.worldbank.org/v2/country/all/indicator";
+const CFTC: &str = "https://publicreporting.cftc.gov/resource";
+const BLS: &str = "https://api.bls.gov/publicAPI/v1/timeseries/data/";
+const POLYMARKET: &str = "https://gamma-api.polymarket.com/events";
+
+const MINUTE: Duration = Duration::from_secs(60);
+const HOUR: Duration = Duration::from_secs(3600);
+const DAY: Duration = Duration::from_secs(86_400);
+const TIMEOUT: Duration = Duration::from_secs(60);
+const RETRY: Duration = Duration::from_secs(2);
+const AFTER_ERROR: Duration = MINUTE;
+/// Le BLS compte 25 demandes par jour et par adresse : insister n'y change rien.
+const AFTER_QUOTA: Duration = Duration::from_secs(2 * 3600);
+/// Requêtes ouvertes en même temps, toutes sources confondues.
+const AT_ONCE: usize = 6;
+/// À augmenter quand la forme des réponses change : les anciennes sont alors ignorées.
+const FORMAT: u32 = 1;
+
+#[derive(Debug, thiserror::Error)]
+pub enum Error {
+    #[error("réseau")]
+    Http(#[source] reqwest::Error),
+    #[error("la source répond {0}")]
+    Status(u16),
+    #[error("format inattendu : {0}")]
+    Unreadable(&'static str),
+    #[error("message illisible : {0}")]
+    Json(#[from] serde_json::Error),
+    #[error("nombre de demandes du jour atteint pour cette adresse")]
+    Quota,
+    #[error("refus : {0}")]
+    Refused(String),
+}
+impl From<reqwest::Error> for Error {
+    fn from(e: reqwest::Error) -> Self {
+        Self::Http(e.without_url())
+    }
+}
+
+/// Sujets de Polymarket ouverts à la lecture.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Topic {
+    Rates,
+    Economy,
+    Finance,
+    Crypto,
+    Geopolitics,
+    Politics,
+}
+impl Topic {
+    const fn tag(self) -> &'static str {
+        match self {
+            Self::Rates => "global-rates",
+            Self::Economy => "economy",
+            Self::Finance => "finance",
+            Self::Crypto => "crypto",
+            Self::Geopolitics => "geopolitics",
+            Self::Politics => "politics",
+        }
+    }
+}
+
+/// Demande de l'interface : un ensemble de séries ou une liste.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Deserialize)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub enum Query {
+    /// Rendements du Trésor américain depuis 1962 (Fed, H.15).
+    Yields,
+    /// La même courbe à sa source, une année ; `real` : rendements réels.
+    Curve {
+        year: i32,
+        real: bool,
+    },
+    /// Dollars par unité de chaque devise, et indices du dollar (Fed, H.10).
+    Currencies,
+    /// Masse monétaire américaine (Fed, H.6), en milliards de dollars.
+    Money,
+    /// Bilan de la Fed (H.4.1), en millions de dollars.
+    Balance,
+    /// Taux au jour le jour et prises en pension (Fed de New York).
+    Overnight,
+    /// Taux directeurs (BRI) : seulement les jours de changement.
+    Policy,
+    /// Inflation annuelle par pays (BRI).
+    Prices,
+    /// Taux de change effectifs (BRI) : « R|US » réel mensuel, « N|US » nominal quotidien.
+    Effective,
+    /// Prix des logements (BRI) : « R|628|US » indice réel, « N|771|US » variation annuelle.
+    Housing,
+    /// Crédit en % du PIB (BRI) : « P|US » privé, « H », « N », « G » ; « service|US »
+    /// charge de la dette, « gap|US » écart de crédit.
+    Credit,
+    /// Bilans des banques centrales (BRI), en milliards de dollars.
+    Assets,
+    /// Un indicateur de la Banque mondiale, par pays et par année.
+    World {
+        indicator: String,
+    },
+    /// Positions déclarées à la CFTC.
+    Positions,
+    /// Dette publique américaine et taux moyen payé (Fiscal Data).
+    Debt,
+    Auctions,
+    Agenda,
+    News,
+    /// Emploi, salaires et prix américains (BLS).
+    Labor,
+    Questions {
+        topic: Topic,
+    },
+}
+
+struct Call {
+    url: String,
+    body: Option<Value>,
+}
+impl From<String> for Call {
+    fn from(url: String) -> Self {
+        Self { url, body: None }
+    }
+}
+type Read = fn(&[Vec<u8>]) -> Result<Content, Error>;
+struct Plan {
+    /// Nom du fichier gardé ; vide : la réponse change trop vite pour être gardée.
+    name: String,
+    /// Durée pendant laquelle une réponse est tenue pour fraîche.
+    every: Duration,
+    calls: Vec<Call>,
+    read: Read,
+}
+
+fn today() -> i32 {
+    i32::try_from(now_ns() / 86_400_000_000_000).unwrap_or(i32::MAX)
+}
+fn iso(day: i32) -> String {
+    let (y, m, d) = civil(day);
+    format!("{y:04}-{m:02}-{d:02}")
+}
+/// Fichier préparé par la Fed ; `last` : nombre d'observations, vide pour toutes.
+fn package(release: &str, series: &str, last: &str) -> Call {
+    format!(
+        "{FED}/datadownload/Output.aspx?rel={release}&series={series}&lastobs={last}&from=&to=\
+         &filetype=csv&label=include&layout=seriescolumn&type=package"
+    )
+    .into()
+}
+fn bis(path: &str, since: &str) -> Call {
+    format!("{BIS}/{path}?c%5BTIME_PERIOD%5D=ge:{since}&format=csv").into()
+}
+
+/// Codes des séries H.15 : bons et obligations à échéance constante, cotés en rendement.
+const YIELDS: [(&str, &str, Turn); 11] = [
+    ("RIFLGFCM01_N.B", "1M", Turn::Keep),
+    ("RIFLGFCM03_N.B", "3M", Turn::Keep),
+    ("RIFLGFCM06_N.B", "6M", Turn::Keep),
+    ("RIFLGFCY01_N.B", "1Y", Turn::Keep),
+    ("RIFLGFCY02_N.B", "2Y", Turn::Keep),
+    ("RIFLGFCY03_N.B", "3Y", Turn::Keep),
+    ("RIFLGFCY05_N.B", "5Y", Turn::Keep),
+    ("RIFLGFCY07_N.B", "7Y", Turn::Keep),
+    ("RIFLGFCY10_N.B", "10Y", Turn::Keep),
+    ("RIFLGFCY20_N.B", "20Y", Turn::Keep),
+    ("RIFLGFCY30_N.B", "30Y", Turn::Keep),
+];
+/// Quatre devises sont déjà cotées en dollars par unité ; les autres sont retournées.
+const CURRENCIES: [(&str, &str, Turn); 25] = [
+    ("RXI$US_N.B.AL", "AUD", Turn::Keep),
+    ("RXI$US_N.B.EU", "EUR", Turn::Keep),
+    ("RXI$US_N.B.NZ", "NZD", Turn::Keep),
+    ("RXI$US_N.B.UK", "GBP", Turn::Keep),
+    ("RXI_N.B.BZ", "BRL", Turn::Invert),
+    ("RXI_N.B.CA", "CAD", Turn::Invert),
+    ("RXI_N.B.CH", "CNY", Turn::Invert),
+    ("RXI_N.B.DN", "DKK", Turn::Invert),
+    ("RXI_N.B.HK", "HKD", Turn::Invert),
+    ("RXI_N.B.IN", "INR", Turn::Invert),
+    ("RXI_N.B.JA", "JPY", Turn::Invert),
+    ("RXI_N.B.MA", "MYR", Turn::Invert),
+    ("RXI_N.B.MX", "MXN", Turn::Invert),
+    ("RXI_N.B.NO", "NOK", Turn::Invert),
+    ("RXI_N.B.SF", "ZAR", Turn::Invert),
+    ("RXI_N.B.SI", "SGD", Turn::Invert),
+    ("RXI_N.B.KO", "KRW", Turn::Invert),
+    ("RXI_N.B.SL", "LKR", Turn::Invert),
+    ("RXI_N.B.SD", "SEK", Turn::Invert),
+    ("RXI_N.B.SZ", "CHF", Turn::Invert),
+    ("RXI_N.B.TA", "TWD", Turn::Invert),
+    ("RXI_N.B.TH", "THB", Turn::Invert),
+    ("RXI_N.B.VES", "VES", Turn::Invert),
+    ("JRXWTFB_N.B", "broad", Turn::Keep),
+    ("JRXWTFN_N.B", "major", Turn::Keep),
+];
+const MONEY: [(&str, &str, Turn); 4] = [
+    ("M1.M", "M1", Turn::Keep),
+    ("M2.M", "M2", Turn::Keep),
+    ("RESMO14A_N.M", "base", Turn::Keep),
+    ("RESMOC14A_N.M", "cash", Turn::Keep),
+];
+const BALANCE: [(&str, &str, Turn); 8] = [
+    ("RESPPMA_N.WW", "assets", Turn::Keep),
+    ("RESPPALGUO_N.WW", "treasuries", Turn::Keep),
+    ("RESPPALGASMO_N.WW", "mortgages", Turn::Keep),
+    ("RESPPALD_N.WW", "loans", Turn::Keep),
+    ("RESPPALGTR_N.WW", "repo", Turn::Keep),
+    ("RESPPLLDD_N.WW", "reserves", Turn::Keep),
+    ("RESPPLLDT_N.WW", "treasury", Turn::Keep),
+    ("RESPPLLR_N.WW", "reverse", Turn::Keep),
+];
+/// Contrats suivis : indices, volatilité, devises, taux, cryptomonnaies, matières premières.
+const CONTRACTS: [&str; 42] = [
+    "13874A", "209742", "124603", "239742", "1170E1", "099741", "096742", "097741", "092741",
+    "090741", "232741", "112741", "095741", "102741", "098662", "042601", "044601", "043602",
+    "020601", "020604", "045601", "134741", "133741", "146021", "088691", "084691", "085692",
+    "076651", "075651", "067651", "023651", "111659", "022651", "002602", "001602", "005602",
+    "073732", "083731", "080732", "033661", "057642", "054642",
+];
+/// Emploi, salaires, postes vacants, puis prix à la consommation et à la production.
+const LABOR: [&str; 24] = [
+    "CES0000000001",
+    "CES0500000001",
+    "LNS14000000",
+    "LNS13327709",
+    "LNS11300000",
+    "LNS12300000",
+    "CES0500000003",
+    "CES0500000002",
+    "JTS000000000000000JOL",
+    "JTS000000000000000QUL",
+    "CUSR0000SA0",
+    "CUSR0000SA0L1E",
+    "CUUR0000SA0",
+    "CUUR0000SA0L1E",
+    "CUUR0000SAF1",
+    "CUUR0000SA0E",
+    "CUUR0000SAH1",
+    "CUUR0000SETA01",
+    "CUUR0000SETA02",
+    "CUUR0000SAM",
+    "CUUR0000SAS4",
+    "CUUR0000SAA",
+    "CUUR0000SAR",
+    "WPUFD4",
+];
+
+impl Query {
+    fn plan(&self) -> Option<Plan> {
+        let now = today();
+        let (year, month, date) = civil(now);
+        let since = |years: i32| iso(day(year - years, month, date.min(28)));
+        let plan = |name: &str, every: Duration, calls: Vec<Call>, read: Read| {
+            Some(Plan {
+                name: name.to_owned(),
+                every,
+                calls,
+                read,
+            })
+        };
+        match self {
+            Self::Yields => plan(
+                "rendements",
+                3 * HOUR,
+                vec![package("H15", "bf17364827e38702b42a58cf8eaa3f78", "")],
+                |b| Ok(Content::Series(read::package(&b[0], &YIELDS)?)),
+            ),
+            Self::Curve { year: wanted, real } => {
+                // La courbe nominale commence en 1990, la réelle en 2003.
+                if *wanted < if *real { 2003 } else { 1990 } || *wanted > year {
+                    return None;
+                }
+                let data = if *real {
+                    "daily_treasury_real_yield_curve"
+                } else {
+                    "daily_treasury_yield_curve"
+                };
+                plan(
+                    &format!("courbe-{}{wanted}", if *real { "reelle-" } else { "" }),
+                    if *wanted == year { 30 * MINUTE } else { 30 * DAY },
+                    vec![format!("{TREASURY}?data={data}&field_tdr_date_value={wanted}").into()],
+                    |b| Ok(Content::Series(read::curve(&b[0])?)),
+                )
+            }
+            Self::Currencies => plan(
+                "devises",
+                6 * HOUR,
+                vec![
+                    package("H10", "60f32914ab61dfab590e0e470153e3ae", "2600"),
+                    package("H10", "122e3bcb627e8e53f1bf72a1a09cfb81", "2600"),
+                ],
+                |b| {
+                    let mut all = read::package(&b[0], &CURRENCIES)?;
+                    all.extend(read::package(&b[1], &CURRENCIES)?);
+                    Ok(Content::Series(all))
+                },
+            ),
+            Self::Money => plan(
+                "monnaie",
+                6 * HOUR,
+                vec![package("H6", "798e2796917702a5f8423426ba7e6b42", "")],
+                |b| Ok(Content::Series(read::package(&b[0], &MONEY)?)),
+            ),
+            Self::Balance => plan(
+                "bilan",
+                6 * HOUR,
+                vec![package("H41", "ccfdc0c8cb86be87af324da79a6f8826", "")],
+                |b| Ok(Content::Series(read::package(&b[0], &BALANCE)?)),
+            ),
+            Self::Overnight => plan(
+                "jour",
+                30 * MINUTE,
+                vec![
+                    format!(
+                        "{NEW_YORK}/rates/all/search.json?startDate={}&endDate={}",
+                        since(10),
+                        iso(now)
+                    )
+                    .into(),
+                    format!(
+                        "{NEW_YORK}/rp/reverserepo/propositions/search.json?startDate=2013-09-01"
+                    )
+                    .into(),
+                ],
+                |b| Ok(Content::Series(read::overnight(&b[0], &b[1])?)),
+            ),
+            Self::Policy => plan(
+                "directeurs",
+                3 * HOUR,
+                vec![
+                    bis("WS_CBPOL/1.0/M.*", "1946-01"),
+                    bis("WS_CBPOL/1.0/D.*", &since(2)),
+                ],
+                |b| Ok(Content::Series(read::policy(&b[0], &b[1])?)),
+            ),
+            Self::Prices => plan(
+                "prix",
+                6 * HOUR,
+                vec![bis("WS_LONG_CPI/1.0/M.*.771", "1990-01")],
+                |b| Ok(Content::Series(read::sdmx(&b[0], &["REF_AREA"])?)),
+            ),
+            Self::Effective => plan(
+                "effectifs",
+                6 * HOUR,
+                vec![
+                    bis("WS_EER/1.0/M.R.B.*", "1994-01"),
+                    bis("WS_EER/1.0/D.N.B.*", &since(2)),
+                ],
+                |b| {
+                    let key = ["EER_TYPE", "REF_AREA"];
+                    let mut all = read::sdmx(&b[0], &key)?;
+                    all.extend(read::sdmx(&b[1], &key)?);
+                    Ok(Content::Series(all))
+                },
+            ),
+            Self::Housing => plan(
+                "logement",
+                DAY,
+                vec![
+                    bis("WS_SPP/1.0/Q.*.R.628", "1990-Q1"),
+                    bis("WS_SPP/1.0/Q.*.*.771", "1990-Q1"),
+                ],
+                |b| {
+                    let key = ["VALUE", "UNIT_MEASURE", "REF_AREA"];
+                    let mut all = read::sdmx(&b[0], &key)?;
+                    all.extend(read::sdmx(&b[1], &key)?);
+                    Ok(Content::Series(all))
+                },
+            ),
+            Self::Credit => plan(
+                "credit",
+                DAY,
+                vec![
+                    bis("WS_TC/2.0/Q.*.*.A.M.770.A", "1990-Q1"),
+                    bis("WS_DSR/1.0/Q.*.P", "1999-Q1"),
+                    bis("WS_CREDIT_GAP/1.0/Q.*.P.A.C", "1990-Q1"),
+                ],
+                |b| {
+                    let mut all = read::sdmx(&b[0], &["TC_BORROWERS", "BORROWERS_CTY"])?;
+                    for (body, name) in [(&b[1], "service"), (&b[2], "gap")] {
+                        all.extend(read::sdmx(body, &["BORROWERS_CTY"])?.into_iter().map(
+                            |mut s| {
+                                s.key = format!("{name}|{}", s.key);
+                                s
+                            },
+                        ));
+                    }
+                    Ok(Content::Series(all))
+                },
+            ),
+            Self::Assets => plan(
+                "bilans",
+                DAY,
+                vec![bis("WS_CBTA/1.0/M.*.*.USD.*.N", "2003-01")],
+                |b| Ok(Content::Series(read::sdmx(&b[0], &["REF_AREA"])?)),
+            ),
+            Self::World { indicator } => {
+                // Le nom va dans une adresse et dans un nom de fichier.
+                let safe = |c: char| c.is_ascii_uppercase() || c.is_ascii_digit() || c == '.';
+                if indicator.is_empty() || indicator.len() > 32 || !indicator.chars().all(safe) {
+                    return None;
+                }
+                plan(
+                    &format!("monde-{indicator}"),
+                    7 * DAY,
+                    vec![
+                        format!(
+                            "{WORLD_BANK}/{indicator}?format=json&per_page=20000&date=1990:{year}"
+                        )
+                        .into(),
+                    ],
+                    |b| Ok(Content::Series(read::world(&b[0])?)),
+                )
+            }
+            Self::Positions => {
+                let codes = CONTRACTS.map(|c| format!("'{c}'")).join(",");
+                let filter = format!(
+                    "{REPORTED}%3E='{}T00:00:00.000'%20AND%20{CONTRACT}%20in({codes})",
+                    since(5)
+                );
+                let call = |(set, fields): (&str, &[(&str, &str)])| -> Call {
+                    let fields: Vec<_> = fields.iter().map(|f| f.0).collect();
+                    format!(
+                        "{CFTC}/{set}.json?$select={CONTRACT},{REPORTED},{}&$where={filter}\
+                         &$order={REPORTED}&$limit=50000",
+                        fields.join(",")
+                    )
+                    .into()
+                };
+                // Futures et options réunis, pour les trois rapports.
+                let sets = ["jun7-fc8e", "yw9f-hn96", "kh3c-gbw2"];
+                plan(
+                    "positions",
+                    3 * HOUR,
+                    sets.into_iter().zip(REPORTS).map(call).collect(),
+                    |b| Ok(Content::Series(read::positions(b)?)),
+                )
+            }
+            Self::Debt => plan(
+                "dette",
+                6 * HOUR,
+                vec![
+                    format!(
+                        "{FISCAL}/v2/accounting/od/debt_to_penny?fields=record_date,\
+                         tot_pub_debt_out_amt,debt_held_public_amt&filter=record_date:gte:2000-01-01\
+                         &sort=record_date&page%5Bsize%5D=10000"
+                    )
+                    .into(),
+                    format!(
+                        "{FISCAL}/v2/accounting/od/avg_interest_rates?fields=record_date,\
+                         security_desc,avg_interest_rate_amt&filter=security_desc:in:(\
+                         Total%20Interest-bearing%20Debt,Treasury%20Bills,Treasury%20Notes,\
+                         Treasury%20Bonds)&sort=record_date&page%5Bsize%5D=10000"
+                    )
+                    .into(),
+                ],
+                |b| Ok(Content::Series(read::debt(&b[0], &b[1])?)),
+            ),
+            Self::Auctions => {
+                const FIELDS: &str = "cusip,security_type,security_term,auction_date,issue_date,\
+                    maturity_date,offering_amt,high_yield,high_investment_rate,high_discnt_margin,\
+                    bid_to_cover_ratio,comp_accepted,indirect_bidder_accepted,\
+                    direct_bidder_accepted,primary_dealer_accepted,inflation_index_security,\
+                    floating_rate,reopening";
+                let set = |filter: &str, size: u32| -> Call {
+                    format!(
+                        "{FISCAL}/v1/accounting/od/auctions_query?fields={FIELDS}&filter={filter}\
+                         &sort=-auction_date&page%5Bsize%5D={size}"
+                    )
+                    .into()
+                };
+                plan(
+                    "adjudications",
+                    HOUR,
+                    vec![
+                        set("security_type:in:(Note,Bond)", 1600),
+                        set("security_type:eq:Bill", 200),
+                        format!(
+                            "{FISCAL}/v1/accounting/od/upcoming_auctions?sort=-auction_date\
+                             &page%5Bsize%5D=40"
+                        )
+                        .into(),
+                    ],
+                    |b| Ok(Content::Auctions(read::auctions(b)?)),
+                )
+            }
+            Self::Agenda => plan(
+                "agenda",
+                3 * HOUR,
+                vec![
+                    format!("{FED}/monetarypolicy/fomccalendars.htm").into(),
+                    format!("{FED}/json/calendar.json").into(),
+                ],
+                |b| Ok(Content::Agenda(read::agenda(&b[0], &b[1], today() - 60)?)),
+            ),
+            Self::News => plan(
+                "discours",
+                15 * MINUTE,
+                ["speeches", "testimony", "press_monetary"]
+                    .map(|f| format!("{FED}/feeds/{f}.xml").into())
+                    .into(),
+                |b| {
+                    Ok(Content::News(read::news(
+                        b,
+                        &["speech", "testimony", "release"],
+                    )?))
+                },
+            ),
+            Self::Labor => plan(
+                "emploi",
+                12 * HOUR,
+                vec![Call {
+                    url: BLS.to_owned(),
+                    // La version sans clé accepte dix années par demande.
+                    body: Some(json!({
+                        "seriesid": LABOR,
+                        "startyear": (year - 9).to_string(),
+                        "endyear": year.to_string(),
+                    })),
+                }],
+                |b| Ok(Content::Series(read::labor(&b[0])?)),
+            ),
+            Self::Questions { topic } => plan(
+                "",
+                MINUTE,
+                vec![
+                    format!(
+                        "{POLYMARKET}?limit=100&closed=false&tag_slug={}&order=volume24hr\
+                         &ascending=false",
+                        topic.tag()
+                    )
+                    .into(),
+                ],
+                |b| Ok(Content::Questions(read::questions(&b[0])?)),
+            ),
+        }
+    }
+}
+
+/// Réponse envoyée à l'interface. `data` est écrit une fois pour toutes à la lecture.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Page {
+    /// 0 : rien n'a encore été reçu.
+    pub received_ms: f64,
+    pub error: Option<String>,
+    /// Une lecture plus récente est en route.
+    pub pending: bool,
+    /// Absente si rien n'a été reçu, ou si l'interface a déjà cette réponse.
+    pub data: Option<Arc<RawValue>>,
+}
+#[derive(Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Saved {
+    format: u32,
+    received_ms: f64,
+    data: Box<RawValue>,
+}
+
+#[derive(Default)]
+struct Kept {
+    read_disk: bool,
+    received_ms: f64,
+    data: Option<Arc<RawValue>>,
+    error: Option<String>,
+    /// Pas de nouvelle demande avant cette heure, après un échec.
+    not_before_ms: f64,
+    refreshing: bool,
+}
+impl Kept {
+    fn due(&self, every: Duration) -> bool {
+        let now = now_ms();
+        let old = now - self.received_ms > every.as_secs_f64() * 1000.0;
+        (old || self.data.is_none()) && now >= self.not_before_ms
+    }
+    fn settle(&mut self, result: Result<Arc<RawValue>, Error>) {
+        self.refreshing = false;
+        match result {
+            Ok(data) => {
+                self.data = Some(data);
+                self.received_ms = now_ms();
+                self.error = None;
+                self.not_before_ms = 0.0;
+            }
+            Err(e) => {
+                let pause = if matches!(e, Error::Quota) {
+                    AFTER_QUOTA
+                } else {
+                    AFTER_ERROR
+                };
+                self.not_before_ms = now_ms() + pause.as_secs_f64() * 1000.0;
+                self.error = Some(explain(&e));
+            }
+        }
+    }
+    fn page(&self) -> Page {
+        Page {
+            received_ms: self.received_ms,
+            error: self.error.clone(),
+            pending: self.refreshing,
+            data: self.data.clone(),
+        }
+    }
+}
+fn now_ms() -> f64 {
+    (now_ns() / 1_000_000) as f64
+}
+
+type Desk = Arc<tokio::sync::Mutex<Kept>>;
+struct Hub {
+    root: PathBuf,
+    http: reqwest::Client,
+    slots: Semaphore,
+    desks: Mutex<HashMap<Query, Desk>>,
+}
+#[derive(Clone)]
+pub struct Official(Arc<Hub>);
+
+impl Official {
+    /// `root` : dossier des réponses gardées.
+    pub fn new(root: PathBuf) -> Self {
+        let http = reqwest::Client::builder()
+            .user_agent(concat!("orvane/", env!("CARGO_PKG_VERSION")))
+            .connect_timeout(Duration::from_secs(10))
+            .timeout(TIMEOUT)
+            .build()
+            .unwrap_or_default();
+        Self(Arc::new(Hub {
+            root,
+            http,
+            slots: Semaphore::new(AT_ONCE),
+            desks: Mutex::default(),
+        }))
+    }
+
+    /// Ce qui est connu, tout de suite. La première lecture seule fait attendre. `known` :
+    /// heure de la réponse que l'interface a déjà ; elle n'est pas envoyée une seconde fois.
+    pub async fn ask(&self, query: Query, known: f64) -> Page {
+        let mut page = self.latest(query).await;
+        if page.received_ms == known {
+            page.data = None;
+        }
+        page
+    }
+    async fn latest(&self, query: Query) -> Page {
+        let Some(plan) = query.plan() else {
+            return Page {
+                received_ms: 0.0,
+                error: Some("demande inconnue".into()),
+                pending: false,
+                data: None,
+            };
+        };
+        let desk = {
+            let mut desks = self.0.desks.lock().unwrap_or_else(PoisonError::into_inner);
+            Arc::clone(desks.entry(query).or_default())
+        };
+        let mut kept = desk.lock().await;
+        if !kept.read_disk {
+            kept.read_disk = true;
+            if let Some(saved) = self.0.saved(&plan.name) {
+                kept.received_ms = saved.received_ms;
+                kept.data = Some(saved.data.into());
+            }
+        }
+        if !kept.due(plan.every) || kept.refreshing {
+            return kept.page();
+        }
+        if kept.data.is_none() {
+            let result = self.0.fetch(&plan).await;
+            kept.settle(result);
+            return kept.page();
+        }
+        kept.refreshing = true;
+        let page = kept.page();
+        drop(kept);
+        let hub = Arc::clone(&self.0);
+        tokio::spawn(async move {
+            let result = hub.fetch(&plan).await;
+            desk.lock().await.settle(result);
+        });
+        page
+    }
+}
+
+impl Hub {
+    fn file(&self, name: &str) -> PathBuf {
+        self.root.join(format!("{name}.json"))
+    }
+    fn saved(&self, name: &str) -> Option<Saved> {
+        if name.is_empty() {
+            return None;
+        }
+        let text = std::fs::read(self.file(name)).ok()?;
+        serde_json::from_slice::<Saved>(&text)
+            .ok()
+            .filter(|s| s.format == FORMAT)
+    }
+    /// Sans disque, la réponse reste en mémoire : rien d'autre n'est perdu.
+    fn save(&self, name: &str, data: &RawValue) -> std::io::Result<()> {
+        let text = serde_json::to_vec(&json!({
+            "format": FORMAT,
+            "receivedMs": now_ms(),
+            "data": data,
+        }))?;
+        std::fs::create_dir_all(&self.root)?;
+        let half = self.root.join(format!("{name}.partiel"));
+        std::fs::write(&half, text)?;
+        std::fs::rename(half, self.file(name))
+    }
+
+    async fn fetch(self: &Arc<Self>, plan: &Plan) -> Result<Arc<RawValue>, Error> {
+        let mut calls = JoinSet::new();
+        for (i, call) in plan.calls.iter().enumerate() {
+            let hub = Arc::clone(self);
+            let (url, body) = (call.url.clone(), call.body.clone());
+            calls.spawn(async move { (i, hub.call(&url, body.as_ref()).await) });
+        }
+        let mut bodies = vec![Vec::new(); plan.calls.len()];
+        while let Some(done) = calls.join_next().await {
+            let (i, body) = done.map_err(|e| Error::Refused(e.to_string()))?;
+            bodies[i] = body?;
+        }
+        let read = plan.read;
+        // Jusqu'à 13 Mo de texte à lire : pas sur le fil qui répond à l'interface.
+        let content = tokio::task::spawn_blocking(move || read(&bodies))
+            .await
+            .map_err(|e| Error::Refused(e.to_string()))??;
+        let data: Arc<RawValue> = to_raw_value(&content)?.into();
+        if !plan.name.is_empty() {
+            let _ = self.save(&plan.name, &data);
+        }
+        Ok(data)
+    }
+    /// Une seconde tentative si la source ne répond pas ou répond par une panne.
+    async fn call(&self, url: &str, body: Option<&Value>) -> Result<Vec<u8>, Error> {
+        let _slot = self.slots.acquire().await;
+        match self.once(url, body).await {
+            Err(Error::Http(_) | Error::Status(500..)) => {
+                sleep(RETRY).await;
+                self.once(url, body).await
+            }
+            done => done,
+        }
+    }
+    async fn once(&self, url: &str, body: Option<&Value>) -> Result<Vec<u8>, Error> {
+        let request = match body {
+            Some(b) => self.http.post(url).json(b),
+            None => self.http.get(url),
+        };
+        let response = request.send().await?;
+        let status = response.status();
+        if !status.is_success() {
+            return Err(Error::Status(status.as_u16()));
+        }
+        Ok(response.bytes().await?.to_vec())
+    }
+}
+
+#[cfg(test)]
+mod tests;

@@ -663,32 +663,6 @@ export const MORE_SCREENS: readonly Screen[] = [
 
   // Macro
   screen(
-    "PROBAS",
-    "WIRP FEDWATCH",
-    7,
-    "Futures de taux CME et Eurex sous licence|Licensed CME and Eurex rate futures",
-    tab(
-      "Réunions|Meetings",
-      row(
-        3,
-        matrix(
-          "Probabilité du taux après chaque réunion, %|Probability of the rate after each meeting, %",
-          "Réunion 1|Meeting 1;Réunion 2|Meeting 2;Réunion 3|Meeting 3;Réunion 4|Meeting 4;Réunion 5|Meeting 5;Réunion 6|Meeting 6",
-          "−100 pb|−100 bp;−75 pb|−75 bp;−50 pb|−50 bp;−25 pb|−25 bp;0;+25 pb|+25 bp",
-          { scale: "plain", around: 16, digits: 0 },
-        ),
-      ),
-      row(
-        2,
-        plot("Taux attendu fin d'année|Expected year-end rate", "Fed;BCE|ECB", {
-          around: 3.4,
-          digits: 2,
-          unit: "%",
-        }),
-      ),
-    ),
-  ),
-  screen(
     "CONSENSUS",
     "ECFC",
     7,
@@ -728,36 +702,6 @@ export const MORE_SCREENS: readonly Screen[] = [
           COUNTRIES,
           "Emploi|Jobs;Inflation;Croissance|Growth;Enquêtes|Surveys;Consommation|Consumption;Logement|Housing",
           { around: 1.2, digits: 1 },
-        ),
-      ),
-    ),
-  ),
-  screen(
-    "INFLATION",
-    "CPI PRIX",
-    7,
-    "BLS, Eurostat et BCE (publics)|BLS, Eurostat and ECB (public)",
-    tab(
-      "Composantes|Components",
-      row(
-        1,
-        plot(
-          "Contribution à l'inflation, points|Contribution to inflation, points",
-          "Énergie|Energy;Alimentation|Food;Biens|Goods;Services",
-          { style: "stack", x: YEARS, around: 1 },
-        ),
-        plot(
-          "Totale et sous-jacente|Headline and core",
-          "Totale|Headline;Sous-jacente|Core;Services",
-          { around: 3, unit: "%" },
-        ),
-      ),
-      row(
-        1,
-        table(
-          "Détail|Detail",
-          "Poste|Item;Poids|Weight:part;Mois|Month:p1@0.4;An|Year:p1@3;Contribution:c2@0.4;5 ans|5 years:spark",
-          "Logement|Shelter;Alimentation|Food;Énergie|Energy;Véhicules|Vehicles;Santé|Medical care;Transport|Transportation;Habillement|Apparel;Loisirs|Recreation",
         ),
       ),
     ),
@@ -894,43 +838,6 @@ export const MORE_SCREENS: readonly Screen[] = [
     ),
   ),
   screen(
-    "PAYS",
-    "COUN COUNTRY",
-    7,
-    STATS,
-    tab(
-      "Fiche|Profile",
-      row(
-        1,
-        facts(
-          "Économie|Economy",
-          "PIB, Md$|GDP, $bn:n0@3000;Population, M:n0@68;Croissance|Growth:p1@2;Inflation:r1@2;Chômage|Unemployment:r1@7;Dette / PIB|Debt / GDP:r0@110;Déficit / PIB|Deficit / GDP:c1@5;Compte courant / PIB|Current account / GDP:c1@2",
-        ),
-      ),
-      row(
-        2,
-        plot("Croissance et inflation|Growth and inflation", "Croissance|Growth;Inflation", {
-          x: YEARS,
-          style: "bars",
-          around: 2,
-          unit: "%",
-        }),
-        tree(
-          "PIB par secteur|GDP by sector",
-          "Services;Industrie|Industry;Construction;Agriculture",
-        ),
-      ),
-      row(
-        2,
-        table(
-          "Notations|Ratings",
-          "Agence|Agency;Note|Rating:t@AA,A+;Perspective|Outlook:t@Stable,Négative;Date:date",
-          "S&P;Moody's;Fitch;DBRS",
-        ),
-      ),
-    ),
-  ),
-  screen(
     "DISCOURS",
     "SPEECHES",
     7,
@@ -981,37 +888,6 @@ export const MORE_SCREENS: readonly Screen[] = [
     ),
   ),
   screen(
-    "MONETAIRE",
-    "BTMM SOFR",
-    7,
-    "Fed de New York et BCE (publics)|New York Fed and ECB (public)",
-    tab(
-      "Court terme|Short term",
-      row(
-        1,
-        table(
-          "Taux de référence|Reference rates",
-          "Taux|Rate;Dernier|Latest:r3@4;Var., pb|Chg, bp:c1@1;Volume, Md|Volume, bn:n0@2000;Percentile 1:r3@4;Percentile 99:r3@4;30 jours|30 days:spark",
-          "SOFR;EFFR;OBFR;€STR;SONIA;SARON;TONA",
-        ),
-        plot("Taux au jour le jour|Overnight rates", "SOFR;€STR;SONIA;SARON", {
-          around: 3.6,
-          digits: 2,
-          unit: "%",
-        }),
-      ),
-      row(
-        1,
-        plot("Courbe OIS|OIS curve", "USD;EUR;GBP", {
-          x: TENORS,
-          around: 3.5,
-          digits: 2,
-          unit: "%",
-        }),
-      ),
-    ),
-  ),
-  screen(
     "SWAPS",
     "IRS SWPM",
     9,
@@ -1037,36 +913,6 @@ export const MORE_SCREENS: readonly Screen[] = [
           digits: 2,
           unit: "%",
         }),
-      ),
-    ),
-  ),
-  screen(
-    "REELS",
-    "BREAKEVEN TIPS",
-    7,
-    "FRED (public)",
-    tab(
-      "Taux réels|Real rates",
-      row(
-        1,
-        plot("Inflation attendue|Breakeven inflation", "5A|5Y;10A|10Y;5A dans 5A|5Y5Y", {
-          around: 2.3,
-          digits: 2,
-          unit: "%",
-        }),
-        plot("Rendement réel|Real yield", "5A|5Y;10A|10Y;30A|30Y", {
-          around: 1.8,
-          digits: 2,
-          unit: "%",
-        }),
-      ),
-      row(
-        1,
-        table(
-          "Décomposition du taux nominal|Nominal yield breakdown",
-          "Échéance|Maturity;Nominal:r2@4;Réel|Real:r2@2;Inflation:r2@2.3;Var. mois, pb|Month chg, bp:c0@14",
-          "5A|5Y;7A|7Y;10A|10Y;20A|20Y;30A|30Y",
-        ),
       ),
     ),
   ),

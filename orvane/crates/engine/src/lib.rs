@@ -18,7 +18,8 @@ use std::time::Duration;
 
 use crossbeam_channel::{Receiver, RecvTimeoutError, bounded};
 pub use orvane_connectors::deribit::{Answer, Query};
-use orvane_connectors::{binance, deribit::Deribit};
+pub use orvane_connectors::official::{Page, Query as StatisticsQuery};
+use orvane_connectors::{binance, deribit::Deribit, official::Official};
 use orvane_core::{ConnectionState, Event, Instrument, InstrumentId, Source, Stream, now_ns};
 use serde::Serialize;
 use tokio::sync::mpsc;
@@ -250,6 +251,7 @@ pub struct Engine {
     stop: Arc<AtomicBool>,
     threads: Mutex<Vec<JoinHandle<()>>>,
     options: Deribit,
+    official: Official,
 }
 
 impl Engine {
@@ -283,6 +285,8 @@ impl Engine {
     ) -> std::io::Result<Self> {
         let state = Arc::new(Mutex::new(State::new()));
         let stop = Arc::new(AtomicBool::new(false));
+        // À côté du marché enregistré, dont la taille est limitée.
+        let official = Official::new(root.with_file_name("officiel"));
         let Writer {
             orders,
             status: recording,
@@ -304,6 +308,7 @@ impl Engine {
             stop,
             threads: Mutex::new(vec![calculation, writer]),
             options: Deribit::default(),
+            official,
         })
     }
 
@@ -314,6 +319,11 @@ impl Engine {
     /// Options : la source n'est interrogée que lorsqu'un écran les demande.
     pub async fn options(&self, query: Query) -> Answer {
         self.options.ask(query).await
+    }
+
+    /// Statistique officielle ; `known` : heure de la réponse déjà affichée.
+    pub async fn statistics(&self, query: StatisticsQuery, known: f64) -> Page {
+        self.official.ask(query, known).await
     }
 
     /// Voir [`frame`] pour le format.

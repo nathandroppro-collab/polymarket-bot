@@ -8,7 +8,12 @@ import { updateSettings, useApp, useT } from "./state";
 const IDS = Object.keys(GROUPS) as GroupId[];
 
 /** Ouvre une fonction. Un point creux : sa source n'est pas encore branchée. */
-export function FunctionButton(props: { code: ModuleCode; onOpen?: () => void }) {
+export function FunctionButton(props: {
+  code: ModuleCode;
+  /** Réglages voulus à l'ouverture. */
+  params?: object | undefined;
+  onOpen?: () => void;
+}) {
   const t = useT();
   const shown = useApp((s) => s.shown);
   const { code, onOpen } = props;
@@ -20,7 +25,7 @@ export function FunctionButton(props: { code: ModuleCode; onOpen?: () => void })
       data-shown={shown.codes.includes(code)}
       aria-current={shown.active === code ? "true" : undefined}
       onClick={() => {
-        openPanel(code);
+        openPanel(code, props.params);
         onOpen?.();
       }}
     >

@@ -16,21 +16,88 @@ const same = (s: string): Text => ({ fr: s, en: s });
 
 /** Sources interrogées seulement quand un écran les demande. */
 interface Asked {
-  source: string;
+  source: Text;
   gives: Text;
   screens: string;
   rhythm: Text;
   terms: Text;
 }
+const FREE: Text = { fr: "Domaine public, source à citer", en: "Public domain, cite the source" };
 const ASKED: Asked[] = [
   {
-    source: "Deribit",
+    source: same("Deribit"),
     gives: { fr: "Options sur Bitcoin et Ether", en: "Bitcoin and Ether options" },
     screens: "OPTIONS, VOL, GEX, FLUX, GRECS, SKEW, REALISE, DOULEUR, DISTRIB, OPTSCAN",
     rhythm: {
       fr: "Transactions et prix de référence en direct ; offres toutes les 15 s ; positions ouvertes avec 8 h de retard",
       en: "Live trades and mark prices; quotes every 15 s; open interest 8 h late",
     },
+    terms: { fr: "Sans clé ; usage personnel", en: "No key; personal use" },
+  },
+  {
+    source: { fr: "Réserve fédérale", en: "Federal Reserve" },
+    gives: {
+      fr: "Rendements du Trésor depuis 1962, réunions du comité",
+      en: "Treasury yields since 1962, committee meetings",
+    },
+    screens: "TAUX, REELS, BANQUES, PROBAS",
+    rhythm: { fr: "Chaque jour ouvré, un jour après", en: "Each business day, a day later" },
+    terms: FREE,
+  },
+  {
+    source: { fr: "Trésor américain", en: "US Treasury" },
+    gives: { fr: "Courbes nominale et réelle", en: "Nominal and real yield curves" },
+    screens: "TAUX, REELS",
+    rhythm: { fr: "Chaque soir de séance", en: "Every trading evening" },
+    terms: { fr: "Publication officielle, sans clé", en: "Official publication, no key" },
+  },
+  {
+    source: { fr: "Fed de New York", en: "New York Fed" },
+    gives: {
+      fr: "SOFR, EFFR et autres taux au jour le jour, fourchette cible, prises en pension",
+      en: "SOFR, EFFR and other overnight rates, target range, reverse repos",
+    },
+    screens: "MONETAIRE, BANQUES",
+    rhythm: { fr: "Le matin suivant", en: "The next morning" },
+    terms: {
+      fr: "Source à citer ; sans garantie de la Fed de New York",
+      en: "Cite the source; no warranty from the New York Fed",
+    },
+  },
+  {
+    source: {
+      fr: "Banque des règlements internationaux",
+      en: "Bank for International Settlements",
+    },
+    gives: {
+      fr: "Taux directeurs, inflation, changes effectifs, logement, crédit et dette par pays",
+      en: "Policy rates, inflation, effective exchange rates, housing, credit and debt by country",
+    },
+    screens: "BANQUES, INFLATION, PAYS, PROBAS, GLOBE",
+    rhythm: {
+      fr: "Taux et changes chaque semaine ; prix chaque mois ; logement et crédit chaque trimestre",
+      en: "Rates and exchange weekly; prices monthly; housing and credit quarterly",
+    },
+    terms: { fr: "Usage libre, source à citer", en: "Free use, cite the source" },
+  },
+  {
+    source: { fr: "Banque mondiale", en: "World Bank" },
+    gives: {
+      fr: "PIB, chômage, population et commerce de chaque pays depuis 1990",
+      en: "GDP, unemployment, population and trade of each country since 1990",
+    },
+    screens: "PAYS, GLOBE",
+    rhythm: { fr: "Une valeur par an", en: "One value a year" },
+    terms: same("CC BY 4.0"),
+  },
+  {
+    source: same("Polymarket"),
+    gives: {
+      fr: "Paris sur les décisions des banques centrales : l'avis de ses utilisateurs, pas une prévision officielle",
+      en: "Bets on central bank decisions: its users' opinion, not an official forecast",
+    },
+    screens: "PROBAS, BANQUES",
+    rhythm: { fr: "Chaque minute", en: "Every minute" },
     terms: { fr: "Sans clé ; usage personnel", en: "No key; personal use" },
   },
 ];
@@ -89,10 +156,7 @@ const ROWS: Row[] = [
   },
   {
     market: same("Macro"),
-    free: {
-      fr: "FRED, BCE, Eurostat, Banque mondiale, BLS, EIA",
-      en: "FRED, ECB, Eurostat, World Bank, BLS, EIA",
-    },
+    free: { fr: "BLS, CFTC, EIA, Eurostat", en: "BLS, CFTC, EIA, Eurostat" },
     pro: { fr: "Fournisseur de consensus", en: "Consensus provider" },
     limit: { fr: "Le consensus est souvent payant", en: "Consensus is often paid" },
     phase: 7,
@@ -205,8 +269,8 @@ function Panel() {
         </thead>
         <tbody>
           {ASKED.map((r) => (
-            <tr key={r.source}>
-              <th scope="row">{r.source}</th>
+            <tr key={r.source.en}>
+              <th scope="row">{r.source[language]}</th>
               <td>{r.gives[language]}</td>
               <td>{r.rhythm[language]}</td>
               <td>{r.screens}</td>

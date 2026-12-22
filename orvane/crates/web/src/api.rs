@@ -13,7 +13,9 @@ use axum::middleware::{Next, from_fn_with_state, map_response};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
-use orvane_engine::{Engine, Query as OptionsQuery, Recording, View};
+use orvane_engine::{
+    Engine, Page as StatisticsPage, Query as OptionsQuery, Recording, StatisticsQuery, View,
+};
 use orvane_storage::Store;
 use rust_embed::RustEmbed;
 use serde::{Deserialize, Serialize};
@@ -195,12 +197,23 @@ async fn options(State(app): Shared, Json(query): Json<OptionsQuery>) -> Reply {
     reply(app.engine.options(query).await)
 }
 
+#[derive(Deserialize)]
+struct Statistics {
+    query: StatisticsQuery,
+    known: f64,
+}
+/// Statistiques officielles : la réponse est déjà écrite, elle part telle quelle.
+async fn statistics(State(app): Shared, Json(s): Json<Statistics>) -> Json<StatisticsPage> {
+    Json(app.engine.statistics(s.query, s.known).await)
+}
+
 pub fn router(app: Arc<App>) -> Router {
     Router::new()
         .route("/", get(page))
         .route("/{*path}", get(file))
         .route("/api/market_frame", post(frame))
         .route("/api/options", post(options))
+        .route("/api/statistics", post(statistics))
         .route("/api/{name}", post(command))
         .layer(from_fn_with_state(app.clone(), guard))
         .layer(map_response(protect))

@@ -394,7 +394,9 @@ fieldset {
   white-space: nowrap;
 }
 .quality + .quality {
-  margin-left: 0;
+  margin-left: 2px;
+  border-left: 1px solid var(--line);
+  padding-left: 8px;
 }
 .quality:is([data-quality="interrupted"], [data-quality="delayed"], [data-quality="estimated"]),
 .alert {
@@ -871,6 +873,88 @@ input[type="range"]::-webkit-slider-thumb {
 }
 .plot .tile {
   stroke: var(--line);
+}
+/* Graphique daté : se glisse et s'agrandit. */
+.dated {
+  cursor: crosshair;
+}
+.dated:active {
+  cursor: grabbing;
+}
+.plot .band {
+  fill: var(--muted);
+  opacity: 0.13;
+}
+.plot .chip rect {
+  fill: var(--raised);
+}
+.plot .chip text {
+  fill: var(--text);
+}
+/* Origine de chaque chiffre d'un écran officiel. */
+.origins {
+  flex: none;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 8px;
+  padding: 2px var(--pad);
+  border-top: 1px solid var(--line);
+}
+.origins .quality {
+  margin: 0;
+}
+.toggles {
+  display: flex;
+}
+/* La période se lit à droite : ses « 10A » ne sont pas des échéances. */
+.tools .range {
+  margin-left: auto;
+}
+.toggles .toggle {
+  border-color: transparent;
+  border-bottom: 2px solid transparent;
+  padding: 0 7px;
+}
+.swatch {
+  border-left: 3px solid;
+}
+.column {
+  flex: 1 1 0;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+.column > section {
+  position: relative;
+  flex: 1 1 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--panel);
+}
+/* Ligne à choisir. */
+.choice {
+  cursor: pointer;
+}
+.choice[aria-selected="true"] {
+  background: var(--raised);
+  box-shadow: inset 2px 0 var(--accent);
+}
+.choice button {
+  border: 0;
+  padding: 0;
+  height: auto;
+  background: none;
+  color: inherit;
+  font: inherit;
+}
+.choice button i {
+  display: inline-block;
+  width: 10px;
+  height: 3px;
+  margin-right: 5px;
+  vertical-align: middle;
 }
 .tip {
   position: absolute;
@@ -1563,6 +1647,72 @@ nav button[aria-current]::before {
 .functions {
   flex: none;
   border-top: 1px solid var(--line);
+}
+.country-figures {
+  list-style: none;
+  margin: 0;
+  padding: 2px 0;
+  border-top: 1px solid var(--line);
+}
+.country-figures button {
+  display: grid;
+  grid-template-columns: 1fr auto 3.6em;
+  gap: 0 8px;
+  align-items: baseline;
+  width: 100%;
+  height: auto;
+  padding: 2px var(--pad);
+  border: 0;
+  background: none;
+  text-align: left;
+}
+.country-figures button:hover {
+  background: var(--raised);
+}
+.country-figures button[aria-pressed="true"] {
+  background: var(--raised);
+  box-shadow: inset 2px 0 var(--accent);
+}
+.country-figures span,
+.country-figures small {
+  color: var(--muted);
+}
+.country-figures small {
+  text-align: right;
+}
+.country-figures b {
+  font-weight: 600;
+  white-space: nowrap;
+}
+/* Échelle des teintes du globe. */
+.scale {
+  position: absolute;
+  left: var(--pad);
+  bottom: var(--pad);
+  width: 216px;
+  margin: 0;
+  padding: 5px 7px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+}
+.scale[data-small="true"] {
+  width: 136px;
+}
+.scale div {
+  display: flex;
+  height: 9px;
+  margin: 4px 0 2px;
+}
+.scale i {
+  flex: 1;
+}
+.scale p {
+  display: flex;
+  justify-content: space-between;
+  margin: 0;
+}
+.scale small {
+  color: var(--muted);
 }
 .venues {
   list-style: none;

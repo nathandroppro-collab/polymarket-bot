@@ -1,10 +1,18 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { isOpen, local, nextChange, VENUES } from "../calc/tools";
+import { backend } from "../backend";
 import { saveParams } from "../dock";
+import { formatNumber } from "../format";
 import { BY_CODE, bankOf, COUNTRIES, countryName, currencyName } from "../globe/countries";
 import { GlobeView, type Hover, type Scene } from "../globe/GlobeView";
 import { FunctionButton } from "../Menu";
 import { GROUPS, type GroupId } from "../groups";
+import { Origins } from "../macro/Frame";
+import { layer, type Layer } from "../macro/layers";
+import { last, monthOf, yearOf } from "../macro/math";
+import { MEASURES, type Measure, type MeasureId } from "../macro/measures";
+import { ORIGINS, useSources, type Query, type Source } from "../macro/source";
+import { Pick } from "../market/MarketPanel";
 import { MODULES, type ModuleCode, type PanelProps } from "../modules";
 import { useSize } from "../screens/size";
 import { useTr } from "../screens/useTr";
@@ -31,6 +39,8 @@ interface Params {
   night: boolean;
   names: boolean;
   spin: boolean;
+  /** Donnée qui teinte les pays ; vide : aucune. */
+  layer: MeasureId | "";
 }
 const LAYERS = ["venues", "night", "names", "spin"] as const;
 function parse(raw: unknown): Params {
@@ -42,8 +52,20 @@ function parse(raw: unknown): Params {
     night: read("night", true),
     names: read("names", true),
     spin: read("spin", false),
+    layer: MEASURES.find((m) => m.id === given["layer"])?.id ?? "",
   };
 }
+/** Tout ce que la fiche d'un pays affiche, chaque source une seule fois. */
+const ALL_QUERIES: Query[] = [
+  ...new Map(
+    MEASURES.flatMap((m): readonly Query[] => m.queries).map((q) => [JSON.stringify(q), q]),
+  ).values(),
+];
+/** Les sources d'une mesure, dans l'ordre où elle les lit. */
+const sourcesOf = (m: Measure, all: readonly Source[]) =>
+  m.queries.flatMap((q) => all.find((s) => JSON.stringify(s.query) === JSON.stringify(q)) ?? []);
+const dateOf = (m: Measure, day: number) => (m.yearly ? String(yearOf(day)) : monthOf(day));
+
 type Choice = { kind: "country"; code: string } | { kind: "group"; id: GroupId } | null;
 
 const clock = (minute: number) =>
@@ -94,9 +116,41 @@ function Venues(props: { now: number; country?: string; onPick?: (code: string) 
   );
 }
 
+/** Derniers chiffres d'un pays ; un clic teinte le globe avec le même. */
+function Figures(props: {
+  figures: readonly { m: Measure; value: number; day: number }[];
+  layer: string;
+  onLayer: (id: string) => void;
+}) {
+  const tr = useTr();
+  const settings = useApp((s) => s.settings);
+  return (
+    <ul className="country-figures">
+      {props.figures.map(({ m, value, day }) => (
+        <li key={m.id}>
+          <button
+            aria-pressed={props.layer === m.id}
+            title={tr("Teinter le globe avec cette donnée|Shade the globe with this figure")}
+            onClick={() => props.onLayer(m.id)}
+          >
+            <span>{tr(m.name)}</span>
+            <b>
+              {formatNumber(value, settings, m.digits)} {m.unit}
+            </b>
+            <small>{dateOf(m, day)}</small>
+          </button>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
 function Card(props: {
   choice: Choice;
   now: number;
+  sources: readonly Source[];
+  layer: string;
+  onLayer: (id: string) => void;
   onPick: (code: string) => void;
   onClose: () => void;
 }) {
@@ -135,6 +189,17 @@ function Card(props: {
     );
   const country = BY_CODE.get(choice.code);
   const bank = bankOf(choice.code);
+  const figures = MEASURES.flatMap((m: Measure) => {
+    const end = last(m.read(sourcesOf(m, props.sources), choice.code));
+    return end ? [{ m, ...end }] : [];
+  });
+  const has = (id: MeasureId) => figures.some((f) => f.m.id === id);
+  /** Une fonction branchée ne se propose que si elle a quelque chose à dire de ce pays. */
+  const useful: Partial<Record<ModuleCode, boolean>> = {
+    INFLATION: has("inflation"),
+    BANQUES: has("policy"),
+    TAUX: choice.code === "US",
+  };
   return (
     <aside className="globe-card">
       <h3>
@@ -161,13 +226,60 @@ function Card(props: {
           )}
         </dl>
       )}
+      {figures.length > 0 && (
+        <Figures figures={figures} layer={props.layer} onLayer={props.onLayer} />
+      )}
       <Venues now={now} country={choice.code} />
       <div className="menu-list functions">
-        {ABOUT_COUNTRY.map((code) => (
-          <FunctionButton key={code} code={code} />
+        {ABOUT_COUNTRY.filter((code) => useful[code] ?? true).map((code) => (
+          <FunctionButton
+            key={code}
+            code={code}
+            params={MODULES.find((m) => m.code === code)?.country?.(choice.code)}
+          />
         ))}
       </div>
     </aside>
+  );
+}
+
+/** Échelle des teintes : les mêmes mélanges que sur le globe. */
+function Scale(props: { measure: Measure; drawn: Layer; small: boolean }) {
+  const { measure, drawn } = props;
+  const tr = useTr();
+  const settings = useApp((s) => s.settings);
+  const { low, middle, high } = drawn;
+  const signed = measure.colors === "signed";
+  const cells = Array.from({ length: 9 }, (_, i) => {
+    const part = i / 8;
+    const [ink, depth] = signed
+      ? [part < 0.5 ? "sell" : "buy", Math.abs(part - 0.5) * 2]
+      : ["accent", part];
+    return `color-mix(in srgb, var(--${ink}) ${Math.round(10 + 75 * depth)}%, var(--raised))`;
+  });
+  const write = (v: number) => formatNumber(v, settings, high - low < 8 ? 1 : 0);
+  return (
+    <figure className="scale" data-small={props.small}>
+      <figcaption>
+        {tr(measure.name)}, {measure.unit}
+      </figcaption>
+      <div aria-hidden="true">
+        {cells.map((background, i) => (
+          <i key={i} style={{ background }} />
+        ))}
+      </div>
+      <p>
+        <span>≤ {write(low)}</span>
+        <span>{write(middle)}</span>
+        <span>≥ {write(high)}</span>
+      </p>
+      {!props.small && (
+        <small>
+          {drawn.values.size}{" "}
+          {tr("pays ; sans teinte : pas de chiffre|countries; no shade: no figure")}
+        </small>
+      )}
+    </figure>
   );
 }
 
@@ -193,12 +305,23 @@ function Globe({ id, params: raw }: PanelProps) {
   const [hover, setHover] = useState<Hover | null>(null);
   const [wanted, setWanted] = useState("");
   const now = useMinute();
+  const settings = useApp((s) => s.settings);
   const selected = choice?.kind === "country" ? choice.code : null;
   const { venues, night, names, spin } = params;
+  const measure: Measure | undefined = MEASURES.find((m) => m.id === params.layer);
+  const sources = useSources(selected ? ALL_QUERIES : (measure?.queries ?? []));
+  const drawn = useMemo(() => {
+    const own = measure ? sourcesOf(measure, sources) : [];
+    return measure && own.length && own.every((s) => s.receivedMs) ? layer(measure, own) : null;
+  }, [measure, sources]);
+  const levels = drawn?.shades ?? null;
   const scene = useMemo(
-    (): Scene => ({ selected, venues, night, names, spin, levels: null }),
-    [selected, venues, night, names, spin],
+    (): Scene => ({ selected, venues, night, names, spin, levels }),
+    [selected, venues, night, names, spin, levels],
   );
+  const setLayer = (next: string) => saveParams(id, { ...params, layer: next });
+  const read = measure ? sourcesOf(measure, sources) : [];
+  const waiting = read.filter((s) => !s.receivedMs);
   const first = useRef(scene);
   useEffect(() => {
     const v = new GlobeView(ref.current!, first.current, {
@@ -218,6 +341,7 @@ function Globe({ id, params: raw }: PanelProps) {
     setChoice({ kind: "country", code });
     view?.fly(code);
   };
+  const pointed = hover?.code ? drawn?.values.get(hover.code) : undefined;
   const countries = useMemo(
     () =>
       COUNTRIES.map((c) => ({ code: c.code, name: countryName(c.code, language) })).sort((a, b) =>
@@ -272,6 +396,15 @@ function Globe({ id, params: raw }: PanelProps) {
             <option key={c.code} value={c.name} />
           ))}
         </datalist>
+        <Pick
+          label={tr("Donnée affichée sur le globe|Figure shown on the globe")}
+          value={params.layer}
+          options={[
+            ["", tr("Sans donnée|No figure")],
+            ...MEASURES.map((m) => [m.id, tr(m.name)] as const),
+          ]}
+          onChange={setLayer}
+        />
         {LAYERS.map((key) => (
           <button
             key={key}
@@ -330,12 +463,38 @@ function Globe({ id, params: raw }: PanelProps) {
               {hover.venue &&
                 ` · ${isOpen(hover.venue, now) ? tr("ouverte|open") : tr("fermée|closed")}`}
             </span>
+            {measure && drawn && (
+              <span>
+                {tr(measure.name)}{" "}
+                <b>
+                  {pointed
+                    ? `${formatNumber(pointed.value, settings, measure.digits)} ${measure.unit}`
+                    : "–"}
+                </b>
+                {pointed && ` · ${dateOf(measure, pointed.day)}`}
+              </span>
+            )}
           </div>
         )}
+        {measure && drawn && <Scale measure={measure} drawn={drawn} small={!place.ring} />}
+        {waiting.length > 0 && (
+          <figure className="scale">
+            {backend.engine
+              ? t.market.connecting(tr(ORIGINS[waiting[0]!.query.kind][0]))
+              : t.market.desktopOnly}
+          </figure>
+        )}
         {place.card && (
-          <Card choice={choice} now={now} onPick={go} onClose={() => setChoice(null)} />
+          <Card
+            {...{ choice, now, sources }}
+            layer={params.layer}
+            onLayer={(next) => setLayer(next === params.layer ? "" : next)}
+            onPick={go}
+            onClose={() => setChoice(null)}
+          />
         )}
       </div>
+      {sources.length > 0 && <Origins sources={selected ? sources : read} />}
     </div>
   );
 }

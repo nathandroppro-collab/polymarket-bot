@@ -145,6 +145,24 @@ try {
     "Sources de données",
   ]);
   const online = await market();
+  if (process.env.ORVANE_E2E_MARKET) {
+    // Statistiques officielles : la courbe des taux vient de deux organismes.
+    await command("taux");
+    const shown = () => js(`document.querySelector("[data-panel=TAUX]")?.textContent ?? ""`);
+    await until(
+      "courbe des taux",
+      async () => /Trésor américain, le \d/.test(await shown()),
+      60000,
+    );
+    const origins = await js(
+      `[...document.querySelectorAll("[data-panel=TAUX] .origins .quality")].map(e => e.textContent)`,
+    );
+    if (origins.length !== 2 || origins.some((o) => !o.startsWith("FIN DE JOUR")))
+      throw new Error(`Origine des taux : ${origins}`);
+    console.log(`  ok  taux officiels : ${origins.join(" ; ")}`);
+    await capture("taux");
+    await keys([["Control"], "w"]);
+  }
   await command("espace or");
   await same(
     "nouvel espace actif",

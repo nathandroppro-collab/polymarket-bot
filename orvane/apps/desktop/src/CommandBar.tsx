@@ -3,6 +3,8 @@ import { commands, execute } from "./commands/run";
 import { score } from "./commands/search";
 import { focusActivePanel } from "./dock";
 import type { Dictionary } from "./i18n";
+import { COUNTRIES } from "./globe/countries";
+import { areaName } from "./macro/areas";
 import { findSymbol, parseMarketArgs } from "./market/instruments";
 import { app, useApp, useT } from "./state";
 
@@ -13,7 +15,13 @@ interface Suggestion {
   ready: boolean;
 }
 
-function suggest(text: string, t: Dictionary, workspaces: string[], history: string[]) {
+function suggest(
+  text: string,
+  t: Dictionary,
+  language: "fr" | "en",
+  workspaces: string[],
+  history: string[],
+) {
   const query = text.trim();
   if (!query) {
     const recent = history.slice(0, 5).map((line) => ({ line, label: t.recent, ready: true }));
@@ -40,6 +48,20 @@ function suggest(text: string, t: Dictionary, workspaces: string[], history: str
           ready: true,
           rank,
         });
+      continue;
+    }
+    if (args && c.country && rank === 100) {
+      for (const { code } of COUNTRIES) {
+        const name = areaName(code, language);
+        const match = score(args, [code], name);
+        if (match)
+          ranked.push({
+            line: `${c.code} ${name}`,
+            label: t.title[c.code],
+            ready: true,
+            rank: match,
+          });
+      }
       continue;
     }
     if (args && !(c.takesArgs && rank === 100)) continue;
@@ -72,7 +94,7 @@ function suggest(text: string, t: Dictionary, workspaces: string[], history: str
 export function CommandBar({ initial }: { initial: string }) {
   const t = useT();
   const workspaces = useApp((s) => s.workspaces);
-  const history = useApp((s) => s.settings.history);
+  const { history, language } = useApp((s) => s.settings);
   const [text, setText] = useState(initial);
   const [index, setIndex] = useState(0);
   const [message, setMessage] = useState<string | null>(null);
@@ -82,6 +104,7 @@ export function CommandBar({ initial }: { initial: string }) {
   const items: Suggestion[] = suggest(
     text,
     t,
+    language,
     workspaces.map((w) => w.name),
     history,
   );

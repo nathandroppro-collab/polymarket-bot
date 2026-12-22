@@ -129,14 +129,19 @@ function scatter(lands: Land[]): Pick<World, "far" | "near"> {
   return { far: spiral(16_000), near: spiral(70_000) };
 }
 
+/** Teinte d'un pays : la couleur dit le signe, l'intensité la grandeur, de 0 à 1. */
+export interface Shade {
+  ink: "accent" | "buy" | "sell";
+  part: number;
+}
 export interface Scene {
   selected: string | null;
   venues: boolean;
   night: boolean;
   names: boolean;
   spin: boolean;
-  /** Teinte de 0 à 1 par pays ; `null` : carte sans donnée. */
-  levels: ReadonlyMap<string, number> | null;
+  /** `null` : carte sans donnée. */
+  levels: ReadonlyMap<string, Shade> | null;
 }
 export interface Frame {
   x: number;
@@ -395,6 +400,7 @@ export class GlobeView {
       muted: ink("muted"),
       accent: ink("accent"),
       buy: ink("buy"),
+      sell: ink("sell"),
     };
     const path = geoPath(this.projection, ctx);
     const radius = Math.min(frame.radius, frame.radius * this.zoom);
@@ -434,7 +440,7 @@ export class GlobeView {
       if (scene.levels)
         for (const l of earth.lands) {
           const level = l.code ? scene.levels.get(l.code) : undefined;
-          if (level !== undefined) fill(l.shape, colors.accent, 0.1 + 0.75 * level);
+          if (level) fill(l.shape, colors[level.ink], 0.1 + 0.75 * level.part);
         }
       if (!scene.levels) this.paintDots(earth, scene.night ? vector(sun) : null, colors);
       line(earth.borders, colors.muted, 1, 0.4);
@@ -442,14 +448,15 @@ export class GlobeView {
     if (scene.night) {
       const night: Point = [sun[0] > 0 ? sun[0] - 180 : sun[0] + 180, -sun[1]];
       const dark = geoCircle().center(night).radius(90)();
-      fill(dark, colors.ground, 0.32);
+      // Assombrir la moitié du globe fausserait la lecture des teintes : le trait suffit.
+      if (!scene.levels) fill(dark, colors.ground, 0.32);
       line(dark, colors.accent, 1, 0.55);
     }
     const chosen = earth?.lands.find((l) => l.code !== null && l.code === scene.selected);
     const over = earth?.lands.find((l) => l.code !== null && l.code === this.hover?.code);
     if (over) fill(over.shape, colors.text, 0.12);
     if (chosen) {
-      fill(chosen.shape, colors.accent, 0.28);
+      if (!scene.levels) fill(chosen.shape, colors.accent, 0.28);
       line(chosen.shape, colors.accent, 1.6);
     }
     const taken: [number, number, number, number][] = [];

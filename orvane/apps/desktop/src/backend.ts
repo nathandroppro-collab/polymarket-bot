@@ -3,6 +3,7 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 import type { SerializedDockview } from "dockview-react";
 import type { ViewRequest } from "./market/frame";
 import type { MarketStatus } from "./market/status";
+import type { Page, Query as StatisticsQuery } from "./macro/source";
 import type { Answers, Query } from "./options/source";
 
 export interface Workspace {
@@ -55,6 +56,8 @@ export interface Backend {
   marketStatus(): Promise<MarketStatus | null>;
   /** Options de Deribit ; `null` : aucun moteur. */
   options(query: Query): Promise<Answers[keyof Answers] | null>;
+  /** Statistiques officielles ; `known` : heure de la réponse déjà affichée. */
+  statistics(query: StatisticsQuery, known: number): Promise<Page | null>;
   channelBenchmark(blocks: number, blockBytes: number): Promise<ChannelResult | null>;
   toggleFullscreen(): Promise<void>;
   beforeClose(flush: () => Promise<void>): Promise<void>;
@@ -81,6 +84,7 @@ const desktop: Backend = {
     new Float64Array(await invoke<ArrayBuffer>("market_frame", { views })),
   marketStatus: () => invoke("market_status"),
   options: (query) => invoke("options", { query }),
+  statistics: (query, known) => invoke("statistics", { query, known }),
   async channelBenchmark(blocks, blockBytes) {
     const channel = new Channel<ArrayBuffer>();
     let received = 0;
@@ -152,6 +156,7 @@ function served(): Backend {
       new Float64Array(await (await send("market_frame", views)).arrayBuffer()),
     marketStatus: () => call("market_status"),
     options: (query) => call("options", query),
+    statistics: (query, known) => call("statistics", { query, known }),
     channelBenchmark: () => Promise.resolve(null),
     toggleFullscreen,
     beforeClose(flush) {
@@ -191,6 +196,7 @@ function browserBackend(): Backend {
   const localStorage = browserStorage();
   const engine = testData ? import("./market/testData") : Promise.resolve(null);
   const desk = testData ? import("./options/testData") : Promise.resolve(null);
+  const statistics = testData ? import("./macro/testData") : Promise.resolve(null);
   type Db = Omit<Loaded, "quarantined"> & { nextId: number };
   const read = (): Db => {
     const text = localStorage.getItem(KEY);
@@ -270,6 +276,7 @@ function browserBackend(): Backend {
     marketFrame: async (views) => (await engine)?.frame(views) ?? null,
     marketStatus: async () => (await engine)?.status() ?? null,
     options: async (query) => (await desk)?.options(query) ?? null,
+    statistics: async (query, known) => (await statistics)?.statistics(query, known) ?? null,
     channelBenchmark: () => Promise.resolve(null),
     toggleFullscreen,
     beforeClose(flush) {

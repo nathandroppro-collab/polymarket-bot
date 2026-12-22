@@ -4,7 +4,6 @@ const MOVES =
   "Dernier|Last:n2@500;Var.|Chg:c2@5;Var. %|Chg %:p2;Semaine|Week:p2@3;Année|YTD:p1@14;30 jours|30 days:spark";
 const COUNTRIES =
   "États-Unis|United States;Zone euro|Euro area;Royaume-Uni|United Kingdom;Japon|Japan;Chine|China;Canada;Suisse|Switzerland;Australie|Australia";
-const MATURITIES = "1M;3M;6M;1A|1Y;2A|2Y;3A|3Y;5A|5Y;7A|7Y;10A|10Y;20A|20Y;30A|30Y";
 const CURRENCIES = "USD;EUR;GBP;JPY;CHF;AUD;CAD;NZD";
 const STRIKES =
   "−10 %|−10%;−7,5 %|−7.5%;−5 %|−5%;−2,5 %|−2.5%;0 %|0%;+2,5 %|+2.5%;+5 %|+5%;+7,5 %|+7.5%;+10 %|+10%";
@@ -454,73 +453,6 @@ export const SCREENS: readonly Screen[] = [
             "Série|Series;Source:t@FRED,BCE,Eurostat;Fréquence|Frequency:t@Mensuelle,Trimestrielle;Dernière valeur|Latest:n2@100;Date:date",
             "Emploi non agricole|Nonfarm payrolls;Masse monétaire M2|M2 money supply;Ventes au détail|Retail sales;Production industrielle|Industrial production;Confiance|Confidence",
           ),
-        ),
-      ),
-    ],
-  },
-  {
-    code: "BANQUES",
-    aliases: ["CENTRALBANKS", "FED", "BCE"],
-    needs:
-      "Sites officiels des banques centrales ; futures de taux pour les probabilités|Official central bank sites; rate futures for probabilities",
-    phase: 7,
-    note: "Probabilités déduites des futures : la méthode sera affichée avec le résultat.|Probabilities derived from futures: the method will be shown with the result.",
-    tabs: [
-      tab(
-        "Taux directeurs|Policy rates",
-        row(
-          2,
-          table(
-            "Banques centrales|Central banks",
-            "Banque|Bank;Taux|Rate:n2@3;Dernière décision|Last move:c2@0.25;Date:date;Prochaine réunion|Next meeting:date;Baisse|Cut:part;Statu quo|Hold:part;Hausse|Hike:part",
-            "Fed;BCE|ECB;Banque d'Angleterre|Bank of England;Banque du Japon|Bank of Japan;BNS|SNB;Banque du Canada|Bank of Canada;RBA",
-          ),
-        ),
-        row(
-          2,
-          plot(
-            "Trajectoire attendue du taux|Expected rate path",
-            "Fed;BCE|ECB;Banque d'Angleterre|Bank of England",
-            { x: "Réunion 1|Meeting 1;2;3;4;5;6;7;8", around: 3.5, digits: 2, unit: "%" },
-          ),
-          news("Discours et communiqués|Speeches and statements"),
-        ),
-      ),
-    ],
-  },
-  {
-    code: "TAUX",
-    aliases: ["RATES", "COURBE"],
-    needs: "Trésor américain, BCE et FRED (publics)|US Treasury, ECB and FRED (public)",
-    phase: 7,
-    tabs: [
-      tab(
-        "Courbes|Curves",
-        row(
-          3,
-          plot(
-            "Courbe des taux souverains|Sovereign yield curve",
-            "États-Unis|United States;Allemagne|Germany;France;Japon|Japan",
-            { x: MATURITIES, around: 3.5, digits: 2, unit: "%" },
-          ),
-          plot(
-            "Courbe américaine dans le temps|US curve over time",
-            "Aujourd'hui|Today;Il y a un mois|One month ago;Il y a un an|One year ago",
-            { x: MATURITIES, around: 4, digits: 2, unit: "%" },
-          ),
-        ),
-        row(
-          2,
-          table(
-            "Rendements|Yields",
-            "Pays|Country;2A|2Y:n2@3;5A|5Y:n2@3;10A|10Y:n2@3;30A|30Y:n2@4;Pente 2-10|2s10s:c0@40;Écart Bund|Bund spread:c0@80;Var. jour, pb|Day chg, bp:c1@4;Taux réel 10A|10Y real:n2@1",
-            "États-Unis|United States;Allemagne|Germany;France;Italie|Italy;Espagne|Spain;Royaume-Uni|United Kingdom;Japon|Japan",
-          ),
-          plot("Pente américaine 2-10 ans, points de base|US 2s10s slope, basis points", "2-10", {
-            style: "area",
-            around: 40,
-            digits: 0,
-          }),
         ),
       ),
     ],

@@ -5,3 +5,5 @@ pnpm-lock.yaml
 **/gen
 test-results
 playwright-report
+# Extraits bruts des sources : gardés tels que reçus.
+**/samples

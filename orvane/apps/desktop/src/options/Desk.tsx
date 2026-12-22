@@ -139,6 +139,7 @@ export function Desk(props: {
           </span>
         )}
         {props.controls}
+        <Tag read={read} estimated={props.estimated ?? false} />
         {props.positions && (
           <span
             className="quality"
@@ -150,7 +151,6 @@ export function Desk(props: {
             {t.quality.delayed} · {tr("positions d'il y a 8 h|open interest from 8 h ago")}
           </span>
         )}
-        <Tag read={read} estimated={props.estimated ?? false} />
       </div>
       {props.note && (
         <p className="needs" title={tr(props.note)}>

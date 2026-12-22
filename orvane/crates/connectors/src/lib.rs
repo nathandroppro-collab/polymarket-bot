@@ -3,6 +3,7 @@
 
 pub mod binance;
 pub mod deribit;
+pub mod official;
 mod sync;
 
 use std::time::Duration;

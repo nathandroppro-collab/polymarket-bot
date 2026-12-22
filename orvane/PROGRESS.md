@@ -1,8 +1,50 @@
 # État réel du projet
 
+## Taux, inflation et pays — 22 décembre 2026
+
+Suite de la demande « plus comme Trade Sider, Bloomberg et Andra ». Le menu compte **161 fonctions** : 54 utilisables et 107 qui attendent une source.
+
+### Ce qui fonctionne
+
+- **`BANQUES`** : fourchette et taux effectif de la Fed, réunions passées et à venir, probabilités, taux directeurs et taux réels de 49 banques centrales, comparaison de quatre zones.
+- **`TAUX`** : courbe du Trésor américain comparée à une semaine, un mois et un an ; histoire depuis 1962 ; écarts et inversions ; relief.
+- **`REELS`** : taux réels et inflation attendue. **`MONETAIRE`** : SOFR, EFFR, volumes, tension, prises en pension.
+- **`PROBAS`** : décisions attendues de 17 banques centrales, d'après Polymarket.
+- **`INFLATION`** : 63 zones, mois par mois. **`PAYS`** : fiche, chiffres annuels, comparaison. `PAYS Japon` ouvre directement le pays.
+- **`GLOBE`** : onze données teintent les pays ; la fiche d'un pays donne ses derniers chiffres et ouvre les fonctions sur ce pays.
+- **Graphique historique** : zoom à la molette, glissement, périodes d'un mois à toute l'histoire, même jour visé sur toutes les courbes.
+
+Sources, calculs et limites : décision 0011.
+
+### Défauts trouvés et corrigés
+
+- Une variation sur un an ou sur trois mois pouvait comparer à un mois trop ancien quand le mois est court (30 avril, 28 février). Trouvé par un test avant toute publication.
+- Le taux réel affiché dans le tableau et celui de la courbe ne finissaient pas au même jour.
+
+### Tests
+
+| Suite                         | Résultat                                                                            |
+| ----------------------------- | ----------------------------------------------------------------------------------- |
+| Rust                          | 114 réussis, clippy sans avertissement                                              |
+| Unitaires TypeScript          | 146 réussis                                                                         |
+| Interface dans Chromium       | 54 réussis                                                                          |
+| Application installée, Linux  | réussi sur le marché réel ; courbe des taux lue au Trésor et à la Fed               |
+| `orvane-web` dans Chromium    | réussi sur le marché réel ; fiche de la France lue à la BRI et à la Banque mondiale |
+| Rendements, Trésor contre Fed | 2 662 comparés, tous identiques                                                     |
+| `pnpm audit` et `cargo audit` | aucune faille connue ; les 4 mêmes avertissements « non maintenu »                  |
+
+Les 21 fichiers officiels se lisent en 6 secondes la première fois. Le BLS, lui, n'a pas répondu : son quota du jour était atteint pour cette adresse.
+
+### Limites
+
+- Les probabilités viennent de parieurs. Aucune source gratuite des contrats à terme sur les fed funds n'a été trouvée.
+- La BRI donne le taux directeur avec quelques jours de retard ; seule la Fed est lue chaque matin.
+- Les chiffres de la Banque mondiale sont annuels, et la dette publique y manque pour plusieurs pays ; celle de la BRI passe devant quand elle existe.
+- Pas encore branchés : devises, positions CFTC, liquidité, adjudications, crédit, discours, agenda économique, emploi.
+
 ## Options, globe, heatmap et order flow — 22 décembre 2026
 
-Demandes de l'utilisateur après la phase 2. Le menu compte maintenant **161 fonctions** : 47 utilisables et 114 qui attendent une source.
+Demandes de l'utilisateur après la phase 2.
 
 ### Ce qui fonctionne
 
@@ -43,7 +85,6 @@ Un essai du graphique échouait à certaines heures de la journée : la ligne du
 
 - Le flux d'options commence 24 heures avant l'ouverture de l'écran ; il n'est pas enregistré.
 - `GEX` et `GRECS` reposent sur une hypothèse choisie par l'utilisateur, `DISTRIB` sur un lissage : ils sont `ESTIMÉ`.
-- Le globe n'affiche encore aucune valeur économique par pays.
 - Aucune de ces mesures n'a été faite avec une carte graphique.
 
 ## Phase 2 : order flow — 22 décembre 2026

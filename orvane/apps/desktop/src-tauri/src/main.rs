@@ -69,6 +69,7 @@ fn main() {
             commands::market_frame,
             commands::market_status,
             commands::options,
+            commands::statistics,
             commands::diagnostics,
             commands::uptime_ms,
             commands::channel_benchmark,

@@ -2,7 +2,7 @@
 
 Terminal de marché de bureau, mono-utilisateur. Le cahier des charges est dans [SPEC.md](SPEC.md), l'état réel dans [PROGRESS.md](PROGRESS.md), la suite dans [ROADMAP.md](ROADMAP.md).
 
-La version actuelle montre l'interface complète. Les données réelles couvrent Bitcoin et Ether : marché au comptant, en direct de Binance, et options, en direct de Deribit. Les autres écrans attendent leur source et l'annoncent. Les données sont publiques et gratuites, sans clé ni compte. **Aucun ordre ne peut être passé.**
+La version actuelle montre l'interface complète. Les données réelles couvrent Bitcoin et Ether (marché au comptant de Binance et options de Deribit, en direct), les taux, l'inflation et les économies de chaque pays (statistiques officielles). Les autres écrans attendent leur source et l'annoncent. Les données sont publiques et gratuites, sans clé ni compte. **Aucun ordre ne peut être passé.**
 
 ## Utiliser
 
@@ -18,7 +18,10 @@ Choisis une fonction dans le menu de gauche ou sur le globe, tape une commande n
 | `BTC SIGFLUX`            | Liste des signaux d'order flow                                      |
 | `OPTIONS`, `VOL`, `GEX`  | Chaîne d'options, volatilité implicite, exposition au gamma         |
 | `FLUX`                   | Transactions d'options, stratégies reconnues                        |
-| `GLOBE`                  | Pays, banques centrales, bourses ouvertes, accès aux fonctions      |
+| `GLOBE`                  | Pays, bourses ouvertes, onze données à afficher sur la carte        |
+| `PAYS Japon`             | Fiche d'un pays ; `INFLATION Japon` fait de même                    |
+| `BANQUES`, `PROBAS`      | Banques centrales, probabilités de leurs prochaines décisions       |
+| `TAUX`, `REELS`          | Courbe des taux américains depuis 1962, taux réels                  |
 | `STRAT`, `OBLIG`, `VALO` | Calculs d'options, d'obligation et de valorisation                  |
 | `RISQUE`, `JOURNAL`      | Taille de position, journal de trading                              |
 | `SOURCES`                | État réel de la source : délai, coupures, pertes                    |
@@ -75,14 +78,14 @@ Sous Linux sans écran : `apps/desktop/e2e/linux.sh`.
 
 ## Où sont les données
 
-Les espaces de travail et les réglages sont dans `orvane.db`, dans le dossier de données de l'application. Le marché est enregistré en Parquet dans le sous-dossier `marche`, avec une limite de 50 Go par défaut. La commande `DIAG` affiche le chemin exact. La variable `ORVANE_DATA_DIR` permet d'en choisir un autre.
+Les espaces de travail et les réglages sont dans `orvane.db`, dans le dossier de données de l'application. Le marché est enregistré en Parquet dans le sous-dossier `marche`, avec une limite de 50 Go par défaut. Les statistiques officielles déjà lues sont dans `officiel`. La commande `DIAG` affiche le chemin exact. La variable `ORVANE_DATA_DIR` permet d'en choisir un autre.
 
 ## Mesurer
 
 - `cargo run --release -p orvane-recorder --example soak -- <minutes> <dossier>` compare le carnet et les barres à ceux de la bourse.
 - `cargo run --release -p orvane-engine --example throughput -- <dossier vide>` mesure le débit du moteur sur des événements fabriqués.
 - `cargo run --release -p orvane-recorder --example repeat -- <sortie> <dossier>...` prépare 24 heures de carnet en répétant de vrais enregistrements, pour mesurer la heatmap.
-- `cargo run --release -p orvane-connectors --example options` contrôle les options réelles de Deribit.
+- `cargo run --release -p orvane-connectors --example options` contrôle les options réelles de Deribit ; `--example official`, les statistiques officielles.
 - `node apps/desktop/e2e/endurance.mjs <programme> <minutes> <dossier>` relève les mesures de l'application installée (Linux).
 - L'adresse `?donnees-de-test`, dans un navigateur seulement, affiche des données fabriquées sous un bandeau permanent « DONNÉES DE TEST ».
 

@@ -40,8 +40,8 @@ import {
 import { useOptions, type Contract, type Print } from "../options/source";
 import { Bubbles, ChainTable, ORIGIN_NAMES, Tape } from "../options/views";
 import { saveParams } from "../dock";
-import { Content, Line, Section } from "../screens/Screen";
-import { facts, matrix, plot, surface, table, type Block, type BlockData } from "../screens/model";
+import { Line, Put, Section } from "../screens/Screen";
+import { facts, matrix, plot, surface, table } from "../screens/model";
 import { useTr } from "../screens/useTr";
 import { useApp } from "../state";
 
@@ -60,15 +60,6 @@ function useDesk(props: PanelProps) {
   return { id: props.id, params, change, settings, tr, date, number, short };
 }
 type Use = ReturnType<typeof useDesk>;
-
-/** Un bloc et son contenu. */
-function Put(props: { block: Block; data: BlockData; width?: number }) {
-  return (
-    <Section title={props.block.title} width={props.width ?? 1}>
-      <Content block={props.block} data={props.data} />
-    </Section>
-  );
-}
 
 function ExpiryPick(props: {
   use: Use;
@@ -1237,7 +1228,7 @@ function FluxPanel(props: PanelProps) {
       params={params}
       read={{ chain, trades }}
       tabs={["Transactions|Trades", "Carte|Map", "Cumul|Cumulative", "Contrats|Contracts"]}
-      positions={params.tab === 3}
+      positions={params.tab === 0 || params.tab === 3}
       controls={
         <>
           <Pick

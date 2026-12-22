@@ -57,7 +57,9 @@ export function Plot({
   let decimals = 0;
   while (decimals < 6 && Math.abs(step * 10 ** decimals - Math.round(step * 10 ** decimals)) > 1e-6)
     decimals += 1;
-  const every = Math.max(1, Math.ceil(x.length / Math.max(1, w / 84)));
+  // Une échéance est courte, une date est longue : chacune prend la place qu'il lui faut.
+  const label = Math.max(44, 14 + 7.2 * Math.max(0, ...x.map((name) => name.length)));
+  const every = Math.max(1, Math.ceil(x.length / Math.max(1, w / label)));
   // Une date est longue : la première est décalée pour tenir dans le cadre.
   const shift = block.x ? 0 : every >> 1;
   const number = (v: number) =>
@@ -478,7 +480,7 @@ export function Surface({
   const [low, high] = known.length ? [Math.min(...known), Math.max(...known)] : [0, 1];
   // La teinte s'arrête au 95e centile : une seule pointe n'éteint pas le reste.
   const bright = [...known].sort((a, b) => a - b)[Math.floor(known.length * 0.95)] ?? high;
-  const size = Math.min(width * 0.7, height * 1.35);
+  const size = Math.min(width * 0.62, height * 1.35);
   const place = (r: number, c: number, z: number): [number, number] => {
     const [a, b] = [c / (columns - 1) - 0.5, r / (rows - 1) - 0.5];
     const [sin, cos] = [Math.sin(turn), Math.cos(turn)];

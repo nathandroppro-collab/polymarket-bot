@@ -1,0 +1,7 @@
+FREQ,EER_TYPE,EER_BASKET,REF_AREA,UNIT_MEASURE,TIME_FORMAT,COLLECTION,TITLE_TS,TIME_PERIOD,OBS_VALUE,OBS_STATUS,OBS_CONF,OBS_PRE_BREAK
+D,N,B,BE,882,,A,Belgium - Nominal - Broad (64 economies),2025-06-01,NaN,H,F,
+D,N,B,BE,882,,A,Belgium - Nominal - Broad (64 economies),2025-06-02,103.1,A,F,
+D,N,B,BE,882,,A,Belgium - Nominal - Broad (64 economies),2026-12-15,101.74,A,F,
+D,N,B,JP,882,,A,Japan - Nominal - Broad (64 economies),2025-06-01,NaN,H,F,
+D,N,B,JP,882,,A,Japan - Nominal - Broad (64 economies),2025-06-02,77.73,A,F,
+D,N,B,JP,882,,A,Japan - Nominal - Broad (64 economies),2026-12-15,68.67,A,F,

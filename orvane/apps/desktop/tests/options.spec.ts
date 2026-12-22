@@ -42,7 +42,7 @@ test("les écrans d'options calculent sans valeur absurde, dans chaque onglet", 
     await command(page, code);
     const desk = panel(page, code);
     await expect(desk.locator(".blocks").first()).toBeVisible();
-    await expect(desk.locator(".quality").last()).toContainText("TEST");
+    await expect(desk.locator(".quality").first()).toContainText("TEST");
     const tabs = desk.getByRole("tab");
     for (let i = 0; i < Math.max(1, await tabs.count()); i++) {
       if (await tabs.count()) await tabs.nth(i).click();
@@ -74,6 +74,11 @@ test("les positions ouvertes sont dites en retard, sur les écrans qui les utili
     .getByLabel("Hypothèse")
     .selectOption({ label: "Hypothèse : flux de 24 h" });
   await expect(late("GEX")).toHaveCount(0);
+  // Le flux montre « Vol. / OI » dans la liste, pas sur la carte.
+  await command(page, "FLUX");
+  await expect(late("FLUX")).toBeVisible();
+  await panel(page, "FLUX").getByRole("tab", { name: "Carte" }).click();
+  await expect(late("FLUX")).toHaveCount(0);
 });
 
 test("le flux d'options se filtre, et le réglage survit au rechargement", async ({ page }) => {

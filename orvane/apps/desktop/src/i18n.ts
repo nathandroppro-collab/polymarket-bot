@@ -495,6 +495,7 @@ const fr = {
     NAME_TAKEN: "Un espace porte déjà ce nom.",
     WORKSPACE_NOT_FOUND: "Cet espace n'existe plus.",
     MARKET_ARGS: "Écris un symbole (BTC, ETH) et une période (1m, 5m, 15m, 1h, 4h, 1d).",
+    COUNTRY_ARGS: "Écris le nom d'un pays, ou son code à deux lettres (FR, JP).",
     LAST_WORKSPACE: "Il faut garder au moins un espace.",
   } as Record<string, string>,
   actions: {
@@ -1001,6 +1002,7 @@ const en: Dictionary = {
     NAME_TAKEN: "Another workspace has this name.",
     WORKSPACE_NOT_FOUND: "This workspace no longer exists.",
     MARKET_ARGS: "Write a symbol (BTC, ETH) and an interval (1m, 5m, 15m, 1h, 4h, 1d).",
+    COUNTRY_ARGS: "Write a country's name, or its two-letter code (FR, JP).",
     LAST_WORKSPACE: "At least one workspace must remain.",
   },
   actions: {

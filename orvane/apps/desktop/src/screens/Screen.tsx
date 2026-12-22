@@ -66,7 +66,16 @@ function Value({ kind, cell }: { kind: Kind; cell: Cell | undefined }) {
   }
 }
 
-function Table({ block, rows }: { block: TableBlock; rows: Cell[][] | null }) {
+/** Lignes à choisir : un clic, ou Entrée sur le premier libellé. */
+export interface RowPick {
+  on: (row: Cell[]) => void;
+  is: (row: Cell[]) => boolean;
+  /** Couleur de la courbe qui représente cette ligne ailleurs dans l'écran. */
+  color?: (row: Cell[]) => string | undefined;
+}
+
+function Table(props: { block: TableBlock; rows: Cell[][] | null; pick?: RowPick | undefined }) {
+  const { block, rows, pick } = props;
   const language = useApp((s) => s.settings.language);
   const t = useT();
   const [order, setOrder] = useState<{ column: number; down: boolean } | null>(null);
@@ -139,10 +148,24 @@ function Table({ block, rows }: { block: TableBlock; rows: Cell[][] | null }) {
           </thead>
           <tbody>
             {shown.map((r, i) => (
-              <tr key={i}>
+              <tr
+                key={i}
+                {...(pick && {
+                  className: "choice",
+                  "aria-selected": pick.is(r),
+                  onClick: () => pick.on(r),
+                })}
+              >
                 {columns.map((c, k) => (
                   <td key={c.label} className={isNumber(c.kind) ? "num" : ""}>
-                    <Value kind={c.kind} cell={r[k]} />
+                    {pick && k === 0 ? (
+                      <button>
+                        {pick.color && <i style={{ background: pick.color(r) ?? "transparent" }} />}
+                        <Value kind={c.kind} cell={r[k]} />
+                      </button>
+                    ) : (
+                      <Value kind={c.kind} cell={r[k]} />
+                    )}
                   </td>
                 ))}
               </tr>
@@ -174,11 +197,18 @@ function News({ items }: { items: Extract<BlockData, { type: "news" }>["items"] 
   );
 }
 
-export function Content({ block, data }: { block: Block; data: BlockData | null }) {
+export function Content(props: {
+  block: Block;
+  data: BlockData | null;
+  pick?: RowPick | undefined;
+}) {
+  const { block, data } = props;
   const language = useApp((s) => s.settings.language);
   switch (block.type) {
     case "table":
-      return <Table block={block} rows={data?.type === "table" ? data.rows : null} />;
+      return (
+        <Table block={block} rows={data?.type === "table" ? data.rows : null} pick={props.pick} />
+      );
     case "plot":
       return <Plot block={block} data={data?.type === "plot" ? data : null} />;
     case "matrix":
@@ -226,6 +256,20 @@ export function Section(props: { title: Text; width?: number; children: ReactNod
       <h3>{tr(props.title, language)}</h3>
       {props.children}
     </section>
+  );
+}
+
+/** Un bloc et son contenu, dans une rangée. */
+export function Put(props: {
+  block: Block;
+  data: BlockData | null;
+  width?: number;
+  pick?: RowPick;
+}) {
+  return (
+    <Section title={props.block.title} width={props.width ?? 1}>
+      <Content block={props.block} data={props.data} pick={props.pick} />
+    </Section>
   );
 }
 

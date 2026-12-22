@@ -8,9 +8,11 @@ publish.workspace = true
 [dependencies]
 orvane-core.workspace = true
 crossbeam-channel.workspace = true
+csv = "1.4"
 fastrand = "2"
 futures-util = { version = "0.3", features = ["sink"] }
-reqwest = { version = "0.13", features = ["json", "query"] }
+quick-xml = { version = "0.42", features = ["serialize"] }
+reqwest = { version = "0.13", features = ["gzip", "json", "query"] }
 reqwest-websocket = "0.6"
 serde.workspace = true
 serde_json = { workspace = true, features = ["raw_value"] }

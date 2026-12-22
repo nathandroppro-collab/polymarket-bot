@@ -1,6 +1,8 @@
 use std::sync::MutexGuard;
 
-use orvane_engine::{Answer, Query, Recording, Status, View};
+use orvane_engine::{
+    Answer, Page as StatisticsPage, Query, Recording, StatisticsQuery, Status, View,
+};
 use orvane_storage::{State as StoredState, Store, Workspace};
 use serde::Serialize;
 use serde_json::Value;
@@ -66,6 +68,16 @@ pub async fn market_status(app: State<'_, App>) -> Reply<Status> {
 #[tauri::command]
 pub async fn options(app: State<'_, App>, query: Query) -> Reply<Answer> {
     Ok(app.engine.options(query).await)
+}
+
+/// Statistiques officielles ; `known` : heure de la réponse déjà affichée.
+#[tauri::command]
+pub async fn statistics(
+    app: State<'_, App>,
+    query: StatisticsQuery,
+    known: f64,
+) -> Reply<StatisticsPage> {
+    Ok(app.engine.statistics(query, known).await)
 }
 
 #[tauri::command]

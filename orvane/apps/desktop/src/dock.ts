@@ -249,22 +249,32 @@ export function flush(): Promise<void> {
   return queue;
 }
 
-/** Rejoint le panneau qui montre déjà ce qui est demandé, ou l'ouvre. */
-export function openPanel(code: ModuleCode, wanted: Partial<MarketParams> = {}): void {
+/**
+ * Rejoint le panneau qui montre déjà ce qui est demandé, ou l'ouvre. Pour un écran sans
+ * instrument, `wanted` porte ses propres réglages : le pays d'une fiche, par exemple.
+ */
+export function openPanel(code: ModuleCode, wanted: object = {}): void {
   if (!dock) return;
+  const market = isMarket(code);
+  const asked: Partial<MarketParams> = market ? wanted : {};
   const existing = dock.panels.find((p) => {
     const params = parseParams(p.params);
-    const same = (key: "symbol" | "interval") => !wanted[key] || wanted[key] === params[key];
+    const same = (key: "symbol" | "interval") => !asked[key] || asked[key] === params[key];
     return codeOf(p) === code && same("symbol") && (!TIMED.includes(code) || same("interval"));
   });
   if (existing) {
+    if (!market && Object.keys(wanted).length)
+      saveParams(existing.id, { ...existing.params, ...wanted });
     if (dock.hasMaximizedGroup() && !existing.api.isMaximized()) dock.exitMaximizedGroup();
     existing.api.setActive();
   } else {
     let id: string = code;
     for (let n = 2; dock.getPanel(id); n++) id = `${code}-${n}`;
-    const params = isMarket(code) ? { params: { ...parseParams(wanted) } } : {};
-    dock.addPanel({ id, component: code, title: dictionary().title[code], ...params });
+    const params = market ? { ...parseParams(wanted) } : { ...wanted };
+    dock.addPanel({
+      ...{ id, component: code, title: dictionary().title[code] },
+      ...(Object.keys(params).length && { params }),
+    });
     retitlePanels();
   }
   focusActivePanel();

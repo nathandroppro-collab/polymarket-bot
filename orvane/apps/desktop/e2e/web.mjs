@@ -78,6 +78,16 @@ try {
     assert.match(await chain.textContent(), /Deribit/);
     assert.match(await row.textContent(), /\d/);
     await page.keyboard.press("Control+w");
+    // Les statistiques viennent des organismes officiels, avec leur date.
+    await page.keyboard.press("Control+k");
+    await page.locator(".command input").fill("PAYS France");
+    await page.keyboard.press("Enter");
+    const country = page.locator("[data-panel=PAYS]");
+    await country.locator("dd").first().waitFor({ timeout: 60_000 });
+    assert.match(await country.textContent(), /Banque mondiale/);
+    assert.match(await country.locator("dd").first().textContent(), /\d/);
+    console.log("statistiques :", await country.locator(".origins .quality").first().textContent());
+    await page.keyboard.press("Control+w");
   }
 
   // Une fenêtre ouverte se retrouve après un redémarrage du serveur.

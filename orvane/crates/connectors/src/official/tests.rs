@@ -1,0 +1,159 @@
+use super::*;
+
+fn every_query() -> Vec<Query> {
+    let world = |i: &str| Query::World {
+        indicator: i.into(),
+    };
+    let mut all = vec![
+        Query::Yields,
+        Query::Curve {
+            year: civil(today()).0,
+            real: false,
+        },
+        Query::Curve {
+            year: 2003,
+            real: true,
+        },
+        Query::Currencies,
+        Query::Money,
+        Query::Balance,
+        Query::Overnight,
+        Query::Policy,
+        Query::Prices,
+        Query::Effective,
+        Query::Housing,
+        Query::Credit,
+        Query::Assets,
+        world("SL.UEM.TOTL.ZS"),
+        Query::Positions,
+        Query::Debt,
+        Query::Auctions,
+        Query::Agenda,
+        Query::News,
+        Query::Labor,
+    ];
+    for topic in [
+        Topic::Rates,
+        Topic::Economy,
+        Topic::Finance,
+        Topic::Crypto,
+        Topic::Geopolitics,
+        Topic::Politics,
+    ] {
+        all.push(Query::Questions { topic });
+    }
+    all
+}
+
+#[test]
+fn addresses_are_valid_and_encrypted() {
+    let mut names = Vec::new();
+    for query in every_query() {
+        let plan = query.plan().unwrap();
+        assert!(!plan.calls.is_empty());
+        for call in &plan.calls {
+            let url = reqwest::Url::parse(&call.url).unwrap();
+            assert_eq!(url.scheme(), "https", "{url}");
+            assert!(!call.url.contains([' ', '[', ']', '\n']), "{}", call.url);
+        }
+        if !plan.name.is_empty() {
+            names.push(plan.name);
+        }
+    }
+    let count = names.len();
+    names.sort();
+    names.dedup();
+    assert_eq!(names.len(), count, "deux demandes dans le même fichier");
+}
+#[test]
+fn only_known_requests_leave() {
+    let world = |i: &str| {
+        Query::World {
+            indicator: i.into(),
+        }
+        .plan()
+    };
+    for wrong in [
+        "",
+        "../../etc/passwd",
+        "a",
+        "NY?x=1",
+        "SL.UEM/..",
+        &"A".repeat(40),
+    ] {
+        assert!(world(wrong).is_none(), "{wrong}");
+    }
+    let curve = |year, real| Query::Curve { year, real }.plan();
+    assert!(curve(1989, false).is_none());
+    assert!(curve(2002, true).is_none());
+    assert!(curve(civil(today()).0 + 1, false).is_none());
+    assert!(curve(1990, false).is_some());
+}
+#[test]
+fn queries_from_the_interface() {
+    let read = |t: &str| serde_json::from_str::<Query>(t).unwrap();
+    assert_eq!(read(r#"{"kind":"yields"}"#), Query::Yields);
+    assert_eq!(
+        read(r#"{"kind":"curve","year":2026,"real":true}"#),
+        Query::Curve {
+            year: 2026,
+            real: true
+        }
+    );
+    assert_eq!(
+        read(r#"{"kind":"questions","topic":"rates"}"#),
+        Query::Questions {
+            topic: Topic::Rates
+        }
+    );
+}
+
+#[test]
+fn a_failure_keeps_the_last_answer_and_waits() {
+    let mut kept = Kept::default();
+    assert!(kept.due(HOUR));
+    kept.settle(Err(Error::Status(503)));
+    assert!(!kept.due(HOUR), "pas de nouvelle demande avant une minute");
+    assert_eq!(kept.page().error.as_deref(), Some("la source répond 503"));
+    kept.settle(Ok(to_raw_value(&[1]).unwrap().into()));
+    assert!(!kept.due(HOUR));
+    assert!(kept.due(Duration::ZERO) || kept.received_ms >= now_ms());
+    kept.settle(Err(Error::Quota));
+    let page = kept.page();
+    assert_eq!(page.data.unwrap().get(), "[1]");
+    assert!(page.error.unwrap().contains("nombre de demandes"));
+    assert!(kept.not_before_ms - now_ms() > 7_000_000.0);
+}
+#[test]
+fn answers_survive_a_restart() {
+    let root = std::env::temp_dir().join(format!("orvane-officiel-{}", now_ns()));
+    let hub = |root: &PathBuf| Official::new(root.clone()).0;
+    let data = to_raw_value(&json!({"series": [{"key": "10Y"}]})).unwrap();
+    hub(&root).save("rendements", &data).unwrap();
+    let saved = hub(&root).saved("rendements").unwrap();
+    assert_eq!(saved.data.get(), data.get());
+    assert!(now_ms() - saved.received_ms < 10_000.0);
+    // Écrit par une autre version : à relire à la source.
+    std::fs::write(
+        root.join("autre.json"),
+        r#"{"format":0,"receivedMs":1,"data":[]}"#,
+    )
+    .unwrap();
+    std::fs::write(root.join("coupé.json"), r#"{"format":1,"rec"#).unwrap();
+    assert!(hub(&root).saved("autre").is_none());
+    assert!(hub(&root).saved("coupé").is_none());
+    std::fs::remove_dir_all(root).unwrap();
+}
+#[tokio::test]
+async fn a_known_answer_is_not_sent_again() {
+    let root = std::env::temp_dir().join(format!("orvane-connue-{}", now_ns()));
+    let official = Official::new(root.clone());
+    let data = to_raw_value(&[1]).unwrap();
+    official.0.save("rendements", &data).unwrap();
+    let first = official.ask(Query::Yields, 0.0).await;
+    assert_eq!(first.data.unwrap().get(), "[1]");
+    let second = official.ask(Query::Yields, first.received_ms).await;
+    assert!(second.data.is_none());
+    assert_eq!(second.received_ms, first.received_ms);
+    std::fs::remove_dir_all(root).unwrap();
+}
