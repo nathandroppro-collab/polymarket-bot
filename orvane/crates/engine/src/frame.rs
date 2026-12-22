@@ -17,6 +17,7 @@ use crate::market::Market;
 const MAX_ROWS: usize = 400;
 const MAX_TRADES: usize = 5000;
 const MAX_ORDERS: usize = 4000;
+const MAX_BUBBLES: usize = 20_000;
 const MAX_HEAT_ROWS: usize = 2048;
 /// Colonnes envoyées au plus par image ; les suivantes viennent aux images d'après.
 const MAX_COLUMNS: usize = 96;
@@ -73,7 +74,7 @@ pub enum View {
         rows: usize,
         from: f64,
         to: f64,
-        orders: Known,
+        dots: Dots,
     },
     Tape {
         symbol: String,
@@ -96,6 +97,16 @@ pub struct Known {
     epoch: f64,
     after: f64,
     minimum: f64,
+}
+
+/// Bulles voulues : pas de temps en secondes, groupe de prix en ticks, début,
+/// et force minimale d'une absorption (0 : aucune absorption).
+#[derive(Debug, Clone, Copy, Deserialize)]
+pub struct Dots {
+    step: i64,
+    group: i64,
+    from: f64,
+    strength: f64,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
@@ -618,10 +629,41 @@ fn pack(out: &mut Vec<f64>, values: impl Iterator<Item = f32>) {
     }
 }
 
+/// `[époque, hauteur d'un groupe, nombre de bulles, bulle…, nombre d'absorptions,
+/// absorption…]` à partir du début demandé. Une bulle : `[début, prix, achats,
+/// ventes]`. Une absorption : `[heure, prix, quantité, achats agressifs, force]`.
+fn dots(out: &mut Vec<f64>, m: &Market, d: &Dots, to: i64) {
+    let from = ns(d.from);
+    let group = m.flow.dots.group(d.group).unwrap_or(0);
+    let step = d.step.clamp(1, 86_400) * FINE;
+    let bubbles = m.flow.dots.bubbles(step, group, from..to);
+    // Au-delà, les plus récentes d'abord : le passé se lit en se déplaçant.
+    let shown = &bubbles[bubbles.len().saturating_sub(MAX_BUBBLES)..];
+    out.extend([m.flow.epoch() as f64, group as f64, shown.len() as f64]);
+    for b in shown {
+        out.extend([ms(b.start_ns), b.price, b.buy as f64, b.sell as f64]);
+    }
+    let found = if d.strength > 0.0 {
+        m.flow.dots.absorptions(from..to, d.strength)
+    } else {
+        Vec::new()
+    };
+    out.push(found.len() as f64);
+    for a in &found {
+        out.extend([
+            ms(a.ts_ns),
+            a.price,
+            a.qty as f64,
+            f64::from(u8::from(a.aggressor == Aggressor::Buy)),
+            a.strength,
+        ]);
+    }
+}
+
 /// `[hauteur d'une case, hauteur d'une ligne, prix de la première ligne, lignes,
 /// début des colonnes fines, début des colonnes longues, relecture en cours,
 /// variations par seconde, meilleur achat, meilleure vente, colonnes, colonne…,
-/// carnet du moment, ordres]`.
+/// carnet du moment, bulles]`, voir [`dots`].
 ///
 /// Une colonne : `[début, meilleur achat, meilleure vente, part connue]`, puis les
 /// lignes de bas en haut, deux par nombre ([`pack`]). Quantité inconnue : `NaN`.
@@ -633,7 +675,7 @@ fn heat(out: &mut Vec<f64>, m: &Market, view: &View) -> Option<()> {
         rows,
         from,
         to,
-        orders: known,
+        dots: wanted,
         ..
     } = view
     else {
@@ -677,7 +719,7 @@ fn heat(out: &mut Vec<f64>, m: &Market, view: &View) -> Option<()> {
         lines(out, Some(c));
     }
     lines(out, h.now().as_ref());
-    orders(out, m, *known);
+    dots(out, m, wanted, ns(*to));
     Some(())
 }
 

@@ -70,6 +70,16 @@ export abstract class BarSurface extends GpuSurface {
     const index = inside ? this.view.indexAt(cursor.x, count, this.plot) : count - 1;
     return { index: Math.max(0, Math.min(count - 1, index)), inside };
   }
+  /** Milieu de la barre qui contient cette heure ; `NaN` hors des barres connues. */
+  protected xOf(ms: number, step: number): number {
+    let [low, high] = [0, this.count];
+    while (low < high) {
+      const middle = (low + high) >> 1;
+      if (this.start(middle) <= ms) low = middle + 1;
+      else high = middle;
+    }
+    return low === 0 || ms - this.start(low - 1) > step ? NaN : this.x(low - 1);
+  }
   /** Croix du curseur, calée sur une barre. */
   protected cross(index: number, bottom: number): void {
     this.rule(this.x(index), 0, 0, bottom, "muted", 0.8);

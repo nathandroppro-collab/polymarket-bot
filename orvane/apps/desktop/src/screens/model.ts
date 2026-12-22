@@ -54,6 +54,17 @@ export interface MatrixBlock {
   /** Teinte selon le signe, ou selon l'intensité. */
   scale: "signed" | "plain";
 }
+/** Nuage de points : deux mesures, chacune sur son axe. */
+export interface ScatterBlock {
+  type: "scatter";
+  title: Text;
+  x: Text;
+  y: Text;
+  /** Points connus d'avance, écrits à côté de leur repère. */
+  names?: Text[];
+  length: number;
+  around: number;
+}
 export interface TreeBlock {
   type: "tree";
   title: Text;
@@ -75,7 +86,14 @@ export interface SurfaceBlock {
   columns: Text[];
 }
 export type Block =
-  TableBlock | PlotBlock | MatrixBlock | TreeBlock | FactsBlock | NewsBlock | SurfaceBlock;
+  | TableBlock
+  | PlotBlock
+  | MatrixBlock
+  | TreeBlock
+  | FactsBlock
+  | NewsBlock
+  | SurfaceBlock
+  | ScatterBlock;
 
 export interface NewsItem {
   ms: number;
@@ -92,7 +110,13 @@ export type BlockData =
   | { type: "tree"; items: { label: string; group: number; size: number; value: number }[] }
   | { type: "facts"; values: Cell[] }
   | { type: "news"; items: NewsItem[] }
-  | { type: "surface"; values: number[][] };
+  | { type: "surface"; values: number[][] }
+  | { type: "scatter"; points: ScatterPoint[] };
+export interface ScatterPoint {
+  label: string;
+  x: number;
+  y: number;
+}
 
 export interface Tab {
   name: Text;
@@ -181,6 +205,24 @@ export const facts = (title: Text, specs: string): FactsBlock => ({
   title,
   items: columns(specs),
 });
+export const scatter = (
+  title: Text,
+  x: Text,
+  y: Text,
+  points: string | number,
+  around: number,
+): ScatterBlock => {
+  const names = typeof points === "string" ? list(points) : undefined;
+  return {
+    type: "scatter",
+    title,
+    x,
+    y,
+    ...(names && { names }),
+    length: names?.length ?? (points as number),
+    around,
+  };
+};
 export const news = (title: Text): NewsBlock => ({ type: "news", title });
 export const tree = (title: Text, groups: string): TreeBlock => ({
   type: "tree",

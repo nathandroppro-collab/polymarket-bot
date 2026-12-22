@@ -154,12 +154,13 @@ export type Scale = "linear" | "log" | "percentile";
 
 /**
  * Seuils d'intensité d'après les quantités visibles et non nulles. Le maximum
- * est le 99,5ᵉ centile : un seul ordre géant n'éteint pas tout le reste.
+ * est le 99,5ᵉ centile : un seul ordre géant n'éteint pas tout le reste. En
+ * échelle log, la moitié la moins fournie reste sombre : les murs et les bulles ressortent.
  */
 export function thresholds(values: number[], scale: Scale): number[] {
   const sorted = values.filter((v) => v > 0).sort((a, b) => a - b);
   const at = (q: number) => sorted[Math.min(sorted.length - 1, Math.floor(q * sorted.length))] ?? 1;
-  const [low, high] = [at(0.1), at(0.995)];
+  const [low, high] = [at(0.5), at(0.995)];
   return Array.from({ length: STEPS + 1 }, (_, i) => {
     const part = i / STEPS;
     if (scale === "linear") return high * part;

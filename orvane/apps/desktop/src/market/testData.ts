@@ -4,7 +4,14 @@
  * permanence. L'application de bureau ne charge jamais ce fichier.
  */
 import { INTERVALS, SYMBOL_LIST } from "./instruments";
-import type { FlowRequest, GraphRequest, HeatRequest, OrdersRequest, ViewRequest } from "./frame";
+import type {
+  DotsRequest,
+  FlowRequest,
+  GraphRequest,
+  HeatRequest,
+  OrdersRequest,
+  ViewRequest,
+} from "./frame";
 import type { MarketStatus } from "./status";
 
 const MINUTES = [1, 5, 15, 60, 240, 1440];
@@ -19,8 +26,17 @@ function noise(n: number): number {
 function base(symbol: string): number {
   return symbol === "BTCUSDT" ? 10_000_000 : 400_000;
 }
-function priceAt(symbol: string, n: number): number {
-  const wave = Math.sin(n / 37) * 0.012 + Math.sin(n / 11) * 0.004 + noise(n) * 0.002;
+/** Prix à cet instant, le même pour tous les panneaux : une somme d'ondes, de la seconde à la semaine. */
+function priceAt(symbol: string, ms: number): number {
+  const wave =
+    Math.sin(ms / 5e8) * 0.03 +
+    Math.sin(ms / 5.4e7) * 0.012 +
+    Math.sin(ms / 1.02e7) * 0.005 +
+    Math.sin(ms / 2.2e6) * 0.0022 +
+    Math.sin(ms / 6.6e5) * 0.0009 +
+    Math.sin(ms / 9.1e4) * 0.0003 +
+    Math.sin(ms / 1.3e4) * 0.00012 +
+    Math.sin(ms / 2.3e3) * 0.00004;
   return Math.round(base(symbol) * (1 + wave));
 }
 /** Une transaction toutes les 100 ms. */
@@ -38,9 +54,9 @@ interface Bar {
 }
 function bar(symbol: string, step: number, n: number): Bar {
   const current = n === Math.floor(Date.now() / step);
-  const open = priceAt(symbol, n);
-  const close = current ? open + (tick() % 50) : priceAt(symbol, n + 1);
-  const wick = Math.round(base(symbol) * 0.0015 * noise(n + 0.5));
+  const open = priceAt(symbol, n * step);
+  const close = priceAt(symbol, current ? tick() * 100 : (n + 1) * step);
+  const wick = Math.round(base(symbol) * 0.00004 * Math.sqrt(step / 1000) * noise(n + 0.5));
   return {
     start: n * step,
     open,
@@ -72,7 +88,7 @@ function bars(v: GraphRequest, more: (b: Bar, vwap: number, cvd: number) => numb
 }
 const known = (v: GraphRequest) => [v.anchor, v.epoch === v.anchor ? 0 : 1];
 function graph(v: GraphRequest): number[] {
-  const p = base(v.symbol);
+  const p = priceAt(v.symbol, Date.now());
   const levels = [1.012, 0.988, 0.996, 1, 1.018, 0.981, 1.006, 0.998].map((x) => Math.round(p * x));
   const none = v.anchor === 0;
   return [
@@ -142,7 +158,7 @@ function flow(v: FlowRequest): number[] {
   return [tick(), start - 86_400_000, count, ...out, ...orders(v.orders, v.symbol)];
 }
 function profile(v: Extract<ViewRequest, { kind: "profile" }>): number[] {
-  const p = base(v.symbol);
+  const p = priceAt(v.symbol, start);
   const group = v.symbol === "BTCUSDT" ? 5000 : 200;
   const rows = Math.min(v.rows, 160);
   const low = Math.floor((p * 0.985) / group) * group;
@@ -165,16 +181,42 @@ function profile(v: Extract<ViewRequest, { kind: "profile" }>): number[] {
   });
   return head;
 }
+/** Bulles le long du prix, et absorptions à quelques extrêmes. */
+function dots(d: DotsRequest, symbol: string, middle: (ms: number) => number, bin: number) {
+  const step = d.step * 1000;
+  const group = Math.ceil(d.group / bin) * bin;
+  const out: number[] = [];
+  const now = Date.now();
+  let count = 0;
+  for (let n = Math.ceil(d.from / step); n * step < now && count < 20_000; n++) {
+    const path = [0, 0.25, 0.5, 0.75, 1].map((x) => middle((n + x) * step) / group);
+    const spread = 1.5 + 2 * noise(n) + (base(symbol) * 0.00012) / group;
+    const low = Math.floor(Math.min(...path) - spread * noise(n + 0.2));
+    const high = Math.floor(Math.max(...path) + spread * noise(n + 0.4));
+    for (let r = low; r <= high && r - low < 60; r++) {
+      const size = noise(n * 3.7 + r) ** 5 * 900_000 * d.step;
+      const share = noise(n * 1.3 + r * 0.7);
+      out.push(n * step, (r + 0.5) * group, size * share, size * (1 - share));
+      count += 1;
+    }
+  }
+  const found: number[] = [];
+  for (let n = Math.ceil(d.from / 60_000); d.strength > 0 && n * 60_000 < now - 20_000; n++) {
+    const strength = 1 + noise(n * 1.9) ** 4 * 16;
+    if (strength < d.strength) continue;
+    const bought = noise(n * 2.3) > 0.5;
+    const ms = (n + noise(n * 0.7)) * 60_000;
+    const price = middle(ms) * (1 + (bought ? 1 : -1) * 0.00025);
+    found.push(ms, price, strength * 400_000, bought ? 1 : 0, strength);
+  }
+  return [1, group, count, ...out, found.length / 5, ...found];
+}
 function heat(v: HeatRequest): number[] {
   const bin = v.symbol === "BTCUSDT" ? 100 : 10;
   const step = v.step * 1000;
   const since = start - 8 * 3_600_000;
   const now = Date.now();
-  const middle = (ms: number) => {
-    const n = ms / 60_000;
-    const [a, b] = [priceAt(v.symbol, Math.floor(n)), priceAt(v.symbol, Math.floor(n) + 1)];
-    return a + (b - a) * (n - Math.floor(n));
-  };
+  const middle = (ms: number) => priceAt(v.symbol, ms);
   /** Murs de liquidité qui apparaissent et disparaissent, plus un fond irrégulier. */
   const size = (ms: number, price: number) => {
     const row = Math.floor(price / v.group);
@@ -185,7 +227,7 @@ function heat(v: HeatRequest): number[] {
     return (
       (1 +
         strong +
-        0.8 * noise(Math.floor(row / 4) + Math.floor(ms / 240_000)) +
+        0.9 * noise(Math.floor(row / 3) + Math.floor(ms / 240_000 + noise(row) * 9) * 17) ** 3 +
         0.3 * noise(row)) *
       20_000 *
       (1 + far * 60)
@@ -205,20 +247,20 @@ function heat(v: HeatRequest): number[] {
   }
   const p = Math.round(middle(now));
   const head = [bin, v.group, v.low, v.rows, start - 3_600_000, since, 0, 420, p - 1, p, count];
-  return [...head, ...columns, ...lines(now), ...orders(v.orders, v.symbol)];
+  return [...head, ...columns, ...lines(now), ...dots(v.dots, v.symbol, middle, bin)];
 }
 function tape(v: Extract<ViewRequest, { kind: "tape" }>): number[] {
   const out: number[] = [];
   const last = tick();
   for (let id = Math.max(v.after + 1, last - 400); id <= last; id++) {
     const qty = Math.ceil(noise(id) ** 8 * 2_000_000);
-    const price = base(v.symbol) + Math.round(noise(id + 0.3) * 40);
+    const price = priceAt(v.symbol, id * 100) + Math.round(noise(id + 0.3) * 40);
     out.push(id, id * 100, price, qty, noise(id + 0.7) > 0.5 ? 1 : 0);
   }
   return out;
 }
 function dom(v: Extract<ViewRequest, { kind: "dom" }>): number[] {
-  const bid = base(v.symbol);
+  const bid = priceAt(v.symbol, tick() * 100);
   const ask = bid + 1;
   const floor = (p: number) => Math.floor(p / v.group) * v.group;
   const top = floor(v.top ?? bid + Math.floor(v.rows / 2) * v.group);

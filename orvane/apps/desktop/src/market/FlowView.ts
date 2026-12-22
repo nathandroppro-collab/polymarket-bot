@@ -206,6 +206,15 @@ export class FlowView extends BarSurface {
           `   ${formatNumber(c.trades, settings)} tx`;
       }
     }
+    const aimedAt = inside ? this.cursor!.y : 0;
+    this.share(
+      params.symbol,
+      inside
+        ? { ms: b.start, price: aimedAt < top ? high - (aimedAt / top) * (high - low) : null }
+        : null,
+      { x: (ms) => this.xOf(ms, this.step), y, bottom: top },
+      info,
+    );
     this.events.onReadout(
       `${formatTime(b.start, settings, "full")}   Vol ${quantity(b.buy + b.sell)}` +
         `   Δ ${quantity(b.buy - b.sell)}   POC ${this.price(b.base + b.poc * b.group, info)}` +

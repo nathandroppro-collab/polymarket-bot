@@ -27,6 +27,19 @@ test("chaque module figure dans le menu", () => {
   expectTypeOf<Exclude<ModuleCode, Listed>>().toBeNever();
 });
 
+test("aucun nom de commande n'en désigne deux", async () => {
+  const { SCREENS } = await import("./screens/catalog");
+  const { MORE_SCREENS } = await import("./screens/more");
+  const names = [...SCREENS, ...MORE_SCREENS].flatMap((x) => [x.code, ...x.aliases]);
+  const twice = names.filter((n, i) => names.indexOf(n) !== i);
+  expect(twice).toEqual([]);
+  for (const x of [...SCREENS, ...MORE_SCREENS])
+    for (const t of x.tabs)
+      for (const { blocks } of t.rows)
+        for (const [b] of blocks)
+          if (b.type === "plot") expect(b.series.length, x.code).toBeLessThan(5);
+});
+
 describe("lecture des commandes", () => {
   const commands = [
     { code: "REGLAGES", aliases: ["SETTINGS"] },

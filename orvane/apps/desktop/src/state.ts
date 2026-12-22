@@ -16,6 +16,8 @@ interface AppState {
   /** `null` : barre fermée ; sinon le texte de départ. */
   commandText: string | null;
   startupMs: number | null;
+  /** Fonctions affichées, et celle du panneau actif. */
+  shown: { codes: readonly string[]; active: string | null };
 }
 
 export const useApp = create<AppState>(() => ({
@@ -26,6 +28,7 @@ export const useApp = create<AppState>(() => ({
   notices: [],
   commandText: null,
   startupMs: null,
+  shown: { codes: [], active: null },
 }));
 
 export const app = {
@@ -50,6 +53,7 @@ export function dismiss(id: string): void {
 
 function showAppearance(s: Settings): void {
   applyAppearance(document.documentElement, s);
+  document.documentElement.dataset["motion"] = s.motion ? "on" : "off";
   document.documentElement.lang = s.language;
 }
 

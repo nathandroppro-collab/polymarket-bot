@@ -38,12 +38,12 @@
   --buy: #0a5695;
   --sell: #854400;
 }
+:root,
 [data-density="compact"] {
   --font: 12px;
   --row: 20px;
   --pad: 6px;
 }
-:root,
 [data-density="normal"] {
   --font: 13px;
   --row: 24px;

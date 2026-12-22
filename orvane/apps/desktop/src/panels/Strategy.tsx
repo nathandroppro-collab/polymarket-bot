@@ -328,6 +328,6 @@ function Panel() {
 }
 export const module: PanelModule = {
   code: "STRAT",
-  aliases: ["STRATEGIE", "PAYOFF", "OVME"],
+  aliases: ["STRATEGIE", "PAYOFF"],
   Panel,
 };

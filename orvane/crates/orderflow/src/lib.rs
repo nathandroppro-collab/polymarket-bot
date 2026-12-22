@@ -1,6 +1,7 @@
 //! Agrégation des transactions : barres, volume par prix, sommes ancrées.
 
 pub mod anchor;
+pub mod dots;
 pub mod flow;
 pub mod profile;
 

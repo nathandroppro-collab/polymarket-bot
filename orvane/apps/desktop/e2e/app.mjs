@@ -85,7 +85,13 @@ function alive(id) {
   }
 }
 
-const MARKET = ["BTC 1m · Graphique", "BTC · Carnet d'ordres", "BTC · Transactions"];
+const MARKET = [
+  "BTC 1m · Delta cumulé",
+  "BTC 1m · Graphique",
+  "BTC · Carnet d'ordres",
+  "BTC · Heatmap de liquidité",
+  "BTC · Transactions",
+];
 const qualities = () =>
   js(`[...document.querySelectorAll(".market")].map(m =>
     m.querySelector(".quality").dataset.quality + (m.querySelector(".missing strong") ? " non connectée" : ""))`);
@@ -93,10 +99,10 @@ const qualities = () =>
 const connection = () =>
   js(`document.querySelector("footer [data-connection]").dataset.connection`);
 
-/** Soit les trois panneaux sont en direct, soit ils disent qu'ils ne le sont pas. */
+/** Soit les quatre panneaux visibles sont en direct, soit ils disent qu'ils ne le sont pas. */
 async function market() {
   let seen = [];
-  const all = (q) => seen.length === 3 && seen.every((s) => s === q);
+  const all = (q) => seen.length === 4 && seen.every((s) => s === q);
   await until(
     "état du marché",
     async () => {
@@ -228,7 +234,7 @@ try {
   // Au départ, l'état est le même avec du réseau : il doit durer.
   await sleep(5000);
   await same("la coupure est affichée", connection, "interrupted");
-  await same("aucune donnée inventée", qualities, Array(2).fill("none non connectée"));
+  await same("aucune donnée inventée", qualities, Array(3).fill("none non connectée"));
   await capture("sans-reseau");
   await app.close();
   console.log("Tout est validé.");

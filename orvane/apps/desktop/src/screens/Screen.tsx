@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { backend } from "../backend";
 import { formatNumber, formatTime } from "../format";
 import { useApp, useT } from "../state";
-import { Matrix, Plot, Spark, Surface, Tree } from "./charts";
+import { Matrix, Plot, Scatter, Spark, Surface, Tree } from "./charts";
 import {
   tr,
   type Block,
@@ -184,6 +184,8 @@ function Content({ block, data }: { block: Block; data: BlockData | null }) {
       return <Matrix block={block} data={data?.type === "matrix" ? data.values : null} />;
     case "tree":
       return <Tree block={block} items={data?.type === "tree" ? data.items : null} />;
+    case "scatter":
+      return <Scatter block={block} points={data?.type === "scatter" ? data.points : null} />;
     case "news":
       return <News items={data?.type === "news" ? data.items : null} />;
     case "surface":
@@ -243,7 +245,10 @@ export function ScreenPanel({ screen }: { screen: Screen }) {
           {backend.testData ? t.screen.test : t.market.notConnected}
         </span>
       </div>
-      <p className="needs">
+      <p
+        className="needs"
+        title={`${t.screen.needs(tr(screen.needs, language), screen.phase)}${screen.note ? ` ${tr(screen.note, language)}` : ""}`}
+      >
         <strong>{t.market.notConnected}.</strong>{" "}
         {t.screen.needs(tr(screen.needs, language), screen.phase)}
         {screen.note && ` ${tr(screen.note, language)}`}

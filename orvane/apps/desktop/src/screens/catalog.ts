@@ -908,7 +908,7 @@ export const SCREENS: readonly Screen[] = [
   },
   {
     code: "EVENTS",
-    aliases: ["DIVIDENDES", "OPA"],
+    aliases: [],
     needs: `${EDGAR}, bourses|${EDGAR}, exchanges`,
     phase: 7,
     tabs: [

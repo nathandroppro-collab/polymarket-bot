@@ -113,6 +113,18 @@ export function sample(code: string, block: Block): BlockData {
           }),
         ),
       };
+    case "scatter":
+      return {
+        type: "scatter",
+        points: Array.from({ length: block.length }, (_, i) => {
+          const x = block.around * (block.around > 2 ? 0.3 + r() : signed(r));
+          return {
+            label: block.names?.[i] ?? `TEST ${i + 1}`,
+            x,
+            y: x * 0.6 + block.around * 0.4 * signed(r),
+          };
+        }),
+      };
     case "tree":
       return {
         type: "tree",

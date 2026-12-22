@@ -2,11 +2,20 @@ import { parseColor, type Color } from "@orvane/renderer";
 import { formatNumber, formatTime } from "../format";
 import { app, dictionary } from "../state";
 import { short } from "./FlowView";
+import {
+  absorptionRadius,
+  bubbleGrid,
+  bubbleRadius,
+  Bubbles,
+  drawAbsorption,
+  drawBubble,
+  referenceVolume,
+  SPACING,
+} from "./bubbles";
 import type { ViewRequest } from "./frame";
 import { AXIS, GpuSurface, type GpuEvents } from "./GpuSurface";
 import { columnStep, HEIGHT, HeatStore, readHeat, rowGroup, thresholds } from "./heat";
 import type { MarketParams } from "./instruments";
-import { drawOrder, orderRadius, Orders } from "./orders";
 import { instrument } from "./status";
 
 /** Largeur du carnet du moment, à droite. */
@@ -29,7 +38,9 @@ export class HeatView extends GpuSurface {
   /** Carte en préparation après un zoom ou un déplacement : elle remplace l'autre une fois pleine. */
   private back = new HeatStore();
   private preparing = false;
-  private readonly orders = new Orders();
+  private readonly bubbles = new Bubbles();
+  /** Volume qui donne le rayon de base, recalculé deux fois par seconde au plus. */
+  private reference = { at: 0, volume: 1 };
   /** Millisecondes par pixel, et ticks par pixel (0 : adapté au premier carnet). */
   private pace = 500;
   private ticks = 0;
@@ -77,7 +88,7 @@ export class HeatView extends GpuSurface {
     if (params.symbol !== this.params.symbol) {
       this.front.open(0, 0, 0);
       this.back.open(0, 0, 0);
-      this.orders.forget();
+      this.bubbles.forget();
       this.ticks = this.bin = this.tip = 0;
       this.book.values = new Float32Array(0);
       this.info.reading = false;
@@ -161,8 +172,7 @@ export class HeatView extends GpuSurface {
     };
   }
   protected ask(): ViewRequest {
-    const { symbol, big } = this.params;
-    const orders = this.orders.request(big);
+    const { symbol, bubbles, absorption } = this.params;
     if (!this.bin || this.center === null) {
       // Premier échange : apprendre le prix et la hauteur des cases.
       this.asked.store = null;
@@ -174,7 +184,8 @@ export class HeatView extends GpuSurface {
         from: Date.now() + 1e9,
         to: Date.now() + 2e9,
       };
-      return { kind: "heat", symbol, ...last, orders };
+      const dots = { step: 1, group: 1, from: last.from, strength: 0 };
+      return { kind: "heat", symbol, ...last, dots };
     }
     const f = this.frame();
     let store = this.front;
@@ -202,7 +213,13 @@ export class HeatView extends GpuSurface {
       rows: HEIGHT,
       from: a * f.step,
       to: (b + 1) * f.step,
-      orders,
+      dots: this.bubbles.request(
+        bubbleGrid(this.pace, this.ticks, SPACING * (bubbles || 1)),
+        f.from,
+        f.to,
+        this.tip,
+        absorption,
+      ),
     };
   }
   protected read(body: Float64Array, updatedMs: number): void {
@@ -210,7 +227,7 @@ export class HeatView extends GpuSurface {
     if (!f) return;
     this.bin = f.bin;
     this.tip = updatedMs;
-    this.orders.receive(f.rest);
+    if (this.asked.store) this.bubbles.receive(f.rest);
     if (this.info.reading && !f.reading) {
       this.front.forget();
       this.back.forget();
@@ -284,16 +301,7 @@ export class HeatView extends GpuSurface {
     ctx.rect(0, 0, plot, bottom);
     ctx.clip();
     if (ready) this.quotes(a, b, step, x, y);
-    for (const o of this.orders.between(f.from, f.to)) {
-      const middle = (o.from + o.to) / 2;
-      const radius = orderRadius(middle * o.qty * info.priceStep * info.qtyStep, params.big);
-      drawOrder(
-        ctx,
-        o,
-        { x: x(o.ms), y: y(middle), radius },
-        { fill: this.ink[o.buy ? "buy" : "sell"], edge: this.ink.text },
-      );
-    }
+    const pointed = this.volumes(f, x, y, (q) => short(q * info.qtyStep, settings));
     this.missing(f.from, x, bottom);
     ctx.restore();
 
@@ -306,6 +314,7 @@ export class HeatView extends GpuSurface {
     const { cursor } = this;
     const quantity = (q: number) => short(q * info.qtyStep, settings);
     let under = "";
+    let aim: { price: number; ms: number } | null = null;
     if (cursor && cursor.x < this.width - AXIS && cursor.y < bottom) {
       const price = f.high - (cursor.y / bottom) * (f.high - f.low);
       this.rule(0, cursor.y, this.width - AXIS, 0, "muted", 0.8);
@@ -314,9 +323,11 @@ export class HeatView extends GpuSurface {
         const ms = f.from + (cursor.x / plot) * (f.to - f.from);
         this.rule(cursor.x, 0, 0, bottom, "muted", 0.8);
         const v = ready ? front.value(Math.floor(ms / step), price) : -1;
-        under = `   ${formatTime(ms, settings, "full")} ${this.price(price, info)} : ${v < 0 ? t.flow.unknown : quantity(v)}`;
+        aim = { price, ms };
+        under = `   ${formatTime(ms, settings, "full")} ${this.price(price, info)} : ${v < 0 ? t.flow.unknown : quantity(v)}${pointed}`;
       }
     }
+    this.share(params.symbol, aim, { x, y, bottom }, info);
     const { bid, ask, changes } = this.info;
     this.events.onReadout(
       `${this.price(bid, info)} / ${this.price(ask, info)}   ` +
@@ -365,6 +376,72 @@ export class HeatView extends GpuSurface {
       this.tones = { at: now, key, levels: thresholds(values, this.params.scale) };
     }
     return this.tones.levels;
+  }
+
+  /** Bulles de volume et absorptions. Renvoie la description de ce qui est sous le curseur. */
+  private volumes(
+    f: { from: number; to: number },
+    x: (ms: number) => number,
+    y: (p: number) => number,
+    quantity: (q: number) => string,
+  ): string {
+    const { ctx, ink, params, cursor, bubbles } = this;
+    const t = dictionary().flow;
+    let under = "";
+    let nearest = Infinity;
+    const near = (at: { x: number; y: number; radius: number }) => {
+      if (!cursor) return false;
+      const distance = Math.hypot(cursor.x - at.x, cursor.y - at.y);
+      if (distance > Math.max(6, at.radius) || distance >= nearest) return false;
+      nearest = distance;
+      return true;
+    };
+    if (params.bubbles) {
+      const list = bubbles.shown(f.from, f.to);
+      const now = performance.now();
+      if (now - this.reference.at > LEVELS_MS)
+        this.reference = { at: now, volume: referenceVolume(list) };
+      const size = (SPACING * params.bubbles) / 2;
+      const placed = list
+        .map((b) => ({
+          b,
+          x: x(b.ms + bubbles.step / 2),
+          y: y(b.price),
+          radius: bubbleRadius(b.buy + b.sell, this.reference.volume, size * 1.25),
+        }))
+        .filter((p) => p.radius >= 1)
+        // Les petites par-dessus les grandes.
+        .sort((a, b) => b.radius - a.radius);
+      const colors = { buy: ink.buy, sell: ink.sell, edge: ink.ground };
+      let over: (typeof placed)[number] | null = null;
+      for (const p of placed) {
+        drawBubble(ctx, p.b, p, colors);
+        if (near(p)) over = p;
+      }
+      if (over) {
+        ctx.beginPath();
+        ctx.arc(over.x, over.y, over.radius + 1.5, 0, 2 * Math.PI);
+        ctx.strokeStyle = ink.text;
+        ctx.lineWidth = 1.5;
+        ctx.stroke();
+        under = `   ${t.bubble(quantity(over.b.buy), quantity(over.b.sell))}`;
+      }
+    }
+    if (params.absorption) {
+      nearest = Infinity;
+      for (const a of bubbles.absorptions) {
+        if (a.ms < f.from || a.ms > f.to) continue;
+        const at = {
+          x: x(a.ms),
+          y: y(a.price),
+          radius: absorptionRadius(a.strength, params.absorption),
+        };
+        drawAbsorption(ctx, at, ink[a.bought ? "sell" : "buy"], ink.ground);
+        if (near(at))
+          under = `   ${t.absorbed(a.bought, quantity(a.qty), formatNumber(a.strength, app.get().settings, 1))}`;
+      }
+    }
+    return under;
   }
 
   /** Meilleur achat et meilleure vente à la fin de chaque colonne. */

@@ -11,6 +11,20 @@ pub use decimal::{Scale, ScaleError};
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct Price(pub i64);
 
+/// Hauteur d'une case : au plus 1/28 000 du prix.
+const DETAIL: i64 = 28_000;
+
+/// Hauteur d'une case en ticks : 1, 2 ou 5 × 10ⁿ.
+pub fn bin_for(price: Price) -> i64 {
+    let most = (price.0 / DETAIL).max(1);
+    let power = 10i64.pow(most.ilog10());
+    power
+        * [5, 2, 1]
+            .into_iter()
+            .find(|u| u * power <= most)
+            .unwrap_or(1)
+}
+
 /// Quantité, en nombre de pas de quantité.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Default)]
 pub struct Qty(pub i64);

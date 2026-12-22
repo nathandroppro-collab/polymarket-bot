@@ -10,7 +10,8 @@ import { listenKeyboard } from "./keyboard";
 import { SOURCE_NAME, useStatus, watchStatus } from "./market/status";
 import { MODULES } from "./modules";
 import { comboFor, displayCombo } from "./shortcuts";
-import { app, dictionary, dismiss, notify, updateSettings, useApp, useT } from "./state";
+import { Ticker } from "./Ticker";
+import { app, dictionary, dismiss, notify, useApp, useT } from "./state";
 
 const THEME: DockviewTheme = { name: "orvane", className: "orvane-dock", gap: 1 };
 
@@ -55,20 +56,8 @@ function Header() {
   const combo = useApp((s) => comboFor("commandBar", s.settings.shortcuts));
   const open = (id: number) =>
     activate(id).catch((e: unknown) => notify("action", errorText(dictionary(), e)));
-  const menu = useApp((s) => s.settings.menu);
   return (
     <header>
-      <button
-        className="menu-toggle"
-        aria-pressed={menu}
-        aria-label={t.menu.toggle}
-        title={t.menu.toggle}
-        onClick={() => updateSettings({ menu: !menu })}
-      >
-        <svg viewBox="0 0 14 12" aria-hidden="true">
-          <path d="M0 1h14M0 6h14M0 11h14" />
-        </svg>
-      </button>
       <Mark />
       <h1>Orvane</h1>
       <button className="command-open" onClick={() => app.set({ commandText: "" })}>
@@ -94,6 +83,7 @@ function Header() {
       >
         +
       </button>
+      <Ticker />
     </header>
   );
 }
@@ -119,6 +109,7 @@ function Source() {
   const { connection } = status;
   return (
     <span className={connection === "interrupted" ? "alert" : ""} data-connection={connection}>
+      <i className="lamp" aria-hidden="true" />
       {SOURCE_NAME} : {t.connection[connection]}
     </span>
   );
@@ -146,7 +137,6 @@ export function App() {
   const t = useT();
   const notices = useApp((s) => s.notices);
   const commandText = useApp((s) => s.commandText);
-  const menu = useApp((s) => s.settings.menu);
   useEffect(listenKeyboard, []);
   useEffect(watchStatus, []);
   useEffect(retitlePanels, [t]);
@@ -166,7 +156,7 @@ export function App() {
         </div>
       ))}
       <main>
-        {menu && <Menu />}
+        <Menu />
         <div className="dock">
           <DockviewReact
             theme={THEME}

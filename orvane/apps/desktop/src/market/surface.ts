@@ -1,5 +1,6 @@
 import { parseColor, type Color } from "@orvane/renderer";
 import { useApp } from "../state";
+import { follow } from "./cursor";
 import { subscribe, type Subscriber } from "./feed";
 import type { ViewData, ViewRequest } from "./frame";
 
@@ -40,6 +41,7 @@ export abstract class Surface implements Subscriber {
     this.cleanup.push(
       () => observer.disconnect(),
       subscribe(this),
+      follow(this),
       useApp.subscribe((s, before) => {
         if (s.settings !== before.settings) this.restyle();
       }),

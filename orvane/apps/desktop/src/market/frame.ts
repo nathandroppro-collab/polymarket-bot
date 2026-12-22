@@ -42,7 +42,14 @@ export interface HeatRequest {
   rows: number;
   from: number;
   to: number;
-  orders: OrdersRequest;
+  dots: DotsRequest;
+}
+/** Bulles voulues : pas en secondes, groupe en ticks, force minimale d'une absorption. */
+export interface DotsRequest {
+  step: number;
+  group: number;
+  from: number;
+  strength: number;
 }
 export interface OrdersRequest {
   epoch: number;

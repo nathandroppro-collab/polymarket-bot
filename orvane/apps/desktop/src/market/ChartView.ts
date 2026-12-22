@@ -121,6 +121,18 @@ export class ChartView extends BarSurface {
       if (at < volumeTop - 6)
         this.tag(at, this.price(high - (at / (volumeTop - 6)) * (high - low), info), "raised");
     }
+    const scaled = (inside && this.cursor!.y < volumeTop - 6) || !inside;
+    this.share(
+      params.symbol,
+      inside
+        ? {
+            ms: bars.at(index, START),
+            price: scaled ? high - (this.cursor!.y / (volumeTop - 6)) * (high - low) : null,
+          }
+        : null,
+      { x: (ms) => this.xOf(ms, spacing), y, bottom: volumeTop - 6 },
+      info,
+    );
     const quantity = (ticks: number) => formatQuantity(ticks * info.qtyStep, settings, 3);
     const at = (field: number) => bars.at(index, field);
     const price = (field: number) => this.price(at(field), info);

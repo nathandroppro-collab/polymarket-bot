@@ -5,6 +5,7 @@
 
 use std::collections::VecDeque;
 
+use crate::dots::Dots;
 use orvane_core::{Aggressor, Fill, Interval, Price, Qty, Trade};
 
 /// Transactions du direct gardées pour découper un bloc qui les chevauche.
@@ -250,6 +251,8 @@ pub struct Flow {
     revision: u64,
     /// Change quand le passé change.
     epoch: u64,
+    /// Bulles de la heatmap.
+    pub dots: Dots,
 }
 
 impl Flow {
@@ -264,6 +267,7 @@ impl Flow {
             orders: VecDeque::new(),
             revision: 0,
             epoch: 0,
+            dots: Dots::default(),
         }
     }
 
@@ -356,6 +360,7 @@ impl Flow {
                 part.trade.meta.sequence = r.first - 1;
             }
         }
+        self.dots.add(ts, f.trade.price, qty, f.trade.aggressor);
         self.revision += 1;
         let revision = self.revision;
         for (buckets, interval) in [
@@ -423,6 +428,7 @@ impl Flow {
 
     /// Oublie ce qui précède `before_ns`.
     pub fn trim(&mut self, before_ns: i64) {
+        self.dots.trim(before_ns);
         let old = |b: &Bucket, i: Interval| b.start_ns + i.nanos() <= before_ns;
         while self.minutes.front().is_some_and(|b| old(b, Interval::M1)) {
             self.minutes.pop_front();

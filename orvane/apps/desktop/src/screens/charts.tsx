@@ -1,13 +1,25 @@
 import { useState } from "react";
 import { formatNumber } from "../format";
 import { niceStep } from "../market/scale";
+import { create } from "zustand";
 import { useApp } from "../state";
-import { tr, type MatrixBlock, type PlotBlock, type SurfaceBlock, type TreeBlock } from "./model";
+import {
+  tr,
+  type MatrixBlock,
+  type PlotBlock,
+  type ScatterBlock,
+  type ScatterPoint,
+  type SurfaceBlock,
+  type TreeBlock,
+} from "./model";
 import { useSize } from "./size";
 import { squarify } from "./treemap";
 
 export const SERIES = ["var(--s1)", "var(--s2)", "var(--s3)", "var(--s4)"];
 const [LEFT, RIGHT, TOP, BOTTOM] = [4, 58, 8, 20];
+
+/** Repère commun : les courbes qui partagent les mêmes abscisses se lisent ensemble. */
+const useAim = create<{ axis: string; at: number | null }>(() => ({ axis: "", at: null }));
 
 /** Séries sur un seul axe, avec croix et valeurs au survol. Sans données : la grille seule. */
 export function Plot({
@@ -19,9 +31,11 @@ export function Plot({
 }) {
   const { ref, width, height } = useSize<HTMLDivElement>();
   const settings = useApp((s) => s.settings);
-  const [at, setAt] = useState<number | null>(null);
   const names = block.series.map((s) => tr(s, settings.language));
   const x = (data?.x ?? block.x ?? []).map((s) => tr(s, settings.language));
+  const axis = `${x.length}|${x[0]}|${x.at(-1)}`;
+  const at = useAim((s) => (data && s.axis === axis ? s.at : null));
+  const setAt = (next: number | null) => useAim.setState({ axis, at: next });
   const { style, digits } = block;
   const values = data?.values ?? [];
   const known = values.flat().filter((v): v is number => v !== null);
@@ -183,6 +197,137 @@ export function Plot({
         )}
       </div>
     </>
+  );
+}
+
+/** Deux mesures, un repère par point ; le plus proche du curseur donne ses valeurs. */
+export function Scatter({ block, points }: { block: ScatterBlock; points: ScatterPoint[] | null }) {
+  const { ref, width, height } = useSize<HTMLDivElement>();
+  const settings = useApp((s) => s.settings);
+  const { language } = settings;
+  const [at, setAt] = useState<number | null>(null);
+  const list = points ?? [];
+  const bounds = (values: number[]): [number, number] => {
+    if (!values.length) return [0, 1];
+    const [low, high] = [Math.min(...values), Math.max(...values)];
+    const margin = (high - low || 1) * 0.08;
+    return [low - margin, high + margin];
+  };
+  const [x0, x1] = bounds(list.map((p) => p.x));
+  const [y0, y1] = bounds(list.map((p) => p.y));
+  const [w, h] = [Math.max(1, width - LEFT - RIGHT), Math.max(1, height - 24 - 36)];
+  const px = (v: number) => LEFT + ((v - x0) / (x1 - x0)) * w;
+  const py = (v: number) => 24 + h - ((v - y0) / (y1 - y0)) * h;
+  const ticks = (low: number, high: number, room: number) => {
+    const step = niceStep((high - low) / Math.max(1, room));
+    const out: number[] = [];
+    for (let k = Math.ceil(low / step); k * step <= high; k++) out.push(k * step || 0);
+    return out;
+  };
+  const write = (v: number) => formatNumber(v, settings, Math.abs(x1 - x0) < 8 ? 1 : 0);
+  const near = at === null ? null : list[at];
+  /** Chaque nom prend la première place libre autour de son point ; sans place, le survol le donne. */
+  const placed: { x: number; y: number; w: number }[] = [];
+  const labels = list.map((p) => {
+    if (!block.names) return null;
+    const text = tr(p.label, language);
+    const size = text.length * 6;
+    const [cx, cy] = [px(p.x), py(p.y)];
+    for (const [x, y] of [
+      [cx + 8, cy + 4],
+      [cx - 8 - size, cy + 4],
+      [cx - size / 2, cy - 9],
+      [cx - size / 2, cy + 18],
+    ] as const) {
+      const free = placed.every((o) => x + size < o.x || o.x + o.w < x || Math.abs(o.y - y) > 13);
+      if (x < 0 || x + size > LEFT + w || !free) continue;
+      placed.push({ x, y, w: size });
+      return { text, x, y };
+    }
+    return null;
+  });
+  return (
+    <div
+      className="plot"
+      ref={ref}
+      onPointerMove={(e) => {
+        const box = e.currentTarget.getBoundingClientRect();
+        const [mx, my] = [e.clientX - box.left, e.clientY - box.top];
+        const far = list.map((p) => Math.hypot(px(p.x) - mx, py(p.y) - my));
+        setAt(far.length ? far.indexOf(Math.min(...far)) : null);
+      }}
+      onPointerLeave={() => setAt(null)}
+    >
+      {width > 0 && (
+        <svg width={width} height={height} role="img" aria-label={tr(block.title, language)}>
+          {ticks(y0, y1, h / 34).map((v) => (
+            <g key={v}>
+              <line x1={LEFT} x2={LEFT + w} y1={py(v)} y2={py(v)} className="grid" />
+              {points && (
+                <text x={width - 6} y={py(v) + 4} textAnchor="end">
+                  {write(v)}
+                </text>
+              )}
+            </g>
+          ))}
+          {ticks(x0, x1, w / 84).map((v) => (
+            <g key={v}>
+              <line x1={px(v)} x2={px(v)} y1={24} y2={24 + h} className="grid" />
+              {points && (
+                <text x={px(v)} y={height - 21} textAnchor="middle">
+                  {write(v)}
+                </text>
+              )}
+            </g>
+          ))}
+          <text x={width - 6} y={14} textAnchor="end">
+            {tr(block.y, language)}
+          </text>
+          <text x={LEFT + w} y={height - 5} textAnchor="end">
+            {tr(block.x, language)}
+          </text>
+          {near && (
+            <>
+              <line x1={px(near.x)} x2={px(near.x)} y1={24} y2={24 + h} className="zero" />
+              <line x1={LEFT} x2={LEFT + w} y1={py(near.y)} y2={py(near.y)} className="zero" />
+            </>
+          )}
+          {list.map((p, i) => (
+            <g key={i}>
+              <circle
+                cx={px(p.x)}
+                cy={py(p.y)}
+                r={i === at ? 6 : 4}
+                fill={SERIES[0]}
+                stroke="var(--panel)"
+                strokeWidth="1"
+              />
+              {labels[i] && (
+                <text x={labels[i].x} y={labels[i].y}>
+                  {labels[i].text}
+                </text>
+              )}
+            </g>
+          ))}
+        </svg>
+      )}
+      {near && (
+        <div
+          className="tip"
+          style={
+            px(near.x) > width / 2 ? { right: width - px(near.x) + 10 } : { left: px(near.x) + 10 }
+          }
+        >
+          <b>{tr(near.label, language)}</b>
+          <span>
+            {tr(block.x, language)} <b>{formatNumber(near.x, settings, 2)}</b>
+          </span>
+          <span>
+            {tr(block.y, language)} <b>{formatNumber(near.y, settings, 2)}</b>
+          </span>
+        </div>
+      )}
+    </div>
   );
 }
 

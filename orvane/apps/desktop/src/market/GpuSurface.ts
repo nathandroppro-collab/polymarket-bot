@@ -1,6 +1,7 @@
 import { createRenderer, RectBatch, type Api, type RectRenderer } from "@orvane/renderer";
 import { app } from "../state";
 import { formatNumber, formatTime, zoneOffset } from "../format";
+import { aim, aimed } from "./cursor";
 import type { ViewData } from "./frame";
 import { crosses, niceStep, timeStep } from "./scale";
 import type { InstrumentStatus } from "./status";
@@ -41,6 +42,7 @@ export abstract class GpuSurface extends Surface {
     });
     this.listen("pointerleave", () => {
       this.cursor = null;
+      aim(this, null);
       this.dirty = true;
     });
   }
@@ -59,6 +61,45 @@ export abstract class GpuSurface extends Surface {
   }
   protected get plot(): number {
     return Math.max(10, this.width - AXIS);
+  }
+  /**
+   * Annonce le point visé ici, ou montre celui visé dans un autre panneau du même
+   * instrument. `x` et `y` placent une heure et un prix ; hors du cadre : `NaN`.
+   */
+  protected share(
+    symbol: string,
+    here: { price: number | null; ms: number | null } | null,
+    place: { x?: (ms: number) => number; y?: (price: number) => number; bottom: number },
+    info: InstrumentStatus,
+  ): void {
+    if (here) {
+      aim(this, { symbol, ...here });
+      return;
+    }
+    if (this.cursor) aim(this, null);
+    const there = aimed(this, symbol);
+    if (!there) return;
+    const { ctx } = this;
+    const x = there.ms === null ? NaN : (place.x?.(there.ms) ?? NaN);
+    const y = there.price === null ? NaN : (place.y?.(there.price) ?? NaN);
+    ctx.save();
+    ctx.strokeStyle = this.ink.accent;
+    ctx.lineWidth = 1;
+    ctx.setLineDash([3, 3]);
+    ctx.beginPath();
+    if (x >= 0 && x < this.plot) {
+      ctx.moveTo(Math.round(x) + 0.5, 0);
+      ctx.lineTo(Math.round(x) + 0.5, place.bottom);
+    }
+    const inside = y > 0 && y < place.bottom;
+    if (inside) {
+      ctx.moveTo(0, Math.round(y) + 0.5);
+      ctx.lineTo(this.plot, Math.round(y) + 0.5);
+    }
+    ctx.stroke();
+    ctx.restore();
+    if (inside && there.price !== null)
+      this.tag(y, this.price(there.price, info), "raised", this.width - AXIS);
   }
   /** Glisser horizontalement, en pixels. */
   protected onDrag(move: (dx: number, dy: number) => void): void {

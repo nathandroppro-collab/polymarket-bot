@@ -22,6 +22,16 @@ export function attachDock(api: DockviewApi): void {
   show(activeWorkspace());
   api.onDidLayoutChange(scheduleSave);
   api.onDidActivePanelChange(scheduleSave);
+  api.onDidLayoutChange(tellShown);
+  api.onDidActivePanelChange(tellShown);
+  tellShown();
+}
+function tellShown(): void {
+  const codes = [...new Set(dock?.panels.map(codeOf))].sort();
+  const active = dock?.activePanel ? codeOf(dock.activePanel) : null;
+  const { shown } = app.get();
+  if (shown.active !== active || shown.codes.join() !== codes.join())
+    app.set({ shown: { codes, active } });
 }
 
 function activeWorkspace(): Workspace {
@@ -71,39 +81,50 @@ export const TEMPLATES = {
     { code: "GRAPH", params: { link: 1 } },
     { code: "DOM", by: ["GRAPH", "right"], params: { link: 1 } },
     { code: "TAPE", by: ["DOM", "right"], params: { link: 1 } },
-    { code: "SOURCES", by: ["GRAPH", "below"] },
+    { code: "HEAT", by: ["GRAPH", "below"], params: { link: 1 } },
+    { code: "CVD", by: ["HEAT"], params: { link: 1 } },
+    { code: "SOURCES", by: ["TAPE", "below"] },
     { code: "AIDE", by: ["SOURCES"] },
     { code: "DIAG", by: ["SOURCES"] },
   ],
   flow: [
     { code: "FLOW", params: { link: 1 } },
     { code: "HEAT", by: ["FLOW", "right"], params: { link: 1 } },
+    { code: "DOM", by: ["HEAT", "right"], params: { link: 1 } },
     { code: "CVD", by: ["FLOW", "below"], params: { link: 1 } },
     { code: "PROFIL", by: ["HEAT", "below"], params: { link: 1 } },
-    { code: "TAPE", by: ["PROFIL", "right"], params: { link: 1, grouped: true } },
+    { code: "TAPE", by: ["DOM", "below"], params: { link: 1, grouped: true } },
   ],
   macro: [
-    { code: "MONDE" },
-    { code: "ACTU", by: ["MONDE", "right"] },
-    { code: "CAL", by: ["MONDE", "below"] },
-    { code: "BANQUES", by: ["CAL"] },
-    { code: "TAUX", by: ["ACTU", "below"] },
-    { code: "MACRO", by: ["TAUX"] },
+    { code: "INDICES" },
+    { code: "TAUX", by: ["INDICES", "right"] },
+    { code: "DEPECHES", by: ["TAUX", "right"] },
+    { code: "CAL", by: ["INDICES", "below"] },
+    { code: "MACRO", by: ["CAL"] },
+    { code: "MATIERES", by: ["TAUX", "below"] },
+    { code: "PROBAS", by: ["MATIERES"] },
+    { code: "CROISES", by: ["DEPECHES", "below"] },
+    { code: "HORLOGE", by: ["CROISES"] },
   ],
   options: [
     { code: "OPTIONS" },
     { code: "GEX", by: ["OPTIONS", "right"] },
-    { code: "STRAT", by: ["OPTIONS", "below"] },
+    { code: "OPTION", by: ["OPTIONS", "below"] },
+    { code: "STRAT", by: ["OPTION"] },
     { code: "VOL", by: ["GEX", "below"] },
+    { code: "SKEW", by: ["VOL"] },
     { code: "FLUX", by: ["VOL"] },
   ],
   company: [
     { code: "FUND" },
     { code: "CARTE", by: ["FUND", "right"] },
+    { code: "ESTIMATIONS", by: ["CARTE", "right"] },
     { code: "RESULTATS", by: ["FUND", "below"] },
     { code: "DOCS", by: ["RESULTATS"] },
     { code: "VALO", by: ["CARTE", "below"] },
     { code: "PAIRS", by: ["VALO"] },
+    { code: "INITIES", by: ["ESTIMATIONS", "below"] },
+    { code: "ACTIONNAIRES", by: ["INITIES"] },
   ],
   desk: [
     { code: "PORTEF" },
@@ -111,6 +132,7 @@ export const TEMPLATES = {
     { code: "JOURNAL", by: ["PORTEF", "below"] },
     { code: "TICKET", by: ["RISQUE", "below"] },
     { code: "ALERTES", by: ["TICKET"] },
+    { code: "NOTES", by: ["TICKET"] },
   ],
 } satisfies Record<string, Placed[]>;
 export type Template = keyof typeof TEMPLATES;
@@ -135,6 +157,7 @@ function showDefault(template: Template = "crypto"): void {
     // De gauche à droite : chaque réglage prend ou rend sa place à la colonne suivante.
     dock!.getPanel("GRAPH")?.api.setSize({ width: Math.round(width * 0.49) });
     dock!.getPanel("DOM")?.api.setSize({ width: Math.round(width * 0.27) });
+    dock!.getPanel("HEAT")?.api.setSize({ height: Math.round(height * 0.45) });
     dock!.getPanel("SOURCES")?.api.setSize({ height: Math.round(height * 0.32) });
   }
   dock!.getPanel(placed[0]!.code)?.api.setActive();

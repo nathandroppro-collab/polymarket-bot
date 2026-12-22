@@ -52,6 +52,10 @@ export interface MarketParams {
   contrast: number;
   /** Exécutions simultanées réunies en un seul ordre. */
   grouped: boolean;
+  /** Taille des bulles de volume de la heatmap ; 0 : aucune. */
+  bubbles: number;
+  /** Force minimale d'une absorption ; 0 : aucune. */
+  absorption: number;
   sound: boolean;
 }
 export const COLUMNS = ["bidask", "delta", "volume", "percent", "trades", "profile"] as const;
@@ -70,6 +74,8 @@ export const AREAS = [60, 68, 70, 80] as const;
 /** Le moteur ne garde un par un que les ordres d'au moins 10 000. */
 export const BIGS = [10_000, 25_000, 50_000, 100_000, 250_000, 500_000, 1_000_000] as const;
 export const CONTRASTS = [0.6, 0.8, 1, 1.3, 1.7, 2.2] as const;
+export const BUBBLES = [0, 0.7, 1, 1.5] as const;
+export const ABSORPTIONS = [0, 3, 5, 8, 12] as const;
 export const LINKS = [0, 1, 2, 3] as const;
 
 const DEFAULTS: MarketParams = {
@@ -93,8 +99,10 @@ const DEFAULTS: MarketParams = {
   profile: "volume",
   split: false,
   scale: "log",
-  contrast: 1,
+  contrast: 1.3,
   grouped: false,
+  bubbles: 1,
+  absorption: 5,
   sound: false,
 };
 const CHOICES: { [K in keyof MarketParams]?: readonly MarketParams[K][] } = {
@@ -117,6 +125,8 @@ const CHOICES: { [K in keyof MarketParams]?: readonly MarketParams[K][] } = {
   split: [true, false],
   scale: SCALES,
   contrast: CONTRASTS,
+  bubbles: BUBBLES,
+  absorption: ABSORPTIONS,
   grouped: [true, false],
   sound: [true, false],
 };

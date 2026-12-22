@@ -6,7 +6,7 @@ La version actuelle montre l'interface complète. Les données réelles couvrent
 
 ## Utiliser
 
-Tape une commande n'importe où, ou ouvre la barre avec `Ctrl K`.
+Choisis une fonction dans le menu de gauche, tape une commande n'importe où, ou ouvre la barre avec `Ctrl K`. Dans le menu, un carré plein signale une fonction utilisable, un carré vide une fonction qui attend sa source.
 
 | Commande                 | Effet                                                               |
 | ------------------------ | ------------------------------------------------------------------- |

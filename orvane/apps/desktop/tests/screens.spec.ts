@@ -12,30 +12,64 @@ const open = async (page: Page, path = "/") => {
 };
 const panel = (page: Page, code: string) => page.locator(`[data-panel=${code}]`);
 
-test("sans source, chaque écran annonce ce qui manque et n'affiche aucune valeur", async ({
-  page,
-}) => {
-  test.setTimeout(90_000);
+const PARTS = 6;
+for (let part = 0; part < PARTS; part++)
+  test(`sans source, un écran annonce ce qui manque et n'affiche aucune valeur, ${part + 1}/${PARTS}`, async ({
+    page,
+  }) => {
+    test.setTimeout(90_000);
+    const errors: string[] = [];
+    page.on("pageerror", (e) => errors.push(e.message));
+    page.on("console", (m) => m.type() === "error" && errors.push(m.text()));
+    await open(page);
+    const all = await page.locator(".menu .waiting kbd").allTextContents();
+    expect(all.length).toBe(124);
+    for (const code of all.filter((_, i) => i % PARTS === part)) {
+      await command(page, code);
+      const screen = panel(page, code).filter({ visible: true });
+      await expect(screen).toContainText("Source non connectée");
+      const tabs = screen.getByRole("tab");
+      for (let i = 0; i < (await tabs.count()); i++) {
+        await tabs.nth(i).click();
+        const values = await screen
+          .locator(
+            "tbody td:not(:first-child), .matrix td, .figures dd, .leaf, .news li, .plot path, .plot circle",
+          )
+          .evaluateAll((list) => list.map((e) => e.textContent).filter((s) => s !== "–"));
+        expect(values, code).toEqual([]);
+      }
+      await page.keyboard.press("Control+w");
+    }
+    expect(errors).toEqual([]);
+  });
+
+test("les outils calculent sans valeur absurde", async ({ page }) => {
+  test.setTimeout(60_000);
   const errors: string[] = [];
   page.on("pageerror", (e) => errors.push(e.message));
   page.on("console", (m) => m.type() === "error" && errors.push(m.text()));
   await open(page);
-  const codes = await page.locator(".menu .waiting kbd").allTextContents();
-  expect(codes.length).toBe(33);
-  for (const code of codes) {
+  const tools =
+    "OPTION TERME TAYLOR CMPC SANTE COUVERTURE PIVOTS KELLY SEUIL MOYENNE VAR PROJECTION INTERETS UNITES HORLOGE ECHEANCES";
+  for (const code of tools.split(" ")) {
     await command(page, code);
-    const screen = panel(page, code).filter({ visible: true });
-    await expect(screen).toContainText("Source non connectée");
-    const tabs = screen.getByRole("tab");
-    for (let i = 0; i < (await tabs.count()); i++) {
-      await tabs.nth(i).click();
-      const values = await screen
-        .locator("tbody td:not(:first-child), .matrix td, .figures dd, .leaf, .news li, .plot path")
-        .evaluateAll((all) => all.map((e) => e.textContent).filter((s) => s !== "–"));
-      expect(values, code).toEqual([]);
-    }
+    const text = await panel(page, code).filter({ visible: true }).innerText();
+    expect(text, code).not.toMatch(/NaN|∞|undefined|\|/);
+    expect(text.length, code).toBeGreaterThan(60);
     await page.keyboard.press("Control+w");
   }
+  await command(page, "OPTION");
+  const option = panel(page, "OPTION");
+  await option.getByLabel("Prix de marché").fill("3");
+  await expect(option.locator("dd").last()).toHaveText("42,63 %");
+  await command(page, "NOTES");
+  await panel(page, "NOTES").getByRole("textbox").fill("Acheter sous 95 000");
+  await page.keyboard.press("Control+w");
+  await page.waitForTimeout(400);
+  await page.reload();
+  await expect(page.locator(".dv-tab").first()).toBeVisible();
+  await command(page, "NOTES");
+  await expect(panel(page, "NOTES").getByRole("textbox")).toHaveValue("Acheter sous 95 000");
   expect(errors).toEqual([]);
 });
 
@@ -51,17 +85,37 @@ test("données de test : tri et filtre d'un tableau", async ({ page }) => {
   await expect(list.locator("tbody tr")).toHaveCount(1);
 });
 
-test("le menu ouvre une fonction, se masque et le reste", async ({ page }) => {
+test("le menu reste affiché, cherche, replie et signale les fonctions ouvertes", async ({
+  page,
+}) => {
   await open(page);
-  await page.locator(".menu").getByRole("button", { name: "Calcul obligataire" }).click();
+  const menu = page.locator(".menu");
+  await menu.getByRole("button", { name: "Calcul obligataire" }).click();
   await expect(panel(page, "OBLIG")).toBeVisible();
-  await page.getByRole("button", { name: "Masquer le menu", exact: true }).click();
-  await expect(page.locator(".menu")).toHaveCount(0);
+  await expect(menu.locator("[aria-current=true]")).toContainText("OBLIG");
+  await menu.getByRole("searchbox").fill("kelly");
+  await expect(menu.locator(".function")).toHaveCount(1);
+  await page.keyboard.press("Enter");
+  await expect(panel(page, "KELLY")).toBeVisible();
+  await expect(menu.getByRole("searchbox")).toHaveValue("");
+  await menu.getByRole("button", { name: "Tout replier" }).click();
+  await expect(menu.locator(".function")).toHaveCount(0);
+  await menu.getByRole("button", { name: /^Options/ }).click();
+  await expect(menu.locator(".function")).toHaveCount(14);
   await page.waitForTimeout(400);
   await page.reload();
-  await expect(page.locator(".dv-tab").first()).toBeVisible();
-  await expect(page.locator("header")).toBeVisible();
-  await expect(page.locator(".menu")).toHaveCount(0);
+  await expect(menu.locator(".function")).toHaveCount(14);
+});
+
+test("les courbes de mêmes dates partagent leur repère", async ({ page }) => {
+  await open(page, "/?donnees-de-test");
+  await command(page, "CREDIT");
+  const plots = panel(page, "CREDIT").locator(".plot");
+  await command(page, "REELS");
+  const real = panel(page, "REELS").locator(".plot");
+  await real.first().hover();
+  await expect(real.nth(1).locator(".tip")).toBeVisible();
+  await expect(plots).toHaveCount(0);
 });
 
 test("un modèle d'espace place ses panneaux", async ({ page }) => {
@@ -76,6 +130,7 @@ test("un modèle d'espace place ses panneaux", async ({ page }) => {
     "Taille de position",
     "Ordres et positions",
     "Alertes",
+    "Notes",
   ]);
 });
 

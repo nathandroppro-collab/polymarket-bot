@@ -76,7 +76,7 @@ test("la disposition revient après rechargement", async ({ page }) => {
 
 test("glisser un onglet change la disposition", async ({ page }) => {
   const groups = page.locator(".dv-groupview");
-  await expect(groups).toHaveCount(4);
+  await expect(groups).toHaveCount(5);
   const from = (await tab(page, "Transactions").boundingBox())!;
   const to = (await page.locator("[data-panel=SOURCES]").boundingBox())!;
   await page.mouse.move(from.x + 20, from.y + 10);
@@ -84,7 +84,7 @@ test("glisser un onglet change la disposition", async ({ page }) => {
   await page.mouse.move(from.x + 60, from.y + 60, { steps: 5 });
   await page.mouse.move(to.x + to.width / 2, to.y + to.height / 2, { steps: 15 });
   await page.mouse.up();
-  await expect(groups).toHaveCount(3);
+  await expect(groups).toHaveCount(4);
 });
 
 test("focus, déplacement et agrandissement au clavier", async ({ page }) => {
@@ -93,9 +93,9 @@ test("focus, déplacement et agrandissement au clavier", async ({ page }) => {
   await page.keyboard.press("Alt+ArrowRight");
   await expect(active).toHaveText("BTC · Carnet d'ordres");
   await page.keyboard.press("Alt+Shift+ArrowLeft");
-  await expect(page.locator(".dv-groupview")).toHaveCount(3);
-  await page.keyboard.press("Alt+Shift+ArrowLeft");
   await expect(page.locator(".dv-groupview")).toHaveCount(4);
+  await page.keyboard.press("Alt+Shift+ArrowLeft");
+  await expect(page.locator(".dv-groupview")).toHaveCount(5);
   const width = async () => (await page.locator("[data-panel=DOM]").boundingBox())!.width;
   await page.keyboard.press("Alt+Enter");
   await expect.poll(width).toBeGreaterThan(1200);
@@ -183,7 +183,7 @@ test("un échec d'enregistrement est signalé", async ({ page }) => {
 });
 
 test("tout panneau vide propose la frappe", async ({ page }) => {
-  for (let i = 0; i < 6; i += 1) await command(page, "FERMER");
+  for (let i = 0; i < 8; i += 1) await command(page, "FERMER");
   await expect(page.getByRole("heading", { name: "Espace vide" })).toBeVisible();
   await page.keyboard.type("aide");
   await page.keyboard.press("Enter");

@@ -43,7 +43,7 @@ test("symbole, période et groupes de liaison", async ({ page }) => {
   await panel(page, "DOM").getByLabel("Symbole").selectOption({ label: "ETHUSDT" });
   for (const name of ["ETH 1m · Graphique", "ETH · Carnet", "ETH · Transactions"])
     await expect(tab(page, name)).toBeVisible();
-  await panel(page, "TAPE").getByLabel("Groupe de liaison").selectOption({ label: "Indépendant" });
+  await panel(page, "TAPE").getByLabel("Groupe de liaison").selectOption({ label: "Libre" });
   await panel(page, "GRAPH").getByLabel("Symbole").selectOption({ label: "BTCUSDT" });
   await expect(tab(page, "BTC · Carnet")).toBeVisible();
   await expect(tab(page, "ETH · Transactions")).toBeVisible();

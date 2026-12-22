@@ -2,18 +2,22 @@
 
 ## Interface complète — 22 décembre 2026, en attente des retours de l'utilisateur
 
-- **Menu des fonctions** à gauche, en huit rubriques ; un carré plein signale une fonction utilisable, un carré vide une source à brancher.
-- **33 écrans d'information** (marchés, options, macro, entreprises, quant, trading) dessinés avec leurs onglets, tableaux triables, courbes, matrices, carte et surface. Sans source, ils n'affichent que « – » et le nom du fournisseur requis : un test ouvre chaque onglet de chaque écran pour le vérifier.
-- **Six fonctions utilisables sans source**, sur les valeurs saisies : `STRAT` (gain, grecques, seuils, probabilité), `OBLIG`, `VALO`, `RISQUE`, `PORTEF`, `JOURNAL`. Leurs données sont dans la base locale. Les formules sont vérifiées par des cas faits à la main.
+- **Menu toujours visible**, avec recherche et quinze rubriques repliables. Il compte **159 fonctions** : 35 utilisables (carré plein) et 124 qui attendent une source (carré vide).
+- **124 écrans d'information** dessinés avec leurs onglets, tableaux, courbes, nuages de points, matrices, carte et surface. Sans source, ils n'affichent que « – » et le nom du fournisseur requis : un test ouvre chaque onglet de chaque écran pour le vérifier.
+- **23 outils utilisables sans source**, sur les valeurs saisies : options, obligations, valorisation, risque, Kelly, pivots, couverture, échéances, horaires des bourses, notes, etc. Les formules des nouveaux outils sont vérifiées par des cas faits à la main. Les horaires des bourses ignorent les jours fériés, et l'écran le dit.
+- **Densité compacte** par défaut, cours de Bitcoin et d'Ether dans l'en-tête, animations courtes que l'on peut couper, curseur partagé entre les panneaux (décision 0005).
+- **Heatmap** : bulles de volume et doubles anneaux d'absorption, calculés par le moteur sur les transactions réelles. L'absorption est une estimation.
 - **Six modèles d'espace de travail** dans `ESPACES`.
 - **Order flow** : `FLOW`, `HEAT`, `PROFIL`, `CVD`, et `DOM` et `TAPE` complétés.
 
 | Suite                        | Résultat                                                |
 | ---------------------------- | ------------------------------------------------------- |
 | Rust                         | tous réussis, clippy sans avertissement                 |
-| Unitaires TypeScript         | 40 réussis                                              |
-| Interface dans Chromium      | 25 réussis                                              |
+| Unitaires TypeScript         | 60 réussis                                              |
+| Interface dans Chromium      | 32 réussis                                              |
 | Application installée, Linux | réussi, avec un document retrouvé après un arrêt brutal |
+
+Mesures de l'application installée sur le marché réel, sans carte graphique, espace d'origine plus `DIAG`, deux relevés de 9 secondes : temps d'image médian de 34 et 35 ms (p99 48 et 77 ms), reçu → affiché p95 de 70 et 116 ms. **Les objectifs (16,6 ms et 50 ms) ne sont donc pas atteints sur cette machine** ; ils restent à mesurer sur un PC avec carte graphique.
 
 **La phase 2 n'est pas terminée.** Il manque les tests d'interface propres au footprint et à la heatmap, la mesure de la heatmap sur une journée, et l'explication de la hausse de mémoire décrite en phase 1.
 

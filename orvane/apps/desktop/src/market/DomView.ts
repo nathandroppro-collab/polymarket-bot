@@ -1,5 +1,6 @@
 import { formatNumber, formatQuantity } from "../format";
 import { app, dictionary } from "../state";
+import { aim, aimed } from "./cursor";
 import { DOM_HEADER, ROW, type ViewData, type ViewRequest } from "./frame";
 import type { MarketParams } from "./instruments";
 import { instrument } from "./status";
@@ -23,6 +24,8 @@ export class DomView extends Surface {
   /** Prix de la première ligne ; `null` : le moteur centre l'échelle. */
   private top: number | null = null;
   private manual = false;
+  /** Hauteur du curseur dans le panneau. */
+  private pointer: number | null = null;
 
   constructor(
     host: HTMLElement,
@@ -38,6 +41,15 @@ export class DomView extends Surface {
     this.listen("wheel", (e) => {
       e.preventDefault();
       this.scroll(-Math.sign(e.deltaY) * 3);
+    });
+    this.listen("pointermove", (e) => {
+      this.pointer = e.clientY - host.getBoundingClientRect().top;
+      this.dirty = true;
+    });
+    this.listen("pointerleave", () => {
+      this.pointer = null;
+      aim(this, null);
+      this.dirty = true;
     });
   }
 
@@ -186,6 +198,21 @@ export class DomView extends Surface {
       if (k > 0) ctx.fillRect(Math.round(left), 0, 1, height);
       left = right;
     });
+    // Ligne visée ici, ou dans un autre panneau du même instrument
+    const there = aimed(this, this.params.symbol)?.price;
+    const row =
+      this.pointer !== null
+        ? Math.floor(this.pointer / rowHeight) - 1
+        : there === undefined || there === null
+          ? -1
+          : Math.round((top - Math.floor(there / step) * step) / step);
+    if (this.pointer !== null && row >= 0 && row < count)
+      aim(this, { symbol: this.params.symbol, price: top - row * step, ms: null });
+    if (row >= 0 && row < count) {
+      ctx.strokeStyle = this.ink.accent;
+      ctx.lineWidth = 1;
+      ctx.strokeRect(0.5, (row + 1) * rowHeight + 0.5, width - 1, rowHeight - 1);
+    }
     ctx.fillStyle = this.ink.line;
     ctx.fillRect(0, rowHeight - 1, width, 1);
   }

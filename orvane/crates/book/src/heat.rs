@@ -6,7 +6,7 @@
 
 use std::collections::VecDeque;
 
-use orvane_core::{Level, Price};
+use orvane_core::{Level, Price, bin_for};
 
 const SECOND: i64 = 1_000_000_000;
 /// Durée d'une colonne fine, puis d'une colonne longue.
@@ -17,20 +17,6 @@ const FINE_KEPT: usize = 3600;
 const COARSE_KEPT: usize = 8640;
 /// Seule la liquidité à moins de 1/64 (1,56 %) du prix est gardée.
 const REACH: i64 = 64;
-/// Hauteur d'une case : au plus 1/28 000 du prix.
-const DETAIL: i64 = 28_000;
-
-/// Hauteur d'une case en ticks : 1, 2 ou 5 × 10ⁿ.
-pub fn bin_for(price: Price) -> i64 {
-    let most = (price.0 / DETAIL).max(1);
-    let power = 10i64.pow(most.ilog10());
-    power
-        * [5, 2, 1]
-            .into_iter()
-            .find(|u| u * power <= most)
-            .unwrap_or(1)
-}
-
 #[derive(Debug, Clone, PartialEq)]
 pub struct Column {
     pub start_ns: i64,

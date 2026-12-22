@@ -135,6 +135,15 @@ function Panel() {
           options={PALETTES.map((v) => [v, l[v]] as const)}
           onChange={(palette) => updateSettings({ palette })}
         />
+        <Choice
+          label={l.motion}
+          value={s.motion ? "on" : "off"}
+          options={[
+            ["on", l.motionOn],
+            ["off", l.motionOff],
+          ]}
+          onChange={(v) => updateSettings({ motion: v === "on" })}
+        />
       </fieldset>
       <fieldset>
         <legend>{l.region}</legend>
@@ -183,4 +192,4 @@ function Panel() {
   );
 }
 
-export const module: PanelModule = { code: "REGLAGES", aliases: ["SETTINGS", "OPTIONS"], Panel };
+export const module: PanelModule = { code: "REGLAGES", aliases: ["SETTINGS"], Panel };

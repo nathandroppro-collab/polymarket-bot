@@ -149,6 +149,14 @@ export class ProfileView extends GpuSurface {
           `${known}   TPO ${at(r, 3)}`;
       }
     }
+    this.share(
+      params.symbol,
+      cursor && cursor.x < plot
+        ? { ms: null, price: range.high - (cursor.y / height) * (range.high - range.low) }
+        : null,
+      { y, bottom: height },
+      info,
+    );
     this.events.onReadout(
       `${formatTime(from!, settings, "full")} → ${formatTime(to!, settings, "full")}` +
         `   ${t.flow.cell(this.price(group!, info))}   TPO ${period} min` +

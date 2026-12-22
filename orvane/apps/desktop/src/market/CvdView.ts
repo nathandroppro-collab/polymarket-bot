@@ -183,6 +183,12 @@ export class CvdView extends BarSurface {
 
     const { index, inside } = this.pointed(bottom);
     if (inside) this.cross(index, bottom);
+    this.share(
+      params.symbol,
+      inside ? { ms: bars.at(index, START), price: null } : null,
+      { x: (ms) => this.xOf(ms, spacing), bottom },
+      info,
+    );
     const at = (field: number) => bars.at(index, field);
     this.events.onReadout(
       `${formatTime(at(START), settings, "full")}   O ${this.price(at(OPEN), info)}` +

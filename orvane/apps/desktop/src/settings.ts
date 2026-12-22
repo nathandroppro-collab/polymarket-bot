@@ -22,21 +22,23 @@ export interface Settings {
   /** Raccourcis modifiés ; les autres gardent leur valeur d'origine. */
   shortcuts: Partial<Record<ActionId, string>>;
   history: string[];
-  /** Menu des fonctions, à gauche. */
-  menu: boolean;
+  /** Rubriques du menu repliées. */
+  folded: string[];
+  motion: boolean;
 }
 
 export const DEFAULT_SETTINGS: Settings = {
   language: "fr",
   theme: "dark",
-  density: "normal",
+  density: "compact",
   palette: "standard",
   recording: { enabled: true, maxGigabytes: 50 },
   timeZone: "local",
   format: "fr-FR",
   shortcuts: {},
   history: [],
-  menu: true,
+  folded: [],
+  motion: true,
 };
 
 export function isTimeZone(zone: string): boolean {
@@ -68,7 +70,10 @@ export function parseSettings(raw: unknown): Settings {
   const zone = r["timeZone"];
   const recording = (r["recording"] ?? {}) as Record<string, unknown>;
   return {
-    menu: r["menu"] !== false,
+    folded: Array.isArray(r["folded"])
+      ? r["folded"].filter((g): g is string => typeof g === "string")
+      : DEFAULT_SETTINGS.folded,
+    motion: r["motion"] !== false,
     language: oneOf(LANGUAGES, r["language"], DEFAULT_SETTINGS.language),
     theme: oneOf(THEMES, r["theme"], DEFAULT_SETTINGS.theme),
     density: oneOf(DENSITIES, r["density"], DEFAULT_SETTINGS.density),

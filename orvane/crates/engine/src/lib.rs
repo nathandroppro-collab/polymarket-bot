@@ -795,6 +795,8 @@ mod tests {
             snapshot(1, &[(1000, 5), (900, 1)], &[(1001, 7), (1100, 1)]),
             delta(2, 20 * second),
             delta(3, 21 * second + second / 2),
+            trade(1, 20 * second, 1001, 4, Aggressor::Buy),
+            trade(2, 21 * second, 1001, 1, Aggressor::Sell),
         ]);
         let heat = View::Heat {
             symbol: "BTCUSDT".into(),
@@ -804,7 +806,7 @@ mod tests {
             rows: 4,
             from: 0.0,
             to: 1e9,
-            orders: serde_json::from_str(r#"{"epoch":-1,"after":0,"minimum":0}"#).unwrap(),
+            dots: serde_json::from_str(r#"{"step":10,"group":1,"from":0,"strength":4}"#).unwrap(),
         };
         let (quality, v) = view(&mut s, heat);
         assert_eq!(
@@ -822,6 +824,9 @@ mod tests {
         assert_eq!(unpack(&v[15..17]), [0.0, 5.0, 7.0, 0.0]);
         assert_eq!((v[17], v[20]), (21_000.0, 0.5), "colonne en cours");
         assert_eq!(unpack(&v[23..25]), [0.0, 5.0, 7.0, 0.0], "carnet du moment");
+        // Une bulle et aucune absorption.
+        let dots = [0.0, 1.0, 1.0, 20_000.0, 1001.5, 4.0, 1.0, 0.0];
+        assert_eq!(v[25..], dots);
     }
 
     #[test]
