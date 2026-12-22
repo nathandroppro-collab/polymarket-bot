@@ -11,16 +11,19 @@ const open = async (page: Page, path = "/") => {
   await expect(page.locator(".dv-tab").first()).toBeVisible();
 };
 const panel = (page: Page, code: string) => page.locator(`[data-panel=${code}]`);
-/** Blocs visibles dont un graphique est écrasé, ou dont le contenu dépasse. */
-const crushed = () =>
-  [...document.querySelectorAll(".line > section, .column > section, .line > .column")]
+/** Blocs visibles dont un graphique est écrasé, dont le contenu dépasse ou reste caché. */
+const crushed = () => {
+  const over = (e: Element) => e.scrollHeight - e.clientHeight > 2;
+  return [...document.querySelectorAll(".line > section, .column > section, .line > .column")]
     .filter(
       (s) =>
         s.getBoundingClientRect().width > 0 &&
-        (s.scrollHeight - s.clientHeight > 2 ||
+        (over(s) ||
+          (s.matches(".fixed, .fixed > *") && [...s.children].some(over)) ||
           [...s.querySelectorAll(":scope > .plot")].some((q) => q.clientHeight < 90)),
     )
     .map((s) => s.querySelector("h3")?.textContent);
+};
 
 const PARTS = 6;
 for (let part = 0; part < PARTS; part++)

@@ -1050,6 +1050,13 @@ input[type="range"]::-webkit-slider-thumb {
   overflow: auto;
   padding: 2px var(--pad) var(--pad);
 }
+/* À la hauteur de son contenu, un bloc le montre en entier. */
+.column > .fixed,
+.column > .fixed > *,
+.line.fixed > section > * {
+  flex: none;
+  min-height: 0;
+}
 .prose p {
   margin: 0 0 4px;
   overflow-wrap: anywhere;

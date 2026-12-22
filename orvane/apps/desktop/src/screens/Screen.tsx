@@ -280,7 +280,9 @@ export function Section(props: {
 }) {
   const language = useApp((s) => s.settings.language);
   return (
-    <section style={props.fixed ? { flex: "none" } : { flexGrow: props.width ?? 1 }}>
+    <section
+      {...(props.fixed ? { className: "fixed" } : { style: { flexGrow: props.width ?? 1 } })}
+    >
       <h3>{tr(props.title, language)}</h3>
       {props.children}
     </section>
