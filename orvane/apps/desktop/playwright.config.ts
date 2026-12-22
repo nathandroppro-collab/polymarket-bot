@@ -9,7 +9,8 @@ export default defineConfig({
   testDir: "tests",
   fullyParallel: true,
   reporter: "list",
-  timeout: 15_000,
+  // Les machines de GitHub dessinent la heatmap sans carte graphique, deux à trois fois plus lentement.
+  timeout: process.env["CI"] ? 45_000 : 15_000,
   expect: { timeout: 3000 },
   use: {
     baseURL: "http://localhost:4173",

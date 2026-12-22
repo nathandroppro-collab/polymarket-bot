@@ -13,22 +13,26 @@ const open = async (page: Page, line: string) => {
   await command(page, line);
   await page.keyboard.press("Alt+Enter");
 };
-/** Pixels peints dans la couleur d'un élément du thème, dans le canevas du dessus. */
-const inked = (page: Page, code: string, token: string) =>
+/** Pixels peints dans la couleur d'un élément du thème, dans le canevas du dessus, à partir de `top`. */
+const inked = (page: Page, code: string, token: string, top = 0) =>
   panel(page, code)
     .locator("canvas")
     .last()
-    .evaluate((c: HTMLCanvasElement, name) => {
-      const probe = document.createElement("canvas").getContext("2d")!;
-      probe.fillStyle = getComputedStyle(document.documentElement).getPropertyValue(name).trim();
-      probe.fillRect(0, 0, 1, 1);
-      const [r, g, b] = probe.getImageData(0, 0, 1, 1).data;
-      const { data } = c.getContext("2d")!.getImageData(0, 0, c.width, c.height);
-      let n = 0;
-      for (let i = 0; i < data.length; i += 4)
-        if (data[i] === r && data[i + 1] === g && data[i + 2] === b && data[i + 3] === 255) n++;
-      return n;
-    }, token);
+    .evaluate(
+      (c: HTMLCanvasElement, { token, top }) => {
+        const probe = document.createElement("canvas").getContext("2d")!;
+        probe.fillStyle = getComputedStyle(document.documentElement).getPropertyValue(token).trim();
+        probe.fillRect(0, 0, 1, 1);
+        const [r, g, b] = probe.getImageData(0, 0, 1, 1).data;
+        const from = Math.ceil((top * c.width) / c.clientWidth);
+        const { data } = c.getContext("2d")!.getImageData(0, from, c.width, c.height - from);
+        let n = 0;
+        for (let i = 0; i < data.length; i += 4)
+          if (data[i] === r && data[i + 1] === g && data[i + 2] === b && data[i + 3] === 255) n++;
+        return n;
+      },
+      { token, top },
+    );
 
 test("une zone tracée sur le graphique affiche son profil, se garde et s'efface", async ({
   page,
@@ -145,11 +149,13 @@ test("le carnet montre son équilibre, et les transactions un seul côté", asyn
   await command(page, "TAPE");
   const tape = panel(page, "TAPE").filter({ visible: true });
   await expect(tape.locator(".readout")).toContainText(/achats \d+ %/);
-  await expect.poll(() => inked(page, "TAPE", "--sell")).toBeGreaterThan(50);
-  // La barre d'équilibre garde ses deux couleurs : seules les lignes changent.
-  const before = await inked(page, "TAPE", "--sell");
+  // Sous la barre d'équilibre, qui garde ses deux couleurs. Peu de pixels d'un chiffre fin
+  // ont exactement la couleur demandée.
+  const lines = (token: string) => inked(page, "TAPE", token, 3);
+  await expect.poll(() => lines("--sell")).toBeGreaterThan(5);
   await tape.getByRole("button", { name: "Achats", exact: true }).click();
-  await expect.poll(() => inked(page, "TAPE", "--sell")).toBeLessThan(before);
+  await expect.poll(() => lines("--sell")).toBe(0);
+  await expect.poll(() => lines("--buy")).toBeGreaterThan(5);
 });
 
 test("la heatmap se fige, reprend et change de regroupement", async ({ page }) => {
@@ -181,11 +187,12 @@ test("la heatmap se règle : modèle, couleurs, seuils, bulles et colonnes", asy
   await drawer.getByLabel("Contraste").fill("2.1");
   await drawer.getByLabel("Seuil bas").fill("70");
   await drawer.getByLabel("Taille minimale des ordres").selectOption({ index: 3 });
-  await drawer.getByLabel("Lissage").selectOption({ label: "Fort" });
   await drawer.getByLabel("Dessin des bulles").selectOption({ label: "Anneau" });
   await drawer.getByLabel("Bandeau du bas").selectOption({ label: "Delta cumulé" });
   for (const name of ["VWAP du jour", "Chandeliers", "Cumul du carnet", "Montants écrits"])
     await drawer.getByRole("button", { name, exact: true }).click();
+  // En dernier : c'est le réglage le plus lourd à dessiner sans carte graphique.
+  await drawer.getByLabel("Lissage").selectOption({ label: "Fort" });
   await page.waitForTimeout(600);
   await page.reload();
   await heat.getByRole("button", { name: "Réglages" }).click();

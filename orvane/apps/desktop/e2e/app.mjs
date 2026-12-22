@@ -137,7 +137,13 @@ let failed = false;
 try {
   console.log("1. Premier lancement");
   console.log(`      ouverture vue du pilote : ${Math.round(await open())} ms`);
-  await same("panneaux d'origine", tabs, ["Aide", ...MARKET, "Diagnostic", "Sources de données"]);
+  await same("panneaux d'origine", tabs, [
+    "Aide",
+    ...MARKET,
+    "Diagnostic",
+    "Globe",
+    "Sources de données",
+  ]);
   const online = await market();
   await command("espace or");
   await same(
@@ -149,7 +155,7 @@ try {
   await command("theme");
   await command("diag");
   await keys([["Control"], "w"]);
-  const expected = ["Aide", ...MARKET, "Espaces de travail", "Sources de données"];
+  const expected = ["Aide", ...MARKET, "Espaces de travail", "Globe", "Sources de données"];
   await same("disposition modifiée", tabs, expected);
   await command("strat");
   await same("jambes d'origine", legs, 2);

@@ -68,6 +68,16 @@ try {
       timeout: 30_000,
     });
     console.log("données réelles :", await tag.textContent());
+    // Les options viennent d'une autre bourse, Deribit.
+    await page.keyboard.press("Control+k");
+    await page.locator(".command input").fill("OPTIONS");
+    await page.keyboard.press("Enter");
+    const chain = page.locator("[data-panel=OPTIONS]");
+    const row = chain.locator("tbody tr").nth(5);
+    await row.waitFor({ timeout: 30_000 });
+    assert.match(await chain.textContent(), /Deribit/);
+    assert.match(await row.textContent(), /\d/);
+    await page.keyboard.press("Control+w");
   }
 
   // Une fenêtre ouverte se retrouve après un redémarrage du serveur.
