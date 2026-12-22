@@ -83,6 +83,14 @@ pub struct Trade {
     pub aggressor: Aggressor,
 }
 
+/// Exécutions passées, de même prix et de même ordre agressif, réunies par la
+/// bourse. `trade.meta.sequence` est la dernière transaction couverte.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Fill {
+    pub trade: Trade,
+    pub first_sequence: u64,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct BookSnapshot {
     pub meta: Meta,
@@ -113,7 +121,18 @@ pub struct Bar {
     pub close: Price,
     pub buy: Qty,
     pub sell: Qty,
+    /// Σ prix × quantité, en ticks × pas de quantité : sert au VWAP.
+    pub notional: i64,
     pub trades: u64,
+}
+
+impl Bar {
+    pub const fn delta(&self) -> i64 {
+        self.buy.0 - self.sell.0
+    }
+    pub const fn volume(&self) -> i64 {
+        self.buy.0 + self.sell.0
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -193,6 +212,8 @@ pub enum Event {
     Bar(Bar),
     /// Barres closes, de la plus ancienne à la plus récente.
     History(InstrumentId, Interval, Vec<Bar>),
+    /// Transactions passées et contiguës, de la plus ancienne à la plus récente.
+    Backfill(InstrumentId, Vec<Fill>),
     Gap(Gap),
     Connection(Source, ConnectionState),
 }

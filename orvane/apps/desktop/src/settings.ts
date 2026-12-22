@@ -22,6 +22,8 @@ export interface Settings {
   /** Raccourcis modifiés ; les autres gardent leur valeur d'origine. */
   shortcuts: Partial<Record<ActionId, string>>;
   history: string[];
+  /** Menu des fonctions, à gauche. */
+  menu: boolean;
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -34,6 +36,7 @@ export const DEFAULT_SETTINGS: Settings = {
   format: "fr-FR",
   shortcuts: {},
   history: [],
+  menu: true,
 };
 
 export function isTimeZone(zone: string): boolean {
@@ -65,6 +68,7 @@ export function parseSettings(raw: unknown): Settings {
   const zone = r["timeZone"];
   const recording = (r["recording"] ?? {}) as Record<string, unknown>;
   return {
+    menu: r["menu"] !== false,
     language: oneOf(LANGUAGES, r["language"], DEFAULT_SETTINGS.language),
     theme: oneOf(THEMES, r["theme"], DEFAULT_SETTINGS.theme),
     density: oneOf(DENSITIES, r["density"], DEFAULT_SETTINGS.density),

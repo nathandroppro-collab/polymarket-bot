@@ -4,14 +4,17 @@
 //! (`faqs/market_data_only.md`, `web-socket-streams.md`, `rest-api.md`).
 
 use std::collections::HashMap;
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 use crossbeam_channel::Sender;
 use futures_util::StreamExt;
 use orvane_core::{
-    Aggressor, Bar, BookDelta, BookSnapshot, ConnectionState, Event, Gap, Instrument, InstrumentId,
-    Interval, Level, Meta, Price, Qty, Quality, Scale, ScaleError, Source, Stream, Trade, now_ns,
+    Aggressor, Bar, BookDelta, BookSnapshot, ConnectionState, Event, Fill, Gap, Instrument,
+    InstrumentId, Interval, Level, Meta, Price, Qty, Quality, Scale, ScaleError, Source, Stream,
+    Trade, now_ns,
 };
+use reqwest::header::{HeaderMap, HeaderName, HeaderValue};
 use reqwest_websocket::{Message, Upgrade};
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
@@ -25,6 +28,12 @@ const REST: &str = "https://data-api.binance.vision/api/v3";
 const STREAM: &str = "https://data-stream.binance.vision/stream";
 const SNAPSHOT_LEVELS: &str = "5000";
 const HISTORY_BARS: &str = "1000";
+const PAGE: u64 = 1000;
+/// Une page pèse 4 ; la bourse en autorise 6000 par minute et par adresse. Deux
+/// instruments en demandent ainsi moins de 4800, même si elle répond sans délai.
+const PAGE_PAUSE: Duration = Duration::from_millis(100);
+/// Juste après minuit UTC, les transactions des dernières heures restent utiles.
+const LEAST_PAST: i64 = 4 * 3_600_000_000_000;
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
 /// Une liaison plus courte compte comme un échec : l'attente continue de croître.
 const STABLE: Duration = Duration::from_secs(60);
@@ -70,14 +79,30 @@ pub fn client() -> Result<reqwest::Client, Error> {
         .build()?)
 }
 
+const AGGREGATES: &str = "aggTrades";
+fn microseconds() -> HeaderMap {
+    HeaderMap::from_iter([(
+        HeaderName::from_static("x-mbx-time-unit"),
+        HeaderValue::from_static("MICROSECOND"),
+    )])
+}
+
 async fn get<T: DeserializeOwned>(
     http: &reqwest::Client,
     path: &str,
     query: &[(&str, &str)],
 ) -> Result<T, Error> {
+    // Seules les transactions passées en tiennent compte : leurs heures doivent être
+    // aussi précises que celles du direct.
+    let precise = path == AGGREGATES;
     let response = http
         .get(format!("{REST}/{path}"))
         .query(query)
+        .headers(if precise {
+            microseconds()
+        } else {
+            HeaderMap::new()
+        })
         .timeout(Duration::from_secs(15))
         .send()
         .await?;
@@ -208,6 +233,7 @@ struct Kline<'a> {
     l: &'a str,
     c: &'a str,
     v: &'a str,
+    q: &'a str,
     #[serde(rename = "V")]
     taker_buy: &'a str,
     n: u64,
@@ -308,6 +334,7 @@ fn parse(
                 close: Price(i.price.parse(k.c)?),
                 buy: Qty(buy),
                 sell: Qty(i.qty.parse(k.v)? - buy),
+                notional: i.price.times(&i.qty)?.parse_nearest(k.q)?,
                 trades: k.n,
             })
         }
@@ -372,10 +399,145 @@ async fn history(
             close: Price(i.price.parse_nearest(&r.4)?),
             buy: Qty(buy),
             sell: Qty(i.qty.parse_nearest(&r.5)? - buy),
+            notional: i.price.times(&i.qty)?.parse_nearest(&r.7)?,
             trades: r.8,
         });
     }
     Ok(bars)
+}
+
+/// Transactions absentes du direct, à relire en remontant le temps.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct Hole {
+    /// Première transaction du direct qui suit le trou.
+    until: u64,
+    /// Dernière page lue, par son premier numéro de groupe ; `None` au départ.
+    cursor: Option<u64>,
+    /// Dernière transaction connue avant le trou.
+    after: Option<u64>,
+    /// Rien n'est demandé avant cette heure.
+    since_ns: i64,
+}
+/// Trous de chaque instrument, le plus récent à la fin. Ils survivent à une coupure.
+type Holes = Arc<Mutex<HashMap<InstrumentId, Vec<Hole>>>>;
+
+#[derive(Deserialize, Clone)]
+struct Aggregate {
+    a: u64,
+    p: String,
+    q: String,
+    f: u64,
+    l: u64,
+    #[serde(rename = "T")]
+    time: i64,
+    m: bool,
+}
+
+/// Coupe le début d'une page là où commence un ordre agressif entier : la
+/// page précédente rendra le reste.
+fn whole_orders(page: &mut Vec<Aggregate>) {
+    let Some(first) = page.first() else { return };
+    let key = (first.time, first.m);
+    if let Some(n) = page.iter().position(|a| (a.time, a.m) != key) {
+        page.drain(..n);
+    }
+}
+
+/// Lit une page d'un trou. Renvoie les transactions et ce qu'il reste du trou.
+async fn page(
+    http: &reqwest::Client,
+    i: &Instrument,
+    hole: Hole,
+) -> Result<(Vec<Fill>, Option<Hole>), Error> {
+    let limit = PAGE.to_string();
+    let from = hole.cursor.map(|c| c.saturating_sub(PAGE).to_string());
+    let mut query = vec![("symbol", i.symbol.as_str()), ("limit", &limit)];
+    if let Some(from) = &from {
+        query.push(("fromId", from));
+    }
+    let mut page: Vec<Aggregate> = get(http, AGGREGATES, &query).await?;
+    if let Some(c) = hole.cursor {
+        page.retain(|a| a.a < c);
+    } else if page.last().is_none_or(|a| a.l + 1 < hole.until) {
+        // L'historique de la bourse n'a pas encore rejoint le direct.
+        return Ok((Vec::new(), Some(hole)));
+    } else {
+        // Le direct contient déjà la suite.
+        let oldest = page.first().map(|a| a.a);
+        page.retain(|a| a.f < hole.until);
+        if page.is_empty() {
+            let rest = Hole {
+                cursor: oldest,
+                ..hole
+            };
+            return Ok((Vec::new(), Some(rest)));
+        }
+    }
+    let done = page.first().is_none_or(|a| {
+        a.a == 0 || a.time * 1000 < hole.since_ns || hole.after.is_some_and(|after| a.f <= after)
+    });
+    if !done {
+        whole_orders(&mut page);
+    }
+    let rest = page.first().filter(|_| !done).map(|a| Hole {
+        cursor: Some(a.a),
+        ..hole
+    });
+    let now = now_ns();
+    let fills: Result<_, Error> = page
+        .iter()
+        .filter(|a| hole.after.is_none_or(|after| a.l > after))
+        .map(|a| {
+            Ok(Fill {
+                trade: Trade {
+                    meta: meta(i, a.time * 1000, now, a.l),
+                    price: Price(i.price.parse(&a.p)?),
+                    qty: Qty(i.qty.parse(&a.q)?),
+                    aggressor: if a.m { Aggressor::Sell } else { Aggressor::Buy },
+                },
+                first_sequence: a.f,
+            })
+        })
+        .collect();
+    Ok((fills?, rest))
+}
+
+/// Comble les trous d'un instrument, du plus récent au plus ancien.
+async fn fill_holes(
+    http: reqwest::Client,
+    i: Instrument,
+    holes: Holes,
+    out: mpsc::UnboundedSender<Event>,
+) {
+    let lock = || holes.lock().unwrap_or_else(PoisonError::into_inner);
+    loop {
+        let next = lock().get(&i.id).and_then(|h| h.last().copied());
+        if let Some(hole) = next {
+            let (fills, rest) = persist(|| page(&http, &i, hole)).await;
+            if !fills.is_empty() && out.send(Event::Backfill(i.id, fills)).is_err() {
+                return;
+            }
+            if let Some(list) = lock().get_mut(&i.id)
+                && let Some(at) = list.iter().position(|h| *h == hole)
+            {
+                match rest {
+                    Some(rest) => list[at] = rest,
+                    None => drop(list.remove(at)),
+                }
+            }
+        }
+        sleep(if next.is_some() {
+            PAGE_PAUSE
+        } else {
+            Duration::from_secs(1)
+        })
+        .await;
+    }
+}
+
+/// Début de ce que l'on relit : minuit UTC, ou quatre heures plus tôt juste après.
+fn past_start(now_ns: i64) -> i64 {
+    Interval::D1.start_of(now_ns).min(now_ns - LEAST_PAST)
 }
 
 /// Le destinataire a disparu : l'application se ferme.
@@ -411,6 +573,7 @@ pub async fn run(
     let mut failures = 0;
     let mut last_trade = HashMap::new();
     let mut known = Vec::new();
+    let holes = Holes::default();
     loop {
         if send(&tx, Event::Connection(SOURCE, ConnectionState::Connecting)).is_err() {
             return;
@@ -421,7 +584,7 @@ pub async fn run(
                 known = instruments(&http, symbols).await?;
                 send(&tx, Event::Instruments(known.clone()))?;
             }
-            session(&http, &known, &tx, &mut last_trade, &mut resync).await
+            session(&http, &known, &tx, &mut last_trade, &holes, &mut resync).await
         }
         .await;
         let Err(End::Failed(e)) = end else { return };
@@ -469,6 +632,7 @@ async fn session(
     instruments: &[Instrument],
     tx: &Sender<Event>,
     last_trade: &mut HashMap<InstrumentId, u64>,
+    holes: &Holes,
     resync: &mut mpsc::UnboundedReceiver<InstrumentId>,
 ) -> Result<(), End> {
     let mut streams = Vec::new();
@@ -520,6 +684,25 @@ async fn session(
         });
     }
 
+    for i in instruments.iter().cloned() {
+        tasks.spawn(fill_holes(
+            http.clone(),
+            i,
+            holes.clone(),
+            loaded_tx.clone(),
+        ));
+    }
+    let missed = |id: InstrumentId, after: Option<u64>, until: u64| {
+        let hole = Hole {
+            until,
+            cursor: None,
+            after,
+            since_ns: past_start(now_ns()),
+        };
+        let mut all = holes.lock().unwrap_or_else(PoisonError::into_inner);
+        all.entry(id).or_default().push(hole);
+    };
+
     let mut live = false;
     loop {
         tokio::select! {
@@ -538,13 +721,18 @@ async fn session(
                 match event {
                     Event::Trade(t) => {
                         let id = t.meta.instrument;
-                        if let Some(last) = last_trade.insert(id, t.meta.sequence) {
+                        let before = last_trade.insert(id, t.meta.sequence);
+                        if before.is_none() {
+                            missed(id, None, t.meta.sequence);
+                        }
+                        if let Some(last) = before {
                             if t.meta.sequence <= last {
                                 last_trade.insert(id, last);
                                 continue; // déjà reçue
                             }
                             let missing = t.meta.sequence - last - 1;
                             if missing > 0 {
+                                missed(id, Some(last), t.meta.sequence);
                                 let gap = Gap { instrument: id, stream: Stream::Trades, missing };
                                 send(tx, Event::Gap(gap))?;
                             }
@@ -642,6 +830,39 @@ mod tests {
         let shutdown = r#"{"stream":"!serverShutdown","data":{"e":"serverShutdown","E":1770123456789,"T":1770124000000}}"#;
         assert!(matches!(parse(shutdown, 0, &btc()), Err(Error::Closed)));
         assert!(matches!(parse("{", 0, &btc()), Err(Error::Json(_))));
+    }
+
+    #[test]
+    fn a_page_starts_with_a_whole_order() {
+        let agg = |a, time, m| Aggregate {
+            a,
+            p: String::new(),
+            q: String::new(),
+            f: a,
+            l: a,
+            time,
+            m,
+        };
+        let mut page = vec![
+            agg(1, 5, true),
+            agg(2, 5, true),
+            agg(3, 5, false),
+            agg(4, 6, false),
+        ];
+        whole_orders(&mut page);
+        assert_eq!(page.iter().map(|a| a.a).collect::<Vec<_>>(), [3, 4]);
+        // Une page faite d'un seul ordre est gardée : il faut bien avancer.
+        let mut one = vec![agg(1, 5, true), agg(2, 5, true)];
+        whole_orders(&mut one);
+        assert_eq!(one.len(), 2);
+    }
+
+    #[test]
+    fn the_past_starts_at_midnight_or_four_hours_ago() {
+        let hour = Interval::H1.nanos();
+        let day = 20_000 * Interval::D1.nanos();
+        assert_eq!(past_start(day + 9 * hour), day);
+        assert_eq!(past_start(day + hour), day - 3 * hour);
     }
 
     #[test]

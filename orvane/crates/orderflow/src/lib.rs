@@ -1,4 +1,11 @@
-//! Agrégation des transactions en barres.
+//! Agrégation des transactions : barres, volume par prix, sommes ancrées.
+
+pub mod anchor;
+pub mod flow;
+pub mod profile;
+
+pub use anchor::Anchor;
+pub use flow::Flow;
 
 use std::collections::VecDeque;
 
@@ -131,6 +138,7 @@ impl Series {
                 close: t.price,
                 buy: Qty(0),
                 sell: Qty(0),
+                notional: 0,
                 trades: 0,
             });
             self.trim();
@@ -141,6 +149,7 @@ impl Series {
             b.low = b.low.min(t.price);
             b.close = t.price;
             b.trades += 1;
+            b.notional += t.price.0 * t.qty.0;
             match t.aggressor {
                 Aggressor::Buy => b.buy.0 += t.qty.0,
                 Aggressor::Sell => b.sell.0 += t.qty.0,
@@ -158,11 +167,12 @@ impl Series {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use orvane_core::{InstrumentId, Meta, Price, Quality, Source};
+mod testing {
+    use orvane_core::{
+        Aggressor, Bar, InstrumentId, Interval, Meta, Price, Qty, Quality, Source, Trade,
+    };
 
-    const MINUTE: i64 = 60_000_000_000;
+    pub const MINUTE: i64 = 60_000_000_000;
 
     fn meta(id: u64, ts: i64) -> Meta {
         Meta {
@@ -174,7 +184,7 @@ mod tests {
             quality: Quality::Live,
         }
     }
-    fn trade(id: u64, ts: i64, price: i64, qty: i64, aggressor: Aggressor) -> Trade {
+    pub fn trade(id: u64, ts: i64, price: i64, qty: i64, aggressor: Aggressor) -> Trade {
         Trade {
             meta: meta(id, ts),
             price: Price(price),
@@ -182,7 +192,7 @@ mod tests {
             aggressor,
         }
     }
-    fn bar(id: u64, start: i64, ohlc: [i64; 4], buy: i64, sell: i64, trades: u64) -> Bar {
+    pub fn bar(id: u64, start: i64, ohlc: [i64; 4], buy: i64, sell: i64, trades: u64) -> Bar {
         let [open, high, low, close] = ohlc.map(Price);
         Bar {
             meta: meta(id, start),
@@ -194,9 +204,17 @@ mod tests {
             close,
             buy: Qty(buy),
             sell: Qty(sell),
+            notional: 0,
             trades,
         }
     }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::testing::{MINUTE, bar, trade};
+
     fn shape(b: &Bar) -> (i64, [i64; 4], i64, i64, u64) {
         let ohlc = [b.open.0, b.high.0, b.low.0, b.close.0];
         (b.start_ns / MINUTE, ohlc, b.buy.0, b.sell.0, b.trades)

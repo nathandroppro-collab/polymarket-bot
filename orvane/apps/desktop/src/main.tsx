@@ -6,6 +6,7 @@ import "./styles.css";
 import { createRoot } from "react-dom/client";
 import { App } from "./App";
 import { backend } from "./backend";
+import { documentsSaved } from "./calc/useDocument";
 import { flush } from "./dock";
 import { settingsSaved, start, dictionary } from "./state";
 
@@ -16,6 +17,7 @@ try {
   await backend.beforeClose(async () => {
     await flush();
     await settingsSaved();
+    await documentsSaved();
   });
   createRoot(root).render(<App />);
 } catch (e) {

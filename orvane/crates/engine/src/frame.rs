@@ -6,14 +6,22 @@
 //! `[longueur, qualité, dernière mise à jour, contenu…]`. Le même format est
 //! lu par `apps/desktop/src/market/frame.ts`.
 
+use orvane_book::heat::{COARSE, Column, FINE};
 use orvane_core::{Aggressor, Bar, Interval, Price, Quality};
-use orvane_orderflow::Series;
+use orvane_orderflow::profile::{self, Imbalance};
+use orvane_orderflow::{Anchor, Series, anchor, flow};
 use serde::Deserialize;
 
 use crate::market::Market;
 
 const MAX_ROWS: usize = 400;
 const MAX_TRADES: usize = 5000;
+const MAX_ORDERS: usize = 4000;
+const MAX_HEAT_ROWS: usize = 2048;
+/// Colonnes envoyées au plus par image ; les suivantes viennent aux images d'après.
+const MAX_COLUMNS: usize = 96;
+const DAY: i64 = Interval::D1.nanos();
+const HOUR: i64 = Interval::H1.nanos();
 
 #[derive(Debug, Clone, Deserialize)]
 #[serde(tag = "kind", rename_all = "lowercase")]
@@ -24,6 +32,48 @@ pub enum View {
         /// Époque et début de la dernière barre déjà connus de l'interface.
         epoch: f64,
         from: f64,
+        /// Voir [`anchor_of`].
+        anchor: f64,
+    },
+    Cvd {
+        symbol: String,
+        interval: String,
+        epoch: f64,
+        from: f64,
+        anchor: f64,
+    },
+    Flow {
+        symbol: String,
+        interval: String,
+        /// Barres demandées, en millisecondes, et dernière révision connue.
+        from: f64,
+        to: f64,
+        revision: f64,
+        group: i64,
+        /// Déséquilibre : rapport, montant minimal (négatif : adapté à la barre), suite.
+        ratio: f64,
+        minimum: f64,
+        stack: usize,
+        area: i64,
+        orders: Known,
+    },
+    Profile {
+        symbol: String,
+        span: Span,
+        rows: i64,
+        area: i64,
+    },
+    Heat {
+        symbol: String,
+        /// Durée d'une colonne en secondes.
+        step: i64,
+        /// Hauteur d'une ligne et prix de la première, en ticks.
+        group: i64,
+        low: f64,
+        rows: usize,
+        from: f64,
+        to: f64,
+        orders: Known,
     },
     Tape {
         symbol: String,
@@ -40,12 +90,49 @@ pub enum View {
     },
 }
 
+/// Grosses transactions déjà connues de l'interface, et montant minimal voulu.
+#[derive(Debug, Clone, Copy, Deserialize)]
+pub struct Known {
+    epoch: f64,
+    after: f64,
+    minimum: f64,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Span {
+    Hour,
+    Hours4,
+    Day,
+    Yesterday,
+    Week,
+    Month,
+}
+
+/// 1 jour, 2 semaine, 3 mois ; au-delà, une heure fixe en millisecondes.
+fn anchor_of(code: f64) -> Anchor {
+    match code {
+        1.0 => Anchor::Day,
+        2.0 => Anchor::Week,
+        3.0 => Anchor::Month,
+        ms => Anchor::At(ns(ms)),
+    }
+}
+
+fn ns(ms: f64) -> i64 {
+    (ms * 1e6) as i64
+}
+
 impl View {
     pub fn symbol(&self) -> &str {
         match self {
-            Self::Graph { symbol, .. } | Self::Tape { symbol, .. } | Self::Dom { symbol, .. } => {
-                symbol
-            }
+            Self::Graph { symbol, .. }
+            | Self::Cvd { symbol, .. }
+            | Self::Flow { symbol, .. }
+            | Self::Profile { symbol, .. }
+            | Self::Heat { symbol, .. }
+            | Self::Tape { symbol, .. }
+            | Self::Dom { symbol, .. } => symbol,
         }
     }
 }
@@ -67,62 +154,143 @@ const fn code(q: Quality) -> f64 {
 /// Aucune donnée reçue pour cette vue.
 const NOTHING: f64 = 0.0;
 
+/// Contenu à jour, heure de sa dernière mise à jour, et qualité si elle n'est pas « LIVE ».
+struct Shown {
+    complete: bool,
+    updated_ns: i64,
+    estimated: bool,
+}
+
 pub fn encode(out: &mut Vec<f64>, market: Option<&Market>, live: bool, view: &View) {
     let start = out.len();
     out.extend([0.0, NOTHING, 0.0]);
-    if let Some(m) = market {
-        let (complete, updated_ns) = match view {
-            View::Graph {
-                interval,
-                epoch,
-                from,
-                ..
-            } => {
-                let series = Interval::from_code(interval).and_then(|i| m.series(i));
-                let Some(s) = series.filter(|s| !s.bars().is_empty()) else {
-                    out[start] = 3.0;
-                    return;
-                };
-                graph(out, s, *epoch, *from);
-                let last = s.bars().back().map_or(0, |b| b.meta.ts_received_ns);
-                (s.is_complete(), last)
-            }
-            View::Tape { after, .. } => {
-                tape(out, m, *after);
-                (!m.tape.is_empty(), m.trade_ts_ns)
-            }
-            View::Dom {
-                rows, group, top, ..
-            } => {
-                dom(out, m, *rows, *group, *top);
-                (m.book.is_some(), m.book_ts_ns)
-            }
+    let shown = market.and_then(|m| content(out, m, view));
+    if let Some(s) = shown.filter(|s| s.updated_ns > 0) {
+        let quality = match (live && s.complete, s.estimated) {
+            (false, _) => Quality::Interrupted,
+            (true, true) => Quality::Estimated,
+            (true, false) => Quality::Live,
         };
-        if updated_ns > 0 {
-            let quality = if live && complete {
-                Quality::Live
-            } else {
-                Quality::Interrupted
-            };
-            out[start + 1] = code(quality);
-            out[start + 2] = ms(updated_ns);
-        }
+        out[start + 1] = code(quality);
+        out[start + 2] = ms(s.updated_ns);
     }
     out[start] = (out.len() - start) as f64;
 }
 
-/// `[époque, tout, barre…]`, une barre étant
-/// `[début, o, h, l, c, achats, ventes, transactions]`.
-fn graph(out: &mut Vec<f64>, s: &Series, epoch: f64, from: f64) {
-    let all = epoch != s.epoch() as f64;
-    out.extend([s.epoch() as f64, f64::from(u8::from(all))]);
-    let first = if all {
+fn content(out: &mut Vec<f64>, m: &Market, view: &View) -> Option<Shown> {
+    let exact = |complete, updated_ns| {
+        Some(Shown {
+            complete,
+            updated_ns,
+            estimated: false,
+        })
+    };
+    match view {
+        View::Graph {
+            interval,
+            epoch,
+            from,
+            anchor,
+            ..
+        } => {
+            let s = series(m, interval)?;
+            graph(out, m, s, *epoch, *from, *anchor);
+            exact(s.is_complete(), updated(s))
+        }
+        View::Cvd {
+            interval,
+            epoch,
+            from,
+            anchor,
+            ..
+        } => {
+            let s = series(m, interval)?;
+            cvd(out, m, s, *epoch, *from, *anchor);
+            exact(s.is_complete(), updated(s))
+        }
+        View::Flow { .. } => {
+            footprint(out, m, view)?;
+            exact(true, m.trade_ts_ns)
+        }
+        View::Profile {
+            span, rows, area, ..
+        } => {
+            let estimated = volume_profile(out, m, *span, *rows, *area)?;
+            Some(Shown {
+                complete: true,
+                updated_ns: m.trade_ts_ns,
+                estimated,
+            })
+        }
+        View::Heat { .. } => {
+            heat(out, m, view)?;
+            exact(m.book.is_some(), m.book_ts_ns)
+        }
+        View::Tape { after, .. } => {
+            tape(out, m, *after);
+            exact(!m.tape.is_empty(), m.trade_ts_ns)
+        }
+        View::Dom {
+            rows, group, top, ..
+        } => {
+            dom(out, m, *rows, *group, *top);
+            exact(m.book.is_some(), m.book_ts_ns)
+        }
+    }
+}
+
+fn series<'a>(m: &'a Market, interval: &str) -> Option<&'a Series> {
+    let s = m.series(Interval::from_code(interval)?)?;
+    (!s.bars().is_empty()).then_some(s)
+}
+fn updated(s: &Series) -> i64 {
+    s.bars().back().map_or(0, |b| b.meta.ts_received_ns)
+}
+fn number(v: Option<f64>) -> f64 {
+    v.unwrap_or(f64::NAN)
+}
+
+/// En-tête `[époque, tout]` ; renvoie le rang de la première barre à envoyer.
+/// L'époque change dès qu'une barre ancienne, ou ce qui l'accompagne, change.
+fn new_bars(out: &mut Vec<f64>, m: &Market, s: &Series, epoch: f64, from: f64) -> usize {
+    let hours = m.series(Interval::H1).map_or(0, Series::epoch);
+    let current = (s.epoch() + hours + m.flow.epoch()) as f64;
+    let all = epoch != current;
+    out.extend([current, f64::from(u8::from(all))]);
+    if all {
         0
     } else {
         s.bars().partition_point(|b| ms(b.start_ns) < from)
+    }
+}
+
+/// Sommes ancrées de chaque barre ; vide si aucune ancre n'est demandée.
+fn sums(m: &Market, s: &Series, code: f64) -> Vec<Option<flow::Sums>> {
+    match m.series(Interval::H1) {
+        Some(hours) if code > 0.0 => anchor::since(s, hours, anchor_of(code)),
+        _ => Vec::new(),
+    }
+}
+
+/// `[époque, tout, niveaux × 8, barre…]`, une barre étant `[début, o, h, l, c,
+/// achats, ventes, transactions, VWAP, écart type]`.
+///
+/// Niveaux : haut, bas, clôture et VWAP de la veille, puis de la semaine
+/// précédente. L'écart type n'existe que pour l'ancre « jour », si toutes les
+/// transactions du jour sont connues.
+fn graph(out: &mut Vec<f64>, m: &Market, s: &Series, epoch: f64, from: f64, code: f64) {
+    let first = new_bars(out, m, s, epoch, from);
+    out.extend(levels(m, s));
+    let sums = sums(m, s, code);
+    let spreads = if code == 1.0 {
+        deviations(m, s, first)
+    } else {
+        Vec::new()
     };
-    out.extend(s.bars().range(first..).flat_map(|b: &Bar| {
-        [
+    for (i, b) in s.bars().iter().enumerate().skip(first) {
+        let vwap = sums.get(i).copied().flatten().and_then(|t| t.vwap());
+        let spread = spreads.get(i - first).copied().flatten();
+        out.extend([
             ms(b.start_ns),
             b.open.0 as f64,
             b.high.0 as f64,
@@ -131,8 +299,386 @@ fn graph(out: &mut Vec<f64>, s: &Series, epoch: f64, from: f64) {
             b.buy.0 as f64,
             b.sell.0 as f64,
             b.trades as f64,
-        ]
-    }));
+            number(vwap),
+            number(spread),
+        ]);
+    }
+}
+
+/// Écart type des prix du jour à la clôture de chaque barre, à partir de `first`.
+fn deviations(m: &Market, s: &Series, first: usize) -> Vec<Option<f64>> {
+    let length = s.interval().nanos();
+    let mut minutes = m.flow.minutes().peekable();
+    let mut total = flow::Sums::default();
+    let mut day = i64::MIN;
+    s.bars()
+        .range(first..)
+        .map(|b| {
+            let end = b.start_ns + length;
+            let wanted = Interval::D1.start_of(b.start_ns);
+            while let Some((start, sums)) = minutes.next_if(|(start, _)| *start < end) {
+                if Interval::D1.start_of(start) != day {
+                    day = Interval::D1.start_of(start);
+                    total = flow::Sums::default();
+                }
+                total += sums;
+            }
+            (day == wanted && m.flow.covers(day, end))
+                .then(|| total.deviation())
+                .flatten()
+        })
+        .collect()
+}
+
+fn levels(m: &Market, s: &Series) -> [f64; 8] {
+    let now = s.bars().back().map_or(0, |b| b.start_ns);
+    let today = Interval::D1.start_of(now);
+    let week = Anchor::Week.reset(now).unwrap_or(today);
+    let mut out = [f64::NAN; 8];
+    let Some(days) = m.series(Interval::D1) else {
+        return out;
+    };
+    for (at, from, to) in [(0, today - DAY, today), (4, week - 7 * DAY, week)] {
+        let inside: Vec<&Bar> = days
+            .bars()
+            .iter()
+            .filter(|b| (from..to).contains(&b.start_ns))
+            .collect();
+        // Une période incomplète donnerait un faux niveau.
+        if inside.len() as i64 != (to - from) / DAY {
+            continue;
+        }
+        let volume: i64 = inside.iter().map(|b| b.volume()).sum();
+        let notional: i128 = inside.iter().map(|b| i128::from(b.notional)).sum();
+        out[at] = number(inside.iter().map(|b| b.high.0 as f64).reduce(f64::max));
+        out[at + 1] = number(inside.iter().map(|b| b.low.0 as f64).reduce(f64::min));
+        out[at + 2] = number(inside.last().map(|b| b.close.0 as f64));
+        out[at + 3] = notional as f64 / volume as f64;
+    }
+    out
+}
+
+/// `[époque, tout, barre…]`, une barre étant `[début, o, h, l, c, delta, CVD à la
+/// clôture, plus bas et plus haut du delta dans la barre, delta par taille × 4]`.
+fn cvd(out: &mut Vec<f64>, m: &Market, s: &Series, epoch: f64, from: f64, code: f64) {
+    let first = new_bars(out, m, s, epoch, from);
+    let sums = sums(m, s, code);
+    let Some(start) = s.bars().get(first).map(|b| b.start_ns) else {
+        return;
+    };
+    let mut paths = m.flow.paths(s.interval(), start).into_iter().peekable();
+    for (i, b) in s.bars().iter().enumerate().skip(first) {
+        let total = sums.get(i).copied().flatten().map(|t| t.delta as f64);
+        while paths.next_if(|p| p.start_ns < b.start_ns).is_some() {}
+        let path = paths.next_if(|p| p.start_ns == b.start_ns && p.complete);
+        out.extend([
+            ms(b.start_ns),
+            b.open.0 as f64,
+            b.high.0 as f64,
+            b.low.0 as f64,
+            b.close.0 as f64,
+            b.delta() as f64,
+            number(total),
+            number(path.map(|p| p.delta_low as f64)),
+            number(path.map(|p| p.delta_high as f64)),
+        ]);
+        let sizes = path.map_or([f64::NAN; 4], |p| p.sizes.map(|s| s as f64));
+        out.extend(sizes);
+    }
+}
+
+/// `[époque, tout, nombre, ordre…]`, un ordre étant `[premier numéro, heure,
+/// premier prix, dernier prix, quantité, achat, dernier numéro]`.
+fn orders(out: &mut Vec<f64>, m: &Market, known: Known) {
+    let epoch = m.flow.epoch() as f64;
+    let all = known.epoch != epoch;
+    let unit = m.instrument.price.to_f64(1) * m.instrument.qty.to_f64(1);
+    let new: Vec<_> = m
+        .flow
+        .orders()
+        .rev()
+        // Le dernier ordre connu est renvoyé : il a pu grandir.
+        .take_while(|o| all || o.first as f64 >= known.after)
+        .filter(|o| o.notional as f64 * unit >= known.minimum)
+        .take(MAX_ORDERS)
+        .collect();
+    out.extend([epoch, f64::from(u8::from(all)), new.len() as f64]);
+    for o in new.into_iter().rev() {
+        out.extend([
+            o.first as f64,
+            ms(o.ts_ns),
+            o.from.0 as f64,
+            o.to.0 as f64,
+            o.qty.0 as f64,
+            f64::from(u8::from(o.aggressor == Aggressor::Buy)),
+            o.last as f64,
+        ]);
+    }
+}
+
+/// `[révision, début des transactions connues, nombre de barres, barre…, ordres]`.
+///
+/// Une barre : `[début, nombre de cellules, marques, o, h, l, c, delta min, delta
+/// max, CVD du jour, première et dernière heures, rangs du POC, du bas et du haut
+/// de la value area, prix de la première cellule, cellule…]`. Marques : 1 complète,
+/// 2 enchère non terminée en haut, 4 en bas. Une cellule : `[achats, ventes,
+/// transactions, déséquilibres]`.
+fn footprint(out: &mut Vec<f64>, m: &Market, view: &View) -> Option<()> {
+    let View::Flow {
+        interval,
+        from,
+        to,
+        revision,
+        group,
+        ratio,
+        minimum,
+        stack,
+        area,
+        orders: known,
+        ..
+    } = view
+    else {
+        return None;
+    };
+    let interval = Interval::from_code(interval)?;
+    let since = m.flow.since_ns()?;
+    let bars = m.flow.footprints(
+        interval,
+        ns(*from)..ns(*to),
+        (*revision).max(0.0) as u64,
+        *group,
+    );
+    out.extend([m.flow.revision() as f64, ms(since), bars.len() as f64]);
+    let series = m.series(interval);
+    let sums = series.map_or_else(Vec::new, |s| sums(m, s, 1.0));
+    let unit = m.instrument.price.to_f64(1) * m.instrument.qty.to_f64(1);
+    for b in &bars {
+        let cvd = series.and_then(|s| {
+            let at = s.bars().binary_search_by_key(&b.start_ns, |x| x.start_ns);
+            sums.get(at.ok()?).copied().flatten()
+        });
+        let filled = b.cells.iter().filter(|c| c.volume() > 0).count().max(1) as i64;
+        let least = if *minimum < 0.0 {
+            // Seuil adapté : la moyenne des cellules échangées de la barre.
+            (b.buy() + b.sell()) / filled
+        } else {
+            (minimum / unit / b.close.max(1) as f64) as i64
+        };
+        let rule = Imbalance {
+            ratio: *ratio,
+            minimum: least,
+            stack: *stack,
+        };
+        let marks = profile::imbalances(&b.cells, rule);
+        let a = profile::area(&b.cells, *area)?;
+        let flags = u8::from(b.complete) | u8::from(b.open_high) << 1 | u8::from(b.open_low) << 2;
+        out.extend([
+            ms(b.start_ns),
+            b.cells.len() as f64,
+            f64::from(flags),
+            b.open as f64,
+            b.high as f64,
+            b.low as f64,
+            b.close as f64,
+            b.delta_low as f64,
+            b.delta_high as f64,
+            number(cvd.map(|t| t.delta as f64)),
+            ms(b.first_ts),
+            ms(b.last_ts),
+            a.poc as f64,
+            a.low as f64,
+            a.high as f64,
+            b.cells.first().map_or(0, |c| c.price) as f64,
+        ]);
+        out.extend(b.cells.iter().zip(marks).flat_map(|(c, mark)| {
+            [
+                c.buy as f64,
+                c.sell as f64,
+                c.trades as f64,
+                f64::from(mark),
+            ]
+        }));
+    }
+    orders(out, m, *known);
+    Some(())
+}
+
+/// Plus petit pas 1, 2, 2,5 ou 5 × 10ⁿ qui tient `size` ticks en `rows` lignes.
+fn nice(size: i64, rows: i64) -> i64 {
+    let least = (size / rows.max(1) + 1).max(1);
+    let power = 10i64.pow(least.ilog10());
+    let steps = [1, 2, 5, 10].map(|u| u * power);
+    steps.into_iter().find(|s| *s >= least).unwrap_or(least)
+}
+
+/// `[pas, début, fin, complet, POC, bas et haut de la value area (rangs), haut et
+/// bas de la première heure, VWAP, écart type, période TPO en minutes, prix de la
+/// première ligne, ligne…]`, une ligne étant `[achats, ventes, transactions, TPO, nœud]`.
+///
+/// Renvoie vrai si le volume par prix est estimé à partir de barres.
+fn volume_profile(
+    out: &mut Vec<f64>,
+    m: &Market,
+    span: Span,
+    rows: i64,
+    area: i64,
+) -> Option<bool> {
+    let now = m.tape.back()?.meta.ts_exchange_ns;
+    let today = Interval::D1.start_of(now);
+    let next = Interval::M1.start_of(now) + Interval::M1.nanos();
+    let (from, to, bars, period) = match span {
+        Span::Hour => (next - HOUR, next, Interval::M1, 5),
+        Span::Hours4 => (next - 4 * HOUR, next, Interval::M1, 15),
+        Span::Day => (today, today + DAY, Interval::M5, 30),
+        Span::Yesterday => (today - DAY, today, Interval::M5, 30),
+        Span::Week => (Anchor::Week.reset(now)?, next, Interval::M15, 30),
+        Span::Month => (Anchor::Month.reset(now)?, next, Interval::H1, 60),
+    };
+    let (rows, period_ns) = (rows.clamp(10, 1000), period * Interval::M1.nanos());
+    let series = m.series(bars)?;
+    let inside = series
+        .bars()
+        .iter()
+        .filter(|b| (from..to).contains(&b.start_ns))
+        .copied();
+    let exact = m.flow.covers(from, to) || matches!(span, Span::Hour | Span::Hours4 | Span::Day);
+    let height = |low: i64, high: i64| nice(high - low, rows);
+    let (cells, group, complete, totals) = if exact {
+        let (low, high) = m.flow.extent(from..to)?;
+        let group = height(low, high);
+        let whole = m.flow.whole(from..to, group)?;
+        let totals = flow::Sums {
+            volume: i128::from(whole.buy() + whole.sell()),
+            notional: whole.notional,
+            squares: whole.squares,
+            delta: 0,
+        };
+        (whole.cells, group, whole.complete, totals)
+    } else {
+        let low = inside.clone().map(|b| b.low.0).min()?;
+        let high = inside.clone().map(|b| b.high.0).max()?;
+        let group = height(low, high);
+        let mut totals = flow::Sums::default();
+        for b in inside.clone() {
+            totals.volume += i128::from(b.volume());
+            totals.notional += i128::from(b.notional);
+        }
+        // Complet si la première barre de la période est bien là.
+        let complete = series.bars().front().is_some_and(|b| b.start_ns <= from);
+        (
+            profile::estimate(inside.clone(), group),
+            group,
+            complete,
+            totals,
+        )
+    };
+    let base = cells.first()?.price;
+    let tpo = profile::tpo(inside, period_ns, base, cells.len(), group);
+    let nodes = profile::nodes(&cells, (cells.len() / 30).max(2));
+    let a = profile::area(&cells, area)?;
+    let first_hour = m
+        .series(Interval::H1)
+        .filter(|_| matches!(span, Span::Day | Span::Yesterday))
+        .and_then(|s| s.bars().iter().find(|b| b.start_ns == from));
+    let spread = exact.then(|| totals.deviation()).flatten();
+    out.extend([
+        group as f64,
+        ms(from),
+        ms(to.min(now)),
+        f64::from(u8::from(complete)),
+        a.poc as f64,
+        a.low as f64,
+        a.high as f64,
+        number(first_hour.map(|b| b.high.0 as f64)),
+        number(first_hour.map(|b| b.low.0 as f64)),
+        number(totals.vwap()),
+        number(spread),
+        period as f64,
+        base as f64,
+    ]);
+    for ((c, t), n) in cells.iter().zip(tpo).zip(nodes) {
+        out.extend([
+            c.buy as f64,
+            c.sell as f64,
+            c.trades as f64,
+            f64::from(t),
+            f64::from(n),
+        ]);
+    }
+    Some(!exact)
+}
+
+/// Deux nombres de 32 bits dans la place d'un nombre de 64 bits.
+fn pack(out: &mut Vec<f64>, values: impl Iterator<Item = f32>) {
+    let mut values = values.peekable();
+    while let Some(low) = values.next() {
+        let high = values.next().unwrap_or(f32::NAN);
+        let bits = u64::from(low.to_bits()) | u64::from(high.to_bits()) << 32;
+        out.push(f64::from_bits(bits));
+    }
+}
+
+/// `[hauteur d'une case, hauteur d'une ligne, prix de la première ligne, lignes,
+/// début des colonnes fines, début des colonnes longues, relecture en cours,
+/// variations par seconde, meilleur achat, meilleure vente, colonnes, colonne…,
+/// carnet du moment, ordres]`.
+///
+/// Une colonne : `[début, meilleur achat, meilleure vente, part connue]`, puis les
+/// lignes de bas en haut, deux par nombre ([`pack`]). Quantité inconnue : `NaN`.
+fn heat(out: &mut Vec<f64>, m: &Market, view: &View) -> Option<()> {
+    let View::Heat {
+        step,
+        group,
+        low,
+        rows,
+        from,
+        to,
+        orders: known,
+        ..
+    } = view
+    else {
+        return None;
+    };
+    let h = &m.heat;
+    let bin = Some(h.bin()).filter(|b| *b > 0)?;
+    // Une ligne est faite de cases entières, en nombre pair de lignes.
+    let group = (group.clamp(&1, &100_000_000) + bin - 1) / bin * bin;
+    let low = (*low as i64).div_euclid(group) * group;
+    let rows = (*rows).clamp(2, MAX_HEAT_ROWS) / 2 * 2;
+    let step_ns = (*step).clamp(1, 86_400) * FINE;
+    let columns = h.columns(step_ns, ns(*from), ns(*to), MAX_COLUMNS);
+    let since = |step| number(h.since_ns(step).map(ms));
+    let changes = m.changes.len() as f64 / (crate::market::CHANGES_NS / 1_000_000_000) as f64;
+    let best = |l: Option<orvane_core::Level>| number(l.map(|l| l.price.0 as f64));
+    out.extend([
+        bin as f64,
+        group as f64,
+        low as f64,
+        rows as f64,
+        since(FINE),
+        since(COARSE),
+        f64::from(u8::from(m.reading)),
+        changes,
+        best(m.book.as_ref().and_then(|b| b.best_bid())),
+        best(m.book.as_ref().and_then(|b| b.best_ask())),
+        columns.len() as f64,
+    ]);
+    let lines = |out: &mut Vec<f64>, c: Option<&Column>| {
+        let line = |r: usize| c.map_or(f32::NAN, |c| c.sum(bin, low + r as i64 * group, group));
+        pack(out, (0..rows).map(line));
+    };
+    for c in &columns {
+        out.extend([
+            ms(c.start_ns),
+            c.bid.0 as f64,
+            c.ask.0 as f64,
+            c.covered_ns as f64 / step_ns as f64,
+        ]);
+        lines(out, Some(c));
+    }
+    lines(out, h.now().as_ref());
+    orders(out, m, *known);
+    Some(())
 }
 
 /// `[id, heure de la bourse, prix, quantité, achat]` par transaction, de la plus ancienne à la plus récente.
@@ -150,8 +696,11 @@ fn tape(out: &mut Vec<f64>, m: &Market, after: f64) {
     }));
 }
 
-/// `[première ligne, pas, meilleur achat, meilleure vente, dernier prix, début du cumul, ligne…]`,
-/// une ligne étant `[achat au carnet, vente au carnet, achats échangés, ventes échangées]`.
+/// `[première ligne, pas, meilleur achat, meilleure vente, dernier prix, début du cumul,
+/// cumul complet, ligne…]`, une ligne étant `[achat au carnet, vente au carnet, achats
+/// échangés, ventes échangées, ajouts, retraits]`. Le cumul part de minuit UTC, ou de
+/// la plus ancienne transaction connue. Ajouts et retraits couvrent les cinq dernières
+/// secondes ; un retrait est une annulation ou une exécution.
 ///
 /// Les achats sont arrondis au pas inférieur et les ventes au pas supérieur :
 /// les deux côtés ne se chevauchent jamais. `NaN` : quantité inconnue.
@@ -168,13 +717,16 @@ fn dom(out: &mut Vec<f64>, m: &Market, rows: usize, group: i64, top: Option<f64>
     let top = top.map_or(center + rows / 2 * group, |t| floor(Price(t as i64)));
     let bottom = top - (rows - 1) * group;
     let number = |p: Option<Price>| p.map_or(f64::NAN, |p| p.0 as f64);
+    let day = Interval::D1.start_of(m.tape.back().map_or(0, |t| t.meta.ts_exchange_ns));
+    let since = m.flow.since_ns().map_or(0, |s| s.max(day));
     out.extend([
         top as f64,
         group as f64,
         number(bid),
         number(ask),
         number(last),
-        ms(m.traded_since_ns),
+        ms(since),
+        f64::from(u8::from(m.flow.covers(day, day + DAY))),
     ]);
 
     let base = out.len();
@@ -187,11 +739,11 @@ fn dom(out: &mut Vec<f64>, m: &Market, rows: usize, group: i64, top: Option<f64>
             None => (false, false),
         };
         let known = |no: bool| if no { f64::NAN } else { 0.0 };
-        out.extend([known(no_bid), known(no_ask), 0.0, 0.0]);
+        out.extend([known(no_bid), known(no_ask), 0.0, 0.0, 0.0, 0.0]);
     }
     let mut add = |price: i64, column: usize, qty: i64| {
         if (bottom..=top).contains(&price) {
-            out[base + ((top - price) / group) as usize * 4 + column] += qty as f64;
+            out[base + ((top - price) / group) as usize * 6 + column] += qty as f64;
         }
     };
     if let Some(book) = &m.book {
@@ -202,9 +754,18 @@ fn dom(out: &mut Vec<f64>, m: &Market, rows: usize, group: i64, top: Option<f64>
             add(ceil(l.price), 1, l.qty.0);
         }
     }
-    for (&price, t) in m.traded.range(Price(bottom - group)..=Price(top + group)) {
+    for c in m.flow.traded(day, bottom - group, top + group) {
         // Un achat agressif s'exécute du côté des ventes, et inversement.
-        add(ceil(price), 2, t.buy);
-        add(floor(price), 3, t.sell);
+        add(ceil(Price(c.price)), 2, c.buy);
+        add(floor(Price(c.price)), 3, c.sell);
+    }
+    let ask = ask.unwrap_or(Price(i64::MAX));
+    for c in &m.changes {
+        let row = if c.price < ask {
+            floor(c.price)
+        } else {
+            ceil(c.price)
+        };
+        add(row, if c.delta > 0 { 4 } else { 5 }, c.delta.abs());
     }
 }

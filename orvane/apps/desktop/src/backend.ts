@@ -36,6 +36,9 @@ export interface Backend {
   testData: boolean;
   load(): Promise<Loaded>;
   saveSettings(settings: unknown): Promise<void>;
+  /** Document de l'utilisateur ; `null` s'il n'existe pas encore. */
+  loadDocument(key: string): Promise<unknown>;
+  saveDocument(key: string, value: unknown): Promise<void>;
   saveLayout(id: number, layout: SerializedDockview): Promise<number>;
   keepRejectedLayout(id: number, layout: unknown, reason: string): Promise<void>;
   createWorkspace(name: string, layout: SerializedDockview | null): Promise<Workspace>;
@@ -57,6 +60,8 @@ const desktop: Backend = {
   testData: false,
   load: () => invoke("load_state"),
   saveSettings: (settings) => invoke("save_settings", { settings }),
+  loadDocument: (key) => invoke("load_document", { key }),
+  saveDocument: (key, value) => invoke("save_document", { key, value }),
   saveLayout: (id, layout) => invoke("save_layout", { id, layout }),
   keepRejectedLayout: (id, layout, reason) =>
     invoke("keep_rejected_layout", { id, layout, reason }),
@@ -139,6 +144,12 @@ function browserBackend(): Backend {
     testData,
     load: () => Promise.resolve({ ...read(), quarantined: null }),
     saveSettings: (settings) => change((db) => void (db.settings = settings)),
+    loadDocument: (key) =>
+      Promise.resolve(JSON.parse(localStorage.getItem(`${KEY}.doc.${key}`) ?? "null") as unknown),
+    saveDocument(key, value) {
+      localStorage.setItem(`${KEY}.doc.${key}`, JSON.stringify(value));
+      return Promise.resolve();
+    },
     saveLayout: (id, layout) =>
       change((db) => {
         const w = find(db, id);

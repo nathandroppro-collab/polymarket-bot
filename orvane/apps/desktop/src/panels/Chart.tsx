@@ -1,55 +1,30 @@
-import { useCallback, useRef, useState } from "react";
 import { updatePanel } from "../dock";
 import { ChartView } from "../market/ChartView";
-import type { ViewData } from "../market/frame";
-import { INTERVALS, parseParams, type MarketParams } from "../market/instruments";
+import { parseParams } from "../market/instruments";
 import { MarketPanel } from "../market/MarketPanel";
+import { Anchor, Flagged, Intervals } from "../market/Options";
+import { useGpu } from "../market/useGpu";
 import type { PanelModule, PanelProps } from "../modules";
 import { useT } from "../state";
 
 function Panel({ id, params: raw }: PanelProps) {
   const t = useT();
   const params = parseParams(raw);
-  const readout = useRef<HTMLParagraphElement>(null);
-  const [failed, setFailed] = useState(false);
-  const create = useCallback(
-    (host: HTMLElement, p: MarketParams, onView: (v: ViewData) => void) =>
-      new ChartView(host, p, {
-        onView,
-        onReadout: (text) => {
-          if (readout.current && readout.current.textContent !== text)
-            readout.current.textContent = text;
-        },
-        onApi: (api) => {
-          host.dataset.api = api ?? "";
-          setFailed(api === null);
-        },
-      }),
-    [],
-  );
+  const { create, heading } = useGpu(ChartView, {
+    onAnchor: (anchor) => updatePanel(id, { anchor }),
+  });
+  const props = { id, params };
   return (
     <MarketPanel
-      id={id}
-      params={params}
+      {...props}
       label={t.title.GRAPH}
       create={create}
+      heading={heading}
       controls={
-        <span className="segments" role="group" aria-label={t.market.interval}>
-          {INTERVALS.map((interval) => (
-            <button
-              key={interval}
-              aria-pressed={interval === params.interval}
-              onClick={() => updatePanel(id, { interval })}
-            >
-              {interval}
-            </button>
-          ))}
-        </span>
-      }
-      heading={
         <>
-          {failed && <p className="bad">{t.market.noGpu}</p>}
-          <p className="readout" ref={readout} />
+          <Intervals {...props} />
+          <Anchor {...props} />
+          <Flagged {...props} name="levels" label={t.flow.showLevels} hint={t.flow.levelsHint} />
         </>
       }
     />

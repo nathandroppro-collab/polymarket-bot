@@ -5,10 +5,11 @@
 
 mod frame;
 mod market;
+mod past;
 mod recording;
 
 use std::collections::VecDeque;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::thread::JoinHandle;
@@ -154,7 +155,7 @@ impl State {
             Event::BookSnapshot(s) => (s.meta.instrument, s.meta.ts_received_ns),
             Event::BookDelta(d) => (d.meta.instrument, d.meta.ts_received_ns),
             Event::Bar(b) => (b.meta.instrument, b.meta.ts_received_ns),
-            Event::History(id, ..) => (*id, now_ns()),
+            Event::History(id, ..) | Event::Backfill(id, _) => (*id, now_ns()),
             Event::Gap(g) => {
                 self.on_loss(g);
                 (g.instrument, now_ns())
@@ -283,13 +284,14 @@ impl Engine {
             orders,
             status: recording,
             thread: writer,
-        } = recording::spawn(root, config)?;
+        } = recording::spawn(root.clone(), config)?;
         let calculation = {
             let (state, stop) = (Arc::clone(&state), Arc::clone(&stop));
+            let root = root.clone();
             let (events, orders) = (events.clone(), orders.clone());
             std::thread::Builder::new()
                 .name("calcul".into())
-                .spawn(move || work(&state, &events, &orders, &resync, &stop))?
+                .spawn(move || work(&state, &events, &orders, &resync, &stop, &root))?
         };
         Ok(Self {
             state,
@@ -382,12 +384,45 @@ fn market_status(m: &Market) -> MarketStatus {
     }
 }
 
+/// Relit l'enregistrement local sans retenir le direct, un instrument après l'autre.
+fn read_past(state: &Arc<Mutex<State>>, root: &Path, instruments: Vec<Instrument>) {
+    let (state, root, until) = (Arc::clone(state), root.to_owned(), now_ns());
+    for m in &mut lock(&state).markets {
+        m.reading = true;
+    }
+    let read = move || {
+        for i in instruments {
+            // La hauteur des cases suit le prix : si le direct en a choisi une autre
+            // entre-temps, l'historique est relu avec la sienne.
+            for _ in 0..2 {
+                let bin = lock(&state).market(i.id).map_or(0, |m| m.heat.bin());
+                let past = past::read(&root, &i, until, bin);
+                let mut s = lock(&state);
+                let Some(m) = s.market(i.id) else { break };
+                let kept = match past {
+                    Ok((bin, fine, coarse)) if bin > 0 => m.heat.absorb(bin, fine, coarse),
+                    _ => true,
+                };
+                m.reading = !kept;
+                if kept {
+                    break;
+                }
+            }
+        }
+    };
+    // Sans ce fil, la heatmap commence seulement à l'ouverture d'Orvane.
+    let _ = std::thread::Builder::new()
+        .name("relecture".into())
+        .spawn(read);
+}
+
 fn work(
-    state: &Mutex<State>,
+    state: &Arc<Mutex<State>>,
     events: &Receiver<Event>,
     orders: &crossbeam_channel::Sender<Order>,
     resync: &mpsc::UnboundedSender<InstrumentId>,
     stop: &AtomicBool,
+    root: &Path,
 ) {
     let mut batch = Vec::with_capacity(BATCH);
     loop {
@@ -410,7 +445,10 @@ fn work(
         let empty = batch.is_empty();
         for e in batch.drain(..) {
             let order = match e {
-                Event::Instruments(list) => Order::Start(list),
+                Event::Instruments(list) => {
+                    read_past(state, root, list.clone());
+                    Order::Start(list)
+                }
                 other => Order::Record(other),
             };
             // La file pleine fait attendre : rien n'est jeté.
@@ -521,7 +559,8 @@ mod tests {
         assert_eq!(quality, 1.0);
         assert_eq!(v[..5], [1030.0, 10.0, 1009.0, 1011.0, 1009.0]);
         // Lignes 1030, 1020, 1010, 1000, 990.
-        let rows: Vec<_> = v[6..].chunks(4).collect();
+        assert_eq!(v[6], 0.0, "les transactions d'avant ne sont pas connues");
+        let rows: Vec<_> = v[7..].chunks(6).map(|r| r[..4].to_vec()).collect();
         assert_eq!(
             rows,
             [
@@ -534,8 +573,8 @@ mod tests {
         );
         // Au-delà de l'instantané, la quantité n'est pas nulle : elle est inconnue.
         let (_, v) = view(&mut s, dom(2, 10, Some(980.0)));
-        assert_eq!(v[6], 9.0);
-        assert!(v[10].is_nan());
+        assert_eq!(v[7], 9.0);
+        assert!(v[13].is_nan());
     }
 
     #[test]
@@ -553,7 +592,7 @@ mod tests {
         ));
         let (quality, v) = view(&mut s, dom(3, 1, None));
         assert_eq!(quality, 5.0);
-        assert!(v[6].is_nan(), "aucune ancienne quantité affichée");
+        assert!(v[7].is_nan(), "aucune ancienne quantité affichée");
         let after = View::Tape {
             symbol: "BTCUSDT".into(),
             after: 0.0,
@@ -638,6 +677,7 @@ mod tests {
             close: Price(11),
             buy: Qty(3),
             sell: Qty(1),
+            notional: 44,
             trades: 1,
         };
         let mut s = state(&[
@@ -652,14 +692,18 @@ mod tests {
             interval: "1m".into(),
             epoch,
             from,
+            anchor: 0.0,
         };
         let (quality, all) = view(&mut s, graph(-1.0, 0.0));
         assert_eq!(quality, 1.0);
         let first = [0.0, 10.0, 13.0, 9.0, 13.0, 3.0, 3.0, 2.0];
         let second = [60_000.0, 14.0, 14.0, 14.0, 14.0, 1.0, 0.0, 1.0];
-        assert_eq!(all, [&[0.0, 1.0][..], &first, &second].concat());
+        // Dix nombres d'en-tête, puis dix par barre ; ici sans VWAP.
+        assert_eq!(all[..2], [0.0, 1.0]);
+        assert_eq!((&all[10..18], &all[20..28]), (&first[..], &second[..]));
         let (_, tail) = view(&mut s, graph(0.0, 60_000.0));
-        assert_eq!(tail, [&[0.0, 0.0][..], &second].concat());
+        assert_eq!(tail[..2], [0.0, 0.0]);
+        assert_eq!((tail.len(), &tail[10..18]), (20, &second[..]));
 
         let tape = |after| View::Tape {
             symbol: "BTCUSDT".into(),
@@ -668,6 +712,116 @@ mod tests {
         let (_, new) = view(&mut s, tape(2.0));
         assert_eq!(new, [3.0, 60_000.0, 14.0, 1.0, 1.0]);
         assert!(view(&mut s, tape(3.0)).1.is_empty());
+    }
+
+    #[test]
+    fn a_book_change_is_an_addition_or_a_withdrawal() {
+        let s = &mut state(&[
+            instruments(),
+            live(),
+            snapshot(1, &[(10, 5), (9, 5)], &[(11, 7), (12, 1)]),
+            Event::BookDelta(BookDelta {
+                meta: meta(2, 9),
+                first_sequence: 2,
+                bids: levels(&[(10, 8), (9, 1)]),
+                asks: levels(&[(12, 0)]),
+            }),
+            trade(1, 9, 11, 1, Aggressor::Buy),
+        ]);
+        let (_, v) = view(s, dom(4, 1, Some(12.0)));
+        let rows: Vec<_> = v[7..].chunks(6).map(|r| r[4..].to_vec()).collect();
+        assert_eq!(rows, [[0.0, 1.0], [0.0, 0.0], [3.0, 0.0], [0.0, 4.0]]);
+    }
+
+    #[test]
+    fn footprint_and_profile_as_sent() {
+        let minute = Interval::M1.nanos();
+        let mut s = state(&[
+            instruments(),
+            live(),
+            trade(1, minute - 1, 100, 1, Aggressor::Buy),
+            trade(2, minute, 100, 2, Aggressor::Sell),
+            trade(3, minute + 5, 102, 9, Aggressor::Buy),
+        ]);
+        let flow = |revision| View::Flow {
+            symbol: "BTCUSDT".into(),
+            interval: "1m".into(),
+            from: 0.0,
+            to: 1e9,
+            revision,
+            group: 1,
+            ratio: 3.0,
+            minimum: 0.0,
+            stack: 3,
+            area: 70,
+            orders: serde_json::from_str(r#"{"epoch":-1,"after":0,"minimum":0}"#).unwrap(),
+        };
+        let (_, v) = view(&mut s, flow(0.0));
+        assert_eq!(v[2], 2.0, "deux barres");
+        let revision = v[0];
+        // Première barre : une cellule. La seconde commence après 16 + 4 nombres.
+        assert_eq!((v[4], v[5]), (1.0, 0.0), "incomplète");
+        let b = &v[23..];
+        assert_eq!(
+            b[..9],
+            [60_000.0, 3.0, 1.0, 100.0, 102.0, 100.0, 102.0, -2.0, 7.0]
+        );
+        assert!(b[9].is_nan(), "pas de CVD sans barre de la bourse");
+        // POC, bas, haut de la value area (9 sur 11 suffisent), premier prix.
+        assert_eq!(b[12..16], [2.0, 2.0, 2.0, 100.0]);
+        // 100 : 2 ventes contre 0 achat à 101. 102 : 9 achats contre 0 vente à 101.
+        assert_eq!(
+            b[16..28],
+            [0.0, 2.0, 1.0, 10.0, 0.0, 0.0, 0.0, 0.0, 9.0, 0.0, 1.0, 5.0]
+        );
+        assert_eq!(b[28..], [0.0, 1.0, 0.0], "aucun ordre de 10 000");
+        assert_eq!(view(&mut s, flow(revision)).1[2], 0.0, "rien de nouveau");
+    }
+
+    #[test]
+    fn heat_as_sent() {
+        let delta = |sequence, ts| {
+            Event::BookDelta(BookDelta {
+                meta: meta(sequence, ts),
+                first_sequence: sequence,
+                bids: vec![],
+                asks: vec![],
+            })
+        };
+        let second = 1_000_000_000;
+        let mut s = state(&[
+            instruments(),
+            live(),
+            snapshot(1, &[(1000, 5), (900, 1)], &[(1001, 7), (1100, 1)]),
+            delta(2, 20 * second),
+            delta(3, 21 * second + second / 2),
+        ]);
+        let heat = View::Heat {
+            symbol: "BTCUSDT".into(),
+            step: 1,
+            group: 1,
+            low: 999.0,
+            rows: 4,
+            from: 0.0,
+            to: 1e9,
+            orders: serde_json::from_str(r#"{"epoch":-1,"after":0,"minimum":0}"#).unwrap(),
+        };
+        let (quality, v) = view(&mut s, heat);
+        assert_eq!(
+            (quality, v[0], v[1], v[2], v[3]),
+            (1.0, 1.0, 1.0, 999.0, 4.0)
+        );
+        assert_eq!(v[8..11], [1000.0, 1001.0, 2.0]);
+        let unpack = |v: &[f64]| -> Vec<f32> {
+            v.iter()
+                .map(|v| v.to_bits())
+                .flat_map(|b| [f32::from_bits(b as u32), f32::from_bits((b >> 32) as u32)])
+                .collect()
+        };
+        assert_eq!(v[11..15], [20_000.0, 1000.0, 1001.0, 1.0]);
+        assert_eq!(unpack(&v[15..17]), [0.0, 5.0, 7.0, 0.0]);
+        assert_eq!((v[17], v[20]), (21_000.0, 0.5), "colonne en cours");
+        assert_eq!(unpack(&v[23..25]), [0.0, 5.0, 7.0, 0.0], "carnet du moment");
     }
 
     #[test]

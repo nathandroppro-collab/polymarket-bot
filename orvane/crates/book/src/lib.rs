@@ -1,5 +1,9 @@
 //! Carnet L2 reconstruit à partir d'un instantané et de mises à jour numérotées.
 
+pub mod heat;
+
+pub use heat::Heat;
+
 use std::collections::BTreeMap;
 
 use orvane_core::{BookDelta, BookSnapshot, Level, Price, Qty};
@@ -42,6 +46,15 @@ impl Book {
     /// Après une erreur, le carnet n'est plus fiable : il faut repartir d'un
     /// nouvel instantané.
     pub fn apply(&mut self, d: &BookDelta) -> Result<Applied, BookError> {
+        self.apply_with(d, |_, _| {})
+    }
+
+    /// Même chose, en signalant chaque variation de quantité : prix, puis écart.
+    pub fn apply_with(
+        &mut self,
+        d: &BookDelta,
+        mut changed: impl FnMut(Price, i64),
+    ) -> Result<Applied, BookError> {
         if d.meta.sequence <= self.sequence {
             return Ok(Applied::Stale);
         }
@@ -52,8 +65,15 @@ impl Book {
                 received: d.first_sequence,
             });
         }
-        set(&mut self.bids, &d.bids);
-        set(&mut self.asks, &d.asks);
+        for (side, levels) in [(&mut self.bids, &d.bids), (&mut self.asks, &d.asks)] {
+            for l in levels {
+                let before = side.get(&l.price).map_or(0, |q| q.0);
+                if before != l.qty.0 {
+                    changed(l.price, l.qty.0 - before);
+                }
+            }
+            set(side, levels);
+        }
         self.sequence = d.meta.sequence;
         self.check()?;
         Ok(Applied::Yes)

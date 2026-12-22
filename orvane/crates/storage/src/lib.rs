@@ -202,6 +202,15 @@ impl Store {
         put(&self.conn, "settings", settings)
     }
 
+    /// Document de l'utilisateur : journal, portefeuille, calculs.
+    pub fn document(&self, key: &str) -> Result<Option<Value>> {
+        get(&self.conn, &document_key(key))
+    }
+
+    pub fn save_document(&self, key: &str, value: &Value) -> Result<()> {
+        put(&self.conn, &document_key(key), value)
+    }
+
     pub fn save_layout(&self, id: i64, layout: &Value) -> Result<i64> {
         let now = now_ms();
         let n = self.conn.execute(
@@ -323,6 +332,11 @@ fn quarantine(path: &Path) -> Result<PathBuf> {
     Ok(target)
 }
 
+/// Le préfixe empêche un document d'écraser les réglages.
+fn document_key(key: &str) -> String {
+    format!("document.{key}")
+}
+
 fn put(conn: &Connection, key: &str, value: &Value) -> Result<()> {
     conn.execute(
         "INSERT INTO kv (key, value) VALUES (?1, ?2)
@@ -383,6 +397,20 @@ mod tests {
         assert_eq!(s.workspaces[1].name, "Or matin");
         assert_eq!(s.workspaces[1].layout, Some(layout));
         assert_eq!(s.settings, json!({"theme": "light"}));
+    }
+
+    #[test]
+    fn documents_survive_and_never_touch_the_settings() {
+        let (_dir, path) = temp();
+        let s = Store::open(&path).unwrap();
+        s.save_settings(&json!({"theme": "dark"})).unwrap();
+        assert_eq!(s.document("settings").unwrap(), None);
+        s.save_document("settings", &json!([1])).unwrap();
+        s.save_document("settings", &json!([1, 2])).unwrap();
+        drop(s);
+        let s = Store::open(&path).unwrap();
+        assert_eq!(s.document("settings").unwrap(), Some(json!([1, 2])));
+        assert_eq!(s.state().unwrap().settings, json!({"theme": "dark"}));
     }
 
     #[test]

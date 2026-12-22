@@ -1,7 +1,16 @@
-import { STRIDE, type RectRenderer } from "./index";
+import {
+  heatUniforms,
+  STEPS,
+  STOPS,
+  STRIDE,
+  upload,
+  type HeatLayer,
+  type RectRenderer,
+} from "./scene";
 
 // Global décrit par la norme mais encore absent des types de TypeScript.
 declare const GPUBufferUsage: Record<"UNIFORM" | "VERTEX" | "COPY_DST", number>;
+declare const GPUTextureUsage: Record<"TEXTURE_BINDING" | "COPY_DST", number>;
 
 const SHADER = `
 @group(0) @binding(0) var<uniform> size: vec2f;
@@ -14,6 +23,36 @@ struct Out { @builtin(position) position: vec4f, @location(0) tint: vec4f }
   return Out(vec4f(p.x, -p.y, 0.0, 1.0), color);
 }
 @fragment fn fragment(in: Out) -> @location(0) vec4f { return in.tint; }`;
+
+const HEAT_SHADER = `
+struct Heat { size: vec4f, heat: array<vec4f, 13> }
+@group(0) @binding(0) var<uniform> u: Heat;
+@group(0) @binding(1) var map: texture_2d<f32>;
+struct Out { @builtin(position) position: vec4f, @location(0) at: vec2f }
+@vertex fn vertex(@builtin(vertex_index) i: u32) -> Out {
+  let at = vec2f(f32(i & 1u), f32(i >> 1u));
+  let p = (u.heat[0].xy + at * u.heat[0].zw) / u.size.xy * 2.0 - 1.0;
+  return Out(vec4f(p.x, -p.y, 0.0, 1.0), at);
+}
+fn threshold(i: i32) -> f32 { return u.heat[3 + i / 4][i % 4]; }
+@fragment fn fragment(in: Out) -> @location(0) vec4f {
+  let raw = floor(u.heat[1].x + in.at.x * u.heat[1].y);
+  let column = raw - floor(raw / u.heat[2].x) * u.heat[2].x;
+  let row = floor(u.heat[1].z + (1.0 - in.at.y) * u.heat[1].w);
+  if (row < 0.0 || row >= u.heat[2].y) { discard; }
+  let v = textureLoad(map, vec2i(i32(row), i32(column)), 0).r;
+  if (v < 0.0) { discard; }
+  var level = 0.0;
+  for (var i = 0; i < ${STEPS}; i++) {
+    let low = threshold(i);
+    let high = threshold(i + 1);
+    if (high > low) { level += clamp((v - low) / (high - low), 0.0, 1.0); }
+    else { level += step(high, v); }
+  }
+  let s = pow(level / ${STEPS}.0, u.heat[2].z) * ${STOPS - 1}.0;
+  let stop = i32(min(floor(s), ${STOPS - 2}.0));
+  return mix(u.heat[8 + stop], u.heat[9 + stop], s - f32(stop));
+}`;
 
 export async function createWebGpu(
   canvas: HTMLCanvasElement,
@@ -57,6 +96,51 @@ export async function createWebGpu(
       ],
     },
   });
+  const heatModule = device.createShaderModule({ code: HEAT_SHADER });
+  const heatPipeline = await device.createRenderPipelineAsync({
+    layout: "auto",
+    primitive: { topology: "triangle-strip" },
+    vertex: { module: heatModule },
+    fragment: { module: heatModule, targets: [{ format }] },
+  });
+  const heatUniform = device.createBuffer({
+    size: 16 + 13 * 16,
+    usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
+  });
+  let shown: HeatLayer["map"] | null = null;
+  let texture: GPUTexture | null = null;
+  let heatGroup: GPUBindGroup | null = null;
+  const prepareHeat = (h: HeatLayer) => {
+    if (shown !== h.map) {
+      shown = h.map;
+      for (let x = 0; x < h.map.width; x++) h.map.stale.add(x);
+      texture?.destroy();
+      texture = device.createTexture({
+        size: [h.map.height, h.map.width],
+        format: "r32float",
+        usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST,
+      });
+      heatGroup = device.createBindGroup({
+        layout: heatPipeline.getBindGroupLayout(0),
+        entries: [
+          { binding: 0, resource: { buffer: heatUniform } },
+          { binding: 1, resource: texture.createView() },
+        ],
+      });
+    }
+    const { data, height } = h.map;
+    upload(h.map, (first, count) => {
+      device.queue.writeTexture(
+        { texture: texture!, origin: [0, first] },
+        data,
+        { offset: first * height * 4, bytesPerRow: height * 4 },
+        [height, count],
+      );
+    });
+    device.queue.writeBuffer(heatUniform, 0, new Float32Array([canvas.width, canvas.height]));
+    device.queue.writeBuffer(heatUniform, 16, heatUniforms(h));
+  };
+
   const uniform = device.createBuffer({
     size: 16,
     usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
@@ -73,7 +157,8 @@ export async function createWebGpu(
   });
   return {
     api: "WebGPU",
-    draw(batch, [r, g, b]) {
+    draw(batch, [r, g, b], heat) {
+      if (heat) prepareHeat(heat);
       if (!rects || rects.size < batch.data.byteLength) {
         rects?.destroy();
         rects = device.createBuffer({
@@ -94,6 +179,11 @@ export async function createWebGpu(
           },
         ],
       });
+      if (heat) {
+        pass.setPipeline(heatPipeline);
+        pass.setBindGroup(0, heatGroup);
+        pass.draw(4);
+      }
       pass.setPipeline(pipeline);
       pass.setBindGroup(0, group);
       pass.setVertexBuffer(0, rects);

@@ -1,0 +1,270 @@
+import { useEffect, useMemo, useState } from "react";
+import { backend } from "../backend";
+import { formatNumber, formatTime } from "../format";
+import { useApp, useT } from "../state";
+import { Matrix, Plot, Spark, Surface, Tree } from "./charts";
+import {
+  tr,
+  type Block,
+  type BlockData,
+  type Cell,
+  type Kind,
+  type Screen,
+  type TableBlock,
+} from "./model";
+
+type Sampler = (code: string, block: Block) => BlockData;
+
+/** Aucune source : `null`. En mode test seulement : un contenu fabriqué, sous le bandeau. */
+function useSampler(): Sampler | null {
+  const [sampler, setSampler] = useState<Sampler | null>(null);
+  useEffect(() => {
+    if (backend.testData) void import("./sample").then((m) => setSampler(() => m.sample));
+  }, []);
+  return sampler;
+}
+
+const isNumber = (k: Kind) => !["text", "part", "spark"].includes(k.type);
+
+function Value({ kind, cell }: { kind: Kind; cell: Cell | undefined }) {
+  const settings = useApp((s) => s.settings);
+  if (cell === null || cell === undefined) return <span className="dim">–</span>;
+  if (Array.isArray(cell)) return <Spark values={cell} />;
+  if (typeof cell === "string") return tr(cell, settings.language);
+  switch (kind.type) {
+    case "change":
+    case "percent": {
+      // Une variation qui s'arrondit à zéro n'a ni signe ni couleur.
+      const shown = Number(cell.toFixed(kind.digits)) || 0;
+      const text = formatNumber(shown, settings, kind.digits);
+      return (
+        <span className={shown > 0 ? "up" : shown < 0 ? "down" : ""}>
+          {shown > 0 && "+"}
+          {text}
+          {kind.type === "percent" && " %"}
+        </span>
+      );
+    }
+    case "rate":
+      return `${formatNumber(cell, settings, kind.digits)} %`;
+    case "part":
+      return (
+        <span className="part">
+          <i style={{ width: `${cell * 100}%` }} />
+          <b>{formatNumber(cell * 100, settings)} %</b>
+        </span>
+      );
+    case "date":
+      return formatTime(cell, settings, "day");
+    case "time":
+      return formatTime(cell, settings);
+    case "number":
+      return formatNumber(cell, settings, kind.digits);
+    default:
+      return cell;
+  }
+}
+
+function Table({ block, rows }: { block: TableBlock; rows: Cell[][] | null }) {
+  const language = useApp((s) => s.settings.language);
+  const t = useT();
+  const [order, setOrder] = useState<{ column: number; down: boolean } | null>(null);
+  const [filter, setFilter] = useState("");
+  const { columns } = block;
+  const all: Cell[][] = rows ?? (block.rows ?? []).map((r) => [r]);
+  const shown = useMemo(() => {
+    const wanted = filter.trim().toLowerCase();
+    const kept = wanted
+      ? all.filter((r) =>
+          r.some((c) => typeof c === "string" && tr(c, language).toLowerCase().includes(wanted)),
+        )
+      : all;
+    if (!order) return kept;
+    const key = (r: Cell[]) => {
+      const c = r[order.column];
+      return Array.isArray(c) ? c.at(-1)! / c[0]! : (c ?? null);
+    };
+    const sign = order.down ? -1 : 1;
+    return [...kept].sort((a, b) => {
+      const [x, y] = [key(a), key(b)];
+      // Une valeur absente reste en bas dans les deux sens.
+      if (x === null || y === null) return x === y ? 0 : x === null ? 1 : -1;
+      return (
+        sign *
+        (typeof x === "number" && typeof y === "number" ? x - y : `${x}`.localeCompare(`${y}`))
+      );
+    });
+    // `all` est recréé à chaque rendu sans données : ses sources suffisent.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [rows, block, order, filter, language]);
+  return (
+    <>
+      {all.length > 12 && (
+        <input
+          className="filter"
+          value={filter}
+          placeholder={t.screen.filter}
+          aria-label={t.screen.filter}
+          onChange={(e) => setFilter(e.target.value)}
+        />
+      )}
+      <div className="scroll">
+        <table className="data">
+          <thead>
+            <tr>
+              {columns.map((c, i) => (
+                <th
+                  key={c.label}
+                  className={isNumber(c.kind) ? "num" : ""}
+                  aria-sort={
+                    order?.column === i ? (order.down ? "descending" : "ascending") : undefined
+                  }
+                >
+                  <button
+                    onClick={() =>
+                      setOrder(
+                        order?.column === i && !order.down
+                          ? null
+                          : { column: i, down: order?.column !== i },
+                      )
+                    }
+                  >
+                    {tr(c.label, language)}
+                    {order?.column === i && (order.down ? " ↓" : " ↑")}
+                  </button>
+                </th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {shown.map((r, i) => (
+              <tr key={i}>
+                {columns.map((c, k) => (
+                  <td key={c.label} className={isNumber(c.kind) ? "num" : ""}>
+                    <Value kind={c.kind} cell={r[k]} />
+                  </td>
+                ))}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+        {all.length === 0 && <p className="dim hollow">{t.screen.empty}</p>}
+      </div>
+    </>
+  );
+}
+
+function News({ items }: { items: Extract<BlockData, { type: "news" }>["items"] | null }) {
+  const settings = useApp((s) => s.settings);
+  const t = useT();
+  if (!items) return <p className="dim hollow">{t.screen.empty}</p>;
+  return (
+    <ul className="news scroll">
+      {items.map((n) => (
+        <li key={`${n.ms}${n.title}`} data-weight={n.weight}>
+          <time>{formatTime(n.ms, settings, "minute")}</time>
+          <span>{n.title}</span>
+          <span className="dim">
+            {n.topic} · {n.source}
+          </span>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+function Content({ block, data }: { block: Block; data: BlockData | null }) {
+  const language = useApp((s) => s.settings.language);
+  switch (block.type) {
+    case "table":
+      return <Table block={block} rows={data?.type === "table" ? data.rows : null} />;
+    case "plot":
+      return <Plot block={block} data={data?.type === "plot" ? data : null} />;
+    case "matrix":
+      return <Matrix block={block} data={data?.type === "matrix" ? data.values : null} />;
+    case "tree":
+      return <Tree block={block} items={data?.type === "tree" ? data.items : null} />;
+    case "news":
+      return <News items={data?.type === "news" ? data.items : null} />;
+    case "surface":
+      return <Surface block={block} values={data?.type === "surface" ? data.values : null} />;
+    case "facts":
+      return (
+        <dl className="figures">
+          {block.items.map((c, i) => (
+            <div key={c.label}>
+              <dt>{tr(c.label, language)}</dt>
+              <dd>
+                <Value kind={c.kind} cell={data?.type === "facts" ? data.values[i] : null} />
+              </dd>
+            </div>
+          ))}
+        </dl>
+      );
+  }
+}
+
+export function ScreenPanel({ screen }: { screen: Screen }) {
+  const t = useT();
+  const language = useApp((s) => s.settings.language);
+  const [index, setIndex] = useState(0);
+  const sampler = useSampler();
+  const { tabs } = screen;
+  const tab = tabs[index] ?? tabs[0]!;
+  const blocks = useMemo(
+    () =>
+      tab.rows.map((r) => ({
+        weight: r.weight,
+        blocks: r.blocks.map(([block, width]) => ({
+          block,
+          width,
+          data: sampler ? sampler(screen.code, block) : null,
+        })),
+      })),
+    [tab, sampler, screen.code],
+  );
+  return (
+    <div className="screen">
+      <div className="tools">
+        <span className="segments" role="tablist">
+          {tabs.map((x, i) => (
+            <button
+              key={x.name}
+              role="tab"
+              aria-selected={i === index}
+              aria-pressed={i === index}
+              onClick={() => setIndex(i)}
+            >
+              {tr(x.name, language)}
+            </button>
+          ))}
+        </span>
+        <span className="quality" data-quality={backend.testData ? "estimated" : "none"}>
+          {backend.testData ? t.screen.test : t.market.notConnected}
+        </span>
+      </div>
+      <p className="needs">
+        <strong>{t.market.notConnected}.</strong>{" "}
+        {t.screen.needs(tr(screen.needs, language), screen.phase)}
+        {screen.note && ` ${tr(screen.note, language)}`}
+      </p>
+      <div className="blocks">
+        {blocks.map((r, i) => (
+          <div
+            key={i}
+            {...(r.blocks.every((b) => b.block.type === "facts")
+              ? { className: "line fixed" }
+              : { className: "line", style: { flexGrow: r.weight } })}
+          >
+            {r.blocks.map(({ block, width, data }, k) => (
+              <section key={k} style={{ flexGrow: width }}>
+                <h3>{tr(block.title, language)}</h3>
+                <Content block={block} data={data} />
+              </section>
+            ))}
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}

@@ -23,10 +23,14 @@ export function crosses(previousMs: number, ms: number, stepMs: number, offsetMs
 
 /** Fenêtre visible d'un graphique, en barres. */
 export class Viewport {
-  /** Pixels par barre. */
-  zoom = 8;
   /** Barres cachées à droite ; négatif : marge vide. */
   offset = 0;
+
+  constructor(
+    /** Pixels par barre. */
+    public zoom = 8,
+    private readonly most = 80,
+  ) {}
 
   range(count: number, width: number): { first: number; last: number } {
     const last = Math.min(count - 1, Math.ceil(count - 1 - this.offset));
@@ -47,7 +51,7 @@ export class Viewport {
   /** Garde fixe la barre située sous `x`. */
   scale(factor: number, x: number, count: number, width: number): void {
     const before = (width - x) / this.zoom;
-    this.zoom = Math.max(1.5, Math.min(80, this.zoom * factor));
+    this.zoom = Math.max(1.5, Math.min(this.most, this.zoom * factor));
     if (this.offset !== 0) this.pan(before - (width - x) / this.zoom, count, width);
   }
 }

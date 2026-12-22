@@ -58,7 +58,20 @@ test("WebGPU et WebGL2 donnent les pixels attendus", async ({ page }) => {
       const batch = new w.renderer.RectBatch();
       batch.add(8, 16, 4, 32, [1, 0, 0, 1]);
       batch.add(10, 20, 20, 10, [0, 1, 0, 0.5]);
-      made.draw(batch, [0, 0, 1, 1]);
+      // Carte de 4 colonnes × 2 lignes dans le coin bas droit ; la première colonne
+      // affichée est la troisième, et la dernière revient au début.
+      const map = new w.renderer.HeatMap(4, 2);
+      map.column(2).set([0, 16]);
+      map.column(3).set([8, -1]);
+      map.column(0).set([4, 40]);
+      const heat = {
+        map,
+        ...{ x: 32, y: 48, width: 24, height: 16, first: 2, columns: 3, bottom: 0, rows: 2 },
+        thresholds: Array.from({ length: 17 }, (_, i) => i),
+        contrast: 1,
+        colors: [0, 1, 2, 3, 4].map((i) => [i / 4, i / 4, i / 4, 1] as const),
+      };
+      made.draw(batch, [0, 0, 1, 1], heat);
       let data: Uint8ClampedArray;
       if (only === "WebGL2") {
         const copy = new OffscreenCanvas(SIZE, SIZE).getContext("2d")!;
@@ -92,6 +105,13 @@ test("WebGPU et WebGL2 donnent les pixels attendus", async ({ page }) => {
         [11, 48],
         [29, 29],
         [11, 25],
+        [33, 60],
+        [33, 50],
+        [41, 60],
+        [41, 50],
+        [50, 60],
+        [50, 50],
+        [57, 60],
       ] as const;
       return { api: made.api, pixels: points.map(([x, y]) => at(x, y)) };
     }, api);
@@ -104,8 +124,15 @@ test("WebGPU et WebGL2 donnent les pixels attendus", async ({ page }) => {
     expect(result?.api).toBe(api);
     expect(result!.pixels.slice(0, 5)).toEqual([blue, blue, red, red, blue]);
     // Demi-transparence : la moitié du fond, à un niveau près selon la carte.
-    const [mixed, over] = result!.pixels.slice(5) as [number[], number[]];
+    const [mixed, over] = result!.pixels.slice(5, 7) as [number[], number[]];
     [0, 127.5, 127.5].forEach((v, i) => expect(Math.abs(mixed[i]! - v)).toBeLessThanOrEqual(1));
+    // Valeurs 0, 16, 8, inconnue, 4, au-delà du maximum, puis hors de la carte.
+    const shades = [0, 255, 127.5, null, 63.75, 255, null];
+    result!.pixels.slice(7).forEach((pixel, i) => {
+      const shade = shades[i];
+      if (shade === null || shade === undefined) expect(pixel).toEqual(blue);
+      else for (const v of pixel) expect(Math.abs(v - shade)).toBeLessThanOrEqual(1);
+    });
     [127.5, 127.5, 0].forEach((v, i) => expect(Math.abs(over[i]! - v)).toBeLessThanOrEqual(1));
   }
 });

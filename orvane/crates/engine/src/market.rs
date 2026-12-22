@@ -1,14 +1,17 @@
 //! État d'un instrument, mis à jour par les événements.
 
-use std::collections::{BTreeMap, VecDeque};
+use std::collections::VecDeque;
 
-use orvane_book::Book;
-use orvane_core::{Aggressor, Bar, Event, Instrument, Interval, Price, Stream, Trade};
-use orvane_orderflow::Series;
+use orvane_book::{Book, Heat};
+use orvane_core::{Bar, Event, Instrument, Interval, Price, Stream, Trade};
+use orvane_orderflow::{Flow, Series};
 
 const TAPE: usize = 5000;
 /// Le carnet est redemandé quand il reste moins d'un quart de la profondeur connue d'un côté.
 const DEPTH_LEFT: i64 = 4;
+/// Durée sur laquelle le DOM additionne les ajouts et les retraits.
+pub const CHANGES_NS: i64 = 5_000_000_000;
+const DAY: i64 = Interval::D1.nanos();
 
 /// Prix extrêmes de l'instantané. Au-delà, les quantités sont inconnues.
 #[derive(Debug, Clone, Copy)]
@@ -20,11 +23,12 @@ pub struct Known {
     renewing: bool,
 }
 
-/// Quantités échangées à un prix, par agresseur.
-#[derive(Debug, Clone, Copy, Default)]
-pub struct Traded {
-    pub buy: i64,
-    pub sell: i64,
+/// Variation de la quantité au repos à un prix, d'une mise à jour à l'autre.
+#[derive(Debug, Clone, Copy)]
+pub struct Change {
+    pub ts_ns: i64,
+    pub price: Price,
+    pub delta: i64,
 }
 
 #[derive(Debug)]
@@ -35,9 +39,13 @@ pub struct Market {
     pub book_ts_ns: i64,
     pub tape: VecDeque<Trade>,
     pub series: Vec<Series>,
-    pub traded: BTreeMap<Price, Traded>,
-    /// Début du cumul par prix : ouverture d'Orvane, coupure ou minuit UTC.
-    pub traded_since_ns: i64,
+    pub flow: Flow,
+    pub heat: Heat,
+    /// Variations du carnet des dernières secondes.
+    pub changes: VecDeque<Change>,
+    kept_day: i64,
+    /// L'enregistrement local est en cours de relecture pour la heatmap.
+    pub reading: bool,
     pub trade_ts_ns: i64,
 }
 
@@ -47,6 +55,7 @@ pub struct NeedsBook;
 
 impl Market {
     pub fn new(instrument: Instrument) -> Self {
+        let unit = instrument.price.to_f64(1) * instrument.qty.to_f64(1);
         Self {
             instrument,
             book: None,
@@ -54,8 +63,11 @@ impl Market {
             book_ts_ns: 0,
             tape: VecDeque::with_capacity(TAPE),
             series: Interval::ALL.into_iter().map(Series::new).collect(),
-            traded: BTreeMap::new(),
-            traded_since_ns: 0,
+            flow: Flow::new(unit),
+            heat: Heat::default(),
+            changes: VecDeque::new(),
+            kept_day: 0,
+            reading: false,
             trade_ts_ns: 0,
         }
     }
@@ -79,17 +91,41 @@ impl Market {
                     }),
                     _ => None,
                 };
+                self.changes.clear();
                 if self.book.is_none() {
+                    self.heat.stop();
                     return Err(NeedsBook);
                 }
+                self.heat.on_snapshot(&s.bids, &s.asks);
             }
             Event::BookDelta(d) => {
                 let Some(book) = &mut self.book else {
                     return Ok(());
                 };
-                if book.apply(d).is_err() {
-                    self.book = None;
+                let ts_ns = d.meta.ts_exchange_ns;
+                self.heat.advance(ts_ns);
+                let (heat, changes) = (&mut self.heat, &mut self.changes);
+                let applied = book.apply_with(d, |price, delta| {
+                    heat.change(price, delta);
+                    changes.push_back(Change {
+                        ts_ns,
+                        price,
+                        delta,
+                    });
+                });
+                if applied.is_err() {
+                    self.lose_book();
                     return Err(NeedsBook);
+                }
+                if let (Some(bid), Some(ask)) = (book.best_bid(), book.best_ask()) {
+                    self.heat.best(bid.price, ask.price);
+                }
+                while self
+                    .changes
+                    .front()
+                    .is_some_and(|c| c.ts_ns <= ts_ns - CHANGES_NS)
+                {
+                    self.changes.pop_front();
                 }
                 self.book_ts_ns = d.meta.ts_received_ns;
                 if self.known_depth_is_short() {
@@ -105,8 +141,9 @@ impl Market {
             }
             Event::Gap(g) => match g.stream {
                 Stream::Trades => self.lose_trades(),
-                Stream::Book => self.book = None,
+                Stream::Book => self.lose_book(),
             },
+            Event::Backfill(_, fills) => self.flow.on_backfill(fills),
             Event::Instruments(_) | Event::Connection(..) => {}
         }
         Ok(())
@@ -114,17 +151,21 @@ impl Market {
 
     /// La liaison est coupée : plus rien n'est garanti à jour.
     pub fn interrupt(&mut self) {
-        self.book = None;
+        self.lose_book();
         self.known = None;
         self.lose_trades();
+    }
+
+    fn lose_book(&mut self) {
+        self.book = None;
+        self.heat.stop();
+        self.changes.clear();
     }
 
     fn lose_trades(&mut self) {
         for s in &mut self.series {
             s.interrupt();
         }
-        self.traded.clear();
-        self.traded_since_ns = 0;
     }
 
     fn on_bar(&mut self, bar: &Bar) {
@@ -147,17 +188,12 @@ impl Market {
         self.tape.push_back(t.clone());
         self.trade_ts_ns = t.meta.ts_received_ns;
 
-        let ts = t.meta.ts_exchange_ns;
-        if self.traded_since_ns == 0 {
-            self.traded_since_ns = ts;
-        } else if Interval::D1.start_of(ts) > self.traded_since_ns {
-            self.traded.clear();
-            self.traded_since_ns = Interval::D1.start_of(ts);
-        }
-        let at = self.traded.entry(t.price).or_default();
-        match t.aggressor {
-            Aggressor::Buy => at.buy += t.qty.0,
-            Aggressor::Sell => at.sell += t.qty.0,
+        self.flow.on_trade(t);
+        // La veille reste lisible jusqu'à minuit suivant.
+        let day = Interval::D1.start_of(t.meta.ts_exchange_ns);
+        if day > self.kept_day {
+            self.kept_day = day;
+            self.flow.trim(day - DAY);
         }
     }
 

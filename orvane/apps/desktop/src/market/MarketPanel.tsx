@@ -48,7 +48,7 @@ function useView<V extends View>(
   const [view, setView] = useState<V | null>(null);
   const [quality, setQuality] = useState<Quality>("none");
   const latest = useRef({ params, create });
-  const { symbol, interval, group, minimum } = params;
+  const wanted = JSON.stringify(params);
 
   useEffect(() => {
     latest.current = { params, create };
@@ -85,7 +85,7 @@ function useView<V extends View>(
   }, []);
   useEffect(() => {
     view?.configure(latest.current.params);
-  }, [view, symbol, interval, group, minimum]);
+  }, [view, wanted]);
   return { host, tag, view, quality };
 }
 
@@ -109,12 +109,15 @@ export function MarketPanel<V extends View>(props: {
   label: string;
   create: (host: HTMLElement, params: MarketParams, onView: (v: ViewData) => void) => V;
   controls: ReactNode;
+  /** Réglages moins courants, sur une seconde ligne. */
+  options?: ReactNode;
   /** Ligne sous la barre d'outils. */
   heading?: ReactNode;
   action?: (view: V) => ReactNode;
 }) {
   const t = useT();
   const { id, params } = props;
+  const [open, setOpen] = useState(false);
   const { host, tag, view, quality } = useView(params, props.create);
   return (
     <div className="market">
@@ -136,9 +139,15 @@ export function MarketPanel<V extends View>(props: {
             onChange={(link) => updatePanel(id, { link })}
           />
         </span>
+        {props.options && (
+          <button className="toggle" aria-pressed={open} onClick={() => setOpen(!open)}>
+            {t.flow.options}
+          </button>
+        )}
         {view && props.action?.(view)}
         <span ref={tag} className="quality" data-quality="none" />
       </div>
+      {open && <div className="tools">{props.options}</div>}
       {props.heading}
       <div className="surface" ref={host} role="img" aria-label={`${props.label} ${params.symbol}`}>
         {quality === "none" && <Missing />}

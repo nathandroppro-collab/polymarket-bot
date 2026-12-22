@@ -181,6 +181,7 @@ fn main() -> Result<(), AnyError> {
                 let event = event?;
                 recorder.record(&event, now_ns())?;
                 match &event {
+                    Event::Backfill(..) => {}
                     Event::Instruments(_) => {}
                     Event::Trade(t) => {
                         delays.push(t.meta.ts_received_ns - t.meta.ts_exchange_ns);

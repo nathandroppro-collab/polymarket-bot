@@ -1,4 +1,4 @@
-import { describe, expect, test } from "vitest";
+import { describe, expect, test, expectTypeOf } from "vitest";
 import { parseCommand } from "./commands/parse";
 import { PLANNED } from "./commands/planned";
 import { score } from "./commands/search";
@@ -18,6 +18,13 @@ const key = (k: string, mods: Partial<KeyInput> = {}): KeyInput => ({
   altKey: false,
   shiftKey: false,
   ...mods,
+});
+
+import type { GROUPS, GroupId, ModuleCode } from "./modules";
+
+test("chaque module figure dans le menu", () => {
+  type Listed = (typeof GROUPS)[GroupId][number];
+  expectTypeOf<Exclude<ModuleCode, Listed>>().toBeNever();
 });
 
 describe("lecture des commandes", () => {
@@ -41,9 +48,9 @@ describe("lecture des commandes", () => {
     });
   });
   test("une commande future donne sa phase, avec ou sans symbole", () => {
-    expect(parse("XAUUSD FLOW")).toEqual({ kind: "planned", code: "FLOW", phase: 2 });
-    expect(parse("BTC HEAT 1m")).toEqual({ kind: "planned", code: "HEAT", phase: 2 });
-    expect(parse("gex")).toEqual({ kind: "planned", code: "GEX", phase: 6 });
+    expect(parse("XAUUSD ASSISTANT")).toEqual({ kind: "planned", code: "ASSISTANT", phase: 10 });
+    expect(parse("BTC ASSISTANT 1m")).toEqual({ kind: "planned", code: "ASSISTANT", phase: 10 });
+    expect(parse("assistant")).toEqual({ kind: "planned", code: "ASSISTANT", phase: 10 });
   });
   test("vide et inconnu", () => {
     expect(parse("  ")).toEqual({ kind: "empty" });
@@ -146,7 +153,7 @@ describe("données de marché", () => {
   });
   test("les barres se complètent sans doublon", () => {
     const bar = (start: number, close: number) => [start, 1, 2, 0, close, 5, 6, 7];
-    const bars = new Bars();
+    const bars = new Bars(8, 0);
     const receive = (...body: number[]) => bars.receive(Float64Array.from(body));
     expect(receive(3, 1, ...bar(10, 1), ...bar(20, 1))).toBe(2);
     expect(receive(3, 0, ...bar(20, 9))).toBe(0);
@@ -157,8 +164,11 @@ describe("données de marché", () => {
       [30, 4],
     ]);
     expect(receive(3, 0)).toBe(0);
-    expect(receive(4, 1, ...bar(30, 4))).toBe(-2);
-    expect([bars.epoch, bars.lastStart]).toEqual([4, 30]);
+    expect(receive(4, 1, ...bar(30, 4))).toBe(0);
+    expect([bars.epoch, bars.length, bars.lastStart]).toEqual([4, 1, 30]);
+    const levels = new Bars(8, 2);
+    levels.receive(Float64Array.from([1, 1, 98, 99, ...bar(10, 1)]));
+    expect([[...levels.levels], levels.at(0, 4)]).toEqual([[98, 99], 1]);
   });
   test("réglages de panneau illisibles", () => {
     const params = parseParams({ symbol: "XXX", interval: "5m", link: 9, group: "10" });

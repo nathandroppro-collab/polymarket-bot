@@ -58,6 +58,8 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             commands::load_state,
             commands::save_settings,
+            commands::load_document,
+            commands::save_document,
             commands::save_layout,
             commands::keep_rejected_layout,
             commands::create_workspace,

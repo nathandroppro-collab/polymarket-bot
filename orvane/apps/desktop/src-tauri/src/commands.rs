@@ -63,6 +63,16 @@ pub async fn market_status(app: State<'_, App>) -> Reply<Status> {
 }
 
 #[tauri::command]
+pub fn load_document(app: State<'_, App>, key: &str) -> Reply<Option<Value>> {
+    store(&app).document(key).map_err(text)
+}
+
+#[tauri::command]
+pub fn save_document(app: State<'_, App>, key: &str, value: Value) -> Reply<()> {
+    store(&app).save_document(key, &value).map_err(text)
+}
+
+#[tauri::command]
 pub fn save_layout(app: State<'_, App>, id: i64, layout: Value) -> Reply<i64> {
     store(&app).save_layout(id, &layout).map_err(text)
 }

@@ -1,5 +1,13 @@
 import { useState } from "react";
-import { activate, createWorkspace, deleteWorkspace, renameWorkspace } from "../dock";
+import {
+  activate,
+  createWorkspace,
+  deleteWorkspace,
+  renameWorkspace,
+  TEMPLATES,
+  type Template,
+} from "../dock";
+import { Pick } from "../market/MarketPanel";
 import { formatTime } from "../format";
 import { errorText } from "../i18n";
 import type { PanelModule } from "../modules";
@@ -13,6 +21,7 @@ function Panel() {
   const [mode, setMode] = useState<Mode>(null);
   const [draft, setDraft] = useState("");
   const [created, setCreated] = useState("");
+  const [template, setTemplate] = useState<Template>("flow");
   const [problem, setProblem] = useState<string | null>(null);
 
   const attempt = async (work: Promise<void>, after?: () => void) => {
@@ -107,7 +116,7 @@ function Panel() {
       <form
         onSubmit={(e) => {
           e.preventDefault();
-          void attempt(createWorkspace(created), () => setCreated(""));
+          void attempt(createWorkspace(created, template), () => setCreated(""));
         }}
       >
         <input
@@ -115,6 +124,14 @@ function Panel() {
           placeholder={t.ws.newName}
           value={created}
           onChange={(e) => setCreated(e.target.value)}
+        />
+        <Pick
+          label={t.menu.template}
+          value={template}
+          options={(Object.keys(TEMPLATES) as Template[]).map(
+            (k) => [k, t.menu.templates[k]] as const,
+          )}
+          onChange={(k: Template) => setTemplate(k)}
         />
         <button>{t.ws.create}</button>
       </form>

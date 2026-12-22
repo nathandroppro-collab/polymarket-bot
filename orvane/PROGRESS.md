@@ -1,5 +1,22 @@
 # État réel du projet
 
+## Interface complète — 22 décembre 2026, en attente des retours de l'utilisateur
+
+- **Menu des fonctions** à gauche, en huit rubriques ; un carré plein signale une fonction utilisable, un carré vide une source à brancher.
+- **33 écrans d'information** (marchés, options, macro, entreprises, quant, trading) dessinés avec leurs onglets, tableaux triables, courbes, matrices, carte et surface. Sans source, ils n'affichent que « – » et le nom du fournisseur requis : un test ouvre chaque onglet de chaque écran pour le vérifier.
+- **Six fonctions utilisables sans source**, sur les valeurs saisies : `STRAT` (gain, grecques, seuils, probabilité), `OBLIG`, `VALO`, `RISQUE`, `PORTEF`, `JOURNAL`. Leurs données sont dans la base locale. Les formules sont vérifiées par des cas faits à la main.
+- **Six modèles d'espace de travail** dans `ESPACES`.
+- **Order flow** : `FLOW`, `HEAT`, `PROFIL`, `CVD`, et `DOM` et `TAPE` complétés.
+
+| Suite                        | Résultat                                                |
+| ---------------------------- | ------------------------------------------------------- |
+| Rust                         | tous réussis, clippy sans avertissement                 |
+| Unitaires TypeScript         | 40 réussis                                              |
+| Interface dans Chromium      | 25 réussis                                              |
+| Application installée, Linux | réussi, avec un document retrouvé après un arrêt brutal |
+
+**La phase 2 n'est pas terminée.** Il manque les tests d'interface propres au footprint et à la heatmap, la mesure de la heatmap sur une journée, et l'explication de la hausse de mémoire décrite en phase 1.
+
 ## Phase 0 : fondations — validée le 21 décembre 2026
 
 Critère : « l'application s'installe, s'ouvre et restaure un espace de travail ». Vérifié sur l'application **installée**, sous Windows (machine GitHub, installeur NSIS) et Ubuntu 24.04 (paquet Debian), par `apps/desktop/e2e/app.mjs`. Le test tue le processus, le relance et compare les panneaux, l'espace actif et le thème.

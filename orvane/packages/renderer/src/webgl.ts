@@ -1,4 +1,12 @@
-import { STRIDE, type RectRenderer } from "./index";
+import {
+  heatUniforms,
+  STEPS,
+  STOPS,
+  STRIDE,
+  upload,
+  type HeatLayer,
+  type RectRenderer,
+} from "./scene";
 
 const VERTEX = `#version 300 es
 uniform vec2 size;
@@ -17,13 +25,44 @@ in vec4 tint;
 out vec4 pixel;
 void main() { pixel = tint; }`;
 
-export function createWebGl(canvas: HTMLCanvasElement, onLost: () => void): Promise<RectRenderer> {
-  const gl = canvas.getContext("webgl2", { alpha: false, antialias: false });
-  if (!gl) return Promise.reject(new Error("WebGL2 indisponible"));
+const HEAT_VERTEX = `#version 300 es
+uniform vec2 size;
+uniform vec4 heat[13];
+out vec2 at;
+void main() {
+  at = vec2(gl_VertexID & 1, gl_VertexID >> 1);
+  vec2 p = (heat[0].xy + at * heat[0].zw) / size * 2.0 - 1.0;
+  gl_Position = vec4(p.x, -p.y, 0.0, 1.0);
+}`;
+const HEAT_FRAGMENT = `#version 300 es
+precision highp float;
+uniform vec4 heat[13];
+uniform highp sampler2D map;
+in vec2 at;
+out vec4 pixel;
+float threshold(int i) { return heat[3 + i / 4][i % 4]; }
+void main() {
+  float column = mod(floor(heat[1].x + at.x * heat[1].y), heat[2].x);
+  float row = floor(heat[1].z + (1.0 - at.y) * heat[1].w);
+  if (row < 0.0 || row >= heat[2].y) discard;
+  float v = texelFetch(map, ivec2(int(row), int(column)), 0).r;
+  if (v < 0.0) discard;
+  float level = 0.0;
+  for (int i = 0; i < ${STEPS}; i++) {
+    float low = threshold(i);
+    float high = threshold(i + 1);
+    level += high > low ? clamp((v - low) / (high - low), 0.0, 1.0) : step(high, v);
+  }
+  float s = pow(level / ${STEPS}.0, heat[2].z) * ${STOPS - 1}.0;
+  int stop = int(min(floor(s), ${STOPS - 2}.0));
+  pixel = mix(heat[8 + stop], heat[9 + stop], s - float(stop));
+}`;
+
+function build(gl: WebGL2RenderingContext, vertex: string, fragment: string): WebGLProgram {
   const program = gl.createProgram();
   for (const [type, source] of [
-    [gl.VERTEX_SHADER, VERTEX],
-    [gl.FRAGMENT_SHADER, FRAGMENT],
+    [gl.VERTEX_SHADER, vertex],
+    [gl.FRAGMENT_SHADER, fragment],
   ] as const) {
     const shader = gl.createShader(type)!;
     gl.shaderSource(shader, source);
@@ -32,7 +71,17 @@ export function createWebGl(canvas: HTMLCanvasElement, onLost: () => void): Prom
   }
   gl.linkProgram(program);
   if (!gl.getProgramParameter(program, gl.LINK_STATUS))
-    return Promise.reject(new Error(gl.getProgramInfoLog(program) ?? "WebGL2"));
+    throw new Error(gl.getProgramInfoLog(program) ?? "WebGL2");
+  return program;
+}
+
+export function createWebGl(canvas: HTMLCanvasElement, onLost: () => void): RectRenderer {
+  const gl = canvas.getContext("webgl2", { alpha: false, antialias: false });
+  if (!gl) throw new Error("WebGL2 indisponible");
+  const program = build(gl, VERTEX, FRAGMENT);
+  const heatProgram = build(gl, HEAT_VERTEX, HEAT_FRAGMENT);
+  const heatSize = gl.getUniformLocation(heatProgram, "size");
+  const heatData = gl.getUniformLocation(heatProgram, "heat");
   const size = gl.getUniformLocation(program, "size");
   const buffer = gl.createBuffer();
   gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
@@ -43,20 +92,44 @@ export function createWebGl(canvas: HTMLCanvasElement, onLost: () => void): Prom
   }
   gl.enable(gl.BLEND);
   gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
-  gl.useProgram(program);
-
   let disposed = false;
   let capacity = 0;
   canvas.addEventListener("webglcontextlost", () => {
     if (!disposed) onLost();
   });
-  return Promise.resolve({
+  let shown: HeatLayer["map"] | null = null;
+  let texture: WebGLTexture | null = null;
+  const drawHeat = (h: HeatLayer) => {
+    if (shown !== h.map) {
+      shown = h.map;
+      for (let x = 0; x < h.map.width; x++) h.map.stale.add(x);
+      gl.deleteTexture(texture);
+      texture = gl.createTexture();
+      gl.bindTexture(gl.TEXTURE_2D, texture);
+      gl.texStorage2D(gl.TEXTURE_2D, 1, gl.R32F, h.map.height, h.map.width);
+      // Les textures flottantes ne se lissent pas : chaque case garde sa valeur exacte.
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+    }
+    const { data, height } = h.map;
+    upload(h.map, (first, count) => {
+      const part = data.subarray(first * height, (first + count) * height);
+      gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, first, height, count, gl.RED, gl.FLOAT, part);
+    });
+    gl.useProgram(heatProgram);
+    gl.uniform2f(heatSize, canvas.width, canvas.height);
+    gl.uniform4fv(heatData, heatUniforms(h));
+    gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+  };
+  return {
     api: "WebGL2",
-    draw(batch, [r, g, b]) {
+    draw(batch, [r, g, b], heat) {
       gl.viewport(0, 0, canvas.width, canvas.height);
-      gl.uniform2f(size, canvas.width, canvas.height);
       gl.clearColor(r, g, b, 1);
       gl.clear(gl.COLOR_BUFFER_BIT);
+      if (heat) drawHeat(heat);
+      gl.useProgram(program);
+      gl.uniform2f(size, canvas.width, canvas.height);
       if (batch.data.byteLength > capacity) {
         capacity = batch.data.byteLength;
         gl.bufferData(gl.ARRAY_BUFFER, capacity, gl.DYNAMIC_DRAW);
@@ -68,5 +141,5 @@ export function createWebGl(canvas: HTMLCanvasElement, onLost: () => void): Prom
       disposed = true;
       gl.getExtension("WEBGL_lose_context")?.loseContext();
     },
-  });
+  };
 }

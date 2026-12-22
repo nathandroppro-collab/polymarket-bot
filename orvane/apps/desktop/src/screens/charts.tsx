@@ -1,0 +1,393 @@
+import { useState } from "react";
+import { formatNumber } from "../format";
+import { niceStep } from "../market/scale";
+import { useApp } from "../state";
+import { tr, type MatrixBlock, type PlotBlock, type SurfaceBlock, type TreeBlock } from "./model";
+import { useSize } from "./size";
+import { squarify } from "./treemap";
+
+export const SERIES = ["var(--s1)", "var(--s2)", "var(--s3)", "var(--s4)"];
+const [LEFT, RIGHT, TOP, BOTTOM] = [4, 58, 8, 20];
+
+/** Séries sur un seul axe, avec croix et valeurs au survol. Sans données : la grille seule. */
+export function Plot({
+  block,
+  data,
+}: {
+  block: PlotBlock;
+  data: { x: string[]; values: (number | null)[][] } | null;
+}) {
+  const { ref, width, height } = useSize<HTMLDivElement>();
+  const settings = useApp((s) => s.settings);
+  const [at, setAt] = useState<number | null>(null);
+  const names = block.series.map((s) => tr(s, settings.language));
+  const x = (data?.x ?? block.x ?? []).map((s) => tr(s, settings.language));
+  const { style, digits } = block;
+  const values = data?.values ?? [];
+  const known = values.flat().filter((v): v is number => v !== null);
+  const totals =
+    style === "stack" ? x.map((_, i) => values.reduce((n, s) => n + (s[i] ?? 0), 0)) : [];
+  let low = Math.min(...known, ...(style === "line" || style === "area" ? [] : [0]));
+  let high = Math.max(...known, ...totals, ...(style === "line" || style === "area" ? [] : [0]));
+  if (!known.length) [low, high] = [0, 1];
+  if (high === low) high += 1;
+  const [w, h] = [Math.max(1, width - LEFT - RIGHT), Math.max(1, height - TOP - BOTTOM)];
+  const y = (v: number) => TOP + h - ((v - low) / (high - low)) * h;
+  const slot = w / Math.max(1, x.length);
+  const point = style === "line" || style === "area";
+  const px = (i: number) =>
+    point ? LEFT + (x.length > 1 ? (i / (x.length - 1)) * w : w / 2) : LEFT + (i + 0.5) * slot;
+  const step = niceStep((high - low) / Math.max(1, h / 34));
+  const ticks: number[] = [];
+  for (let k = Math.ceil(low / step); k * step <= high; k++) ticks.push(k * step || 0);
+  let decimals = 0;
+  while (decimals < 6 && Math.abs(step * 10 ** decimals - Math.round(step * 10 ** decimals)) > 1e-6)
+    decimals += 1;
+  const every = Math.max(1, Math.ceil(x.length / Math.max(1, w / 84)));
+  // Une date est longue : la première est décalée pour tenir dans le cadre.
+  const shift = block.x ? 0 : every >> 1;
+  const number = (v: number) =>
+    `${formatNumber(v, settings, digits)}${block.unit && ` ${block.unit}`}`;
+  const line = (s: (number | null)[]) => {
+    let path = "";
+    let down = false;
+    s.forEach((v, i) => {
+      if (v !== null) path += `${down ? "L" : "M"}${px(i).toFixed(1)} ${y(v).toFixed(1)}`;
+      down = v !== null;
+    });
+    return path;
+  };
+  const { opposite } = block;
+  const lanes = style === "stack" || opposite ? 1 : Math.max(1, values.length);
+  const color = (s: number, v: number) =>
+    opposite || values.length === 1
+      ? opposite
+        ? s === 0
+          ? "var(--buy)"
+          : "var(--sell)"
+        : low < 0
+          ? v >= 0
+            ? "var(--buy)"
+            : "var(--sell)"
+          : SERIES[0]
+      : SERIES[s];
+
+  return (
+    <>
+      {names.length > 1 && (
+        <p className="legend">
+          {names.map((n, s) => (
+            <span key={n}>
+              <i style={{ background: opposite ? color(s, 0) : SERIES[s] }} />
+              {n}
+            </span>
+          ))}
+        </p>
+      )}
+      <div
+        className="plot"
+        ref={ref}
+        onPointerMove={(e) => {
+          const from = e.clientX - e.currentTarget.getBoundingClientRect().left - LEFT;
+          const i = point ? Math.round((from / w) * (x.length - 1)) : Math.floor(from / slot);
+          setAt(data && i >= 0 && i < x.length ? i : null);
+        }}
+        onPointerLeave={() => setAt(null)}
+      >
+        {width > 0 && (
+          <svg
+            width={width}
+            height={height}
+            role="img"
+            aria-label={tr(block.title, settings.language)}
+          >
+            {ticks.map((v) => (
+              <g key={v}>
+                <line x1={LEFT} x2={LEFT + w} y1={y(v)} y2={y(v)} className="grid" />
+                {data && (
+                  <text x={width - 6} y={y(v) + 4} textAnchor="end">
+                    {formatNumber(v, settings, decimals)}
+                  </text>
+                )}
+              </g>
+            ))}
+            {x.map(
+              (name, i) =>
+                i % every === shift && (
+                  <text
+                    key={i}
+                    x={Math.max(LEFT + name.length * 3.1, px(i))}
+                    y={height - 5}
+                    textAnchor="middle"
+                  >
+                    {name}
+                  </text>
+                ),
+            )}
+            {style === "area" && values[0] && (
+              <path
+                d={`${line(values[0])}L${px(x.length - 1)} ${TOP + h}L${px(0)} ${TOP + h}Z`}
+                fill={SERIES[0]}
+                opacity="0.14"
+              />
+            )}
+            {point &&
+              values.map((s, i) => (
+                <path key={i} d={line(s)} fill="none" stroke={SERIES[i]} strokeWidth="1.6" />
+              ))}
+            {!point &&
+              values.map((s, k) =>
+                s.map((v, i) => {
+                  if (v === null) return null;
+                  const below =
+                    style === "stack"
+                      ? values.slice(0, k).reduce((n, other) => n + (other[i] ?? 0), 0)
+                      : 0;
+                  const wide = Math.min(28, slot * 0.72) / lanes;
+                  const left = px(i) - (wide * lanes) / 2 + (lanes > 1 ? k * wide : 0);
+                  const [a, b] = [y(below + v), y(below)];
+                  return (
+                    <rect
+                      key={`${k}-${i}`}
+                      x={left}
+                      y={Math.min(a, b)}
+                      width={Math.max(1, wide - 1)}
+                      height={Math.max(1, Math.abs(a - b) - (style === "stack" ? 1 : 0))}
+                      fill={color(k, v)}
+                    />
+                  );
+                }),
+              )}
+            {low < 0 && high > 0 && (
+              <line x1={LEFT} x2={LEFT + w} y1={y(0)} y2={y(0)} className="zero" />
+            )}
+            {at !== null && <line x1={px(at)} x2={px(at)} y1={TOP} y2={TOP + h} className="zero" />}
+          </svg>
+        )}
+        {at !== null && (
+          <div
+            className="tip"
+            style={px(at) > width / 2 ? { right: width - px(at) + 8 } : { left: px(at) + 8 }}
+          >
+            <b>{x[at]}</b>
+            {names.map((n, s) => {
+              const v = values[s]?.[at];
+              return (
+                <span key={n}>
+                  <i style={{ background: color(s, v ?? 0) }} />
+                  {n} <b>{v === null || v === undefined ? "–" : number(v)}</b>
+                </span>
+              );
+            })}
+          </div>
+        )}
+      </div>
+    </>
+  );
+}
+
+export function Spark({ values }: { values: number[] }) {
+  const [low, high] = [Math.min(...values), Math.max(...values)];
+  const points = values.map(
+    (v, i) =>
+      `${((i / (values.length - 1)) * 68).toFixed(1)},${(15 - ((v - low) / (high - low || 1)) * 13).toFixed(1)}`,
+  );
+  return (
+    <svg className="spark" width="68" height="16" aria-hidden="true">
+      <polyline points={points.join(" ")} />
+    </svg>
+  );
+}
+
+/** Intensité de fond d'une valeur, de 0 à 62 %. */
+const tint = (ink: string, part: number) =>
+  `color-mix(in srgb, var(--${ink}) ${Math.round(Math.min(1, Math.abs(part)) * 62)}%, transparent)`;
+
+export function Matrix({ block, data }: { block: MatrixBlock; data: (number | null)[][] | null }) {
+  const settings = useApp((s) => s.settings);
+  const { language } = settings;
+  const known = (data ?? []).flat().filter((v): v is number => v !== null);
+  const [low, high] = [Math.min(...known), Math.max(...known)];
+  const most = Math.max(...known.map(Math.abs));
+  const fill = (v: number) =>
+    block.scale === "signed"
+      ? tint(v >= 0 ? "buy" : "sell", v / most)
+      : tint("s1", 0.08 + (0.92 * (v - low)) / (high - low || 1));
+  return (
+    <div className="scroll">
+      <table className="matrix">
+        <thead>
+          <tr>
+            <th />
+            {block.columns.map((c) => (
+              <th key={c} className="num">
+                {tr(c, language)}
+              </th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          {block.rows.map((r, i) => (
+            <tr key={r}>
+              <th scope="row">{tr(r, language)}</th>
+              {block.columns.map((c, k) => {
+                const v = data?.[i]?.[k];
+                return (
+                  <td
+                    key={c}
+                    className="num"
+                    style={typeof v === "number" ? { background: fill(v) } : undefined}
+                  >
+                    {typeof v === "number" ? formatNumber(v, settings, block.digits) : "–"}
+                  </td>
+                );
+              })}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+export function Tree({
+  block,
+  items,
+}: {
+  block: TreeBlock;
+  items: { label: string; group: number; size: number; value: number }[] | null;
+}) {
+  const { ref, width, height } = useSize<HTMLDivElement>();
+  const settings = useApp((s) => s.settings);
+  // Sans données, les groupes gardent leur place, de taille égale.
+  const groups = block.groups.map((name, g) => {
+    const inside = (items ?? []).filter((i) => i.group === g);
+    return {
+      name: tr(name, settings.language),
+      items: inside,
+      size: items ? inside.reduce((n, i) => n + i.size, 0) : 1,
+    };
+  });
+  const boxes = squarify(groups, { x: 0, y: 0, w: width, h: height });
+  return (
+    <div className="tree" ref={ref}>
+      {boxes.map(({ item: g, x, y, w, h }) => (
+        <div key={g.name} style={{ left: x, top: y, width: w, height: h }} className="branch">
+          <b>{g.name}</b>
+          {squarify(g.items, { x: 0, y: 18, w: w - 1, h: h - 19 }).map(({ item, ...b }) => (
+            <span
+              key={item.label}
+              className="leaf"
+              title={`${item.label} ${formatNumber(item.value, settings, 2)} %`}
+              style={{
+                left: b.x,
+                top: b.y,
+                width: b.w - 1,
+                height: b.h - 1,
+                background: tint(item.value >= 0 ? "buy" : "sell", 0.12 + Math.abs(item.value) / 5),
+              }}
+            >
+              {b.w > 52 && b.h > 34 && (
+                <>
+                  {item.label}
+                  <br />
+                  {formatNumber(item.value, settings, 2)} %
+                </>
+              )}
+            </span>
+          ))}
+        </div>
+      ))}
+    </div>
+  );
+}
+
+/** Nappe en perspective cavalière ; plus haut : plus dense. */
+export function Surface({ block, values }: { block: SurfaceBlock; values: number[][] | null }) {
+  const { ref, width, height } = useSize<HTMLDivElement>();
+  const settings = useApp((s) => s.settings);
+  const { language } = settings;
+  const [turn, setTurn] = useState(0.55);
+  const [rows, columns] = [block.rows.length, block.columns.length];
+  const known = (values ?? []).flat();
+  const [low, high] = known.length ? [Math.min(...known), Math.max(...known)] : [0, 1];
+  const size = Math.min(width * 0.62, height * 1.05);
+  const place = (r: number, c: number, z: number): [number, number] => {
+    const [a, b] = [c / (columns - 1) - 0.5, r / (rows - 1) - 0.5];
+    const [sin, cos] = [Math.sin(turn), Math.cos(turn)];
+    const across = a * cos - b * sin;
+    const deep = a * sin + b * cos;
+    const up = ((z - low) / (high - low || 1)) * height * 0.3;
+    return [width / 2 + across * size, height * 0.6 + deep * size * 0.42 - up];
+  };
+  const z = (r: number, c: number) => values?.[r]?.[c] ?? low;
+  const tiles: { key: string; depth: number; points: string; level: number }[] = [];
+  for (let r = 0; r < rows - 1; r++)
+    for (let c = 0; c < columns - 1; c++) {
+      const corners = [
+        [r, c],
+        [r, c + 1],
+        [r + 1, c + 1],
+        [r + 1, c],
+      ] as const;
+      const mean = corners.reduce((n, [i, k]) => n + z(i, k), 0) / 4;
+      tiles.push({
+        key: `${r}-${c}`,
+        depth: (c / columns - 0.5) * Math.sin(turn) + (r / rows - 0.5) * Math.cos(turn),
+        points: corners
+          .map(([i, k]) =>
+            place(i, k, z(i, k))
+              .map((v) => v.toFixed(1))
+              .join(","),
+          )
+          .join(" "),
+        level: (mean - low) / (high - low || 1),
+      });
+    }
+  tiles.sort((a, b) => a.depth - b.depth);
+  return (
+    <div
+      className="plot"
+      ref={ref}
+      onPointerDown={(e) => e.currentTarget.setPointerCapture(e.pointerId)}
+      onPointerMove={(e) =>
+        e.buttons === 1 && setTurn((v) => Math.max(0.05, Math.min(1.5, v + e.movementX / 200)))
+      }
+    >
+      {width > 0 && (
+        <svg width={width} height={height} role="img" aria-label={tr(block.title, language)}>
+          {tiles.map((q) => (
+            <polygon
+              key={q.key}
+              points={q.points}
+              className="tile"
+              fill={
+                values
+                  ? `color-mix(in srgb, var(--s1) ${Math.round(12 + q.level * 78)}%, var(--panel))`
+                  : "none"
+              }
+            />
+          ))}
+          {block.columns.map((c, k) => {
+            if (k % 2) return null;
+            const [x, y] = place(rows - 1, k, low);
+            return (
+              <text key={c} x={x} y={y + 16} textAnchor="middle">
+                {tr(c, language)}
+              </text>
+            );
+          })}
+          {block.rows.map((name, i) => {
+            if (i % 2) return null;
+            const [x, y] = place(i, columns - 1, low);
+            return (
+              <text key={name} x={x + 8} y={y + 10}>
+                {tr(name, language)}
+              </text>
+            );
+          })}
+        </svg>
+      )}
+    </div>
+  );
+}

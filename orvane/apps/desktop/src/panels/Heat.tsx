@@ -1,0 +1,60 @@
+import { useState } from "react";
+import { updatePanel } from "../dock";
+import { formatNumber } from "../format";
+import { HeatView, type HeatEvents } from "../market/HeatView";
+import { CONTRASTS, parseParams, SCALES } from "../market/instruments";
+import { MarketPanel, Pick } from "../market/MarketPanel";
+import { Big } from "../market/Options";
+import { useGpu } from "../market/useGpu";
+import type { PanelModule, PanelProps } from "../modules";
+import { useApp, useT } from "../state";
+
+function Panel({ id, params: raw }: PanelProps) {
+  const t = useT();
+  const settings = useApp((s) => s.settings);
+  const params = parseParams(raw);
+  const [frozen, onFrozen] = useState(false);
+  const { create, heading } = useGpu<HeatView, HeatEvents>(HeatView, { onFrozen });
+  return (
+    <MarketPanel
+      id={id}
+      params={params}
+      label={t.title.HEAT}
+      create={create}
+      heading={heading}
+      controls={
+        <>
+          <Pick
+            label={t.flow.scale}
+            value={params.scale}
+            options={SCALES.map((s) => [s, t.flow.scales[s]] as const)}
+            onChange={(scale) => updatePanel(id, { scale })}
+          />
+          <Pick
+            label={t.flow.contrast}
+            value={params.contrast}
+            options={CONTRASTS.map(
+              (c) => [c, t.flow.contrastOf(formatNumber(c, settings, 1))] as const,
+            )}
+            onChange={(contrast) => updatePanel(id, { contrast })}
+          />
+          <Big id={id} params={params} />
+        </>
+      }
+      action={(view) =>
+        frozen ? (
+          <button onClick={() => view.follow()}>{t.market.follow}</button>
+        ) : (
+          <button onClick={() => view.freeze()}>{t.flow.freeze}</button>
+        )
+      }
+    />
+  );
+}
+
+export const module: PanelModule = {
+  code: "HEAT",
+  aliases: ["HEATMAP", "LIQUIDITE"],
+  Panel,
+  market: true,
+};

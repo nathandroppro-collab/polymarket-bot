@@ -58,32 +58,86 @@ function show(w: Workspace): void {
   if (!w.layout) scheduleSave();
 }
 
-function showDefault(): void {
+type Side = "right" | "below";
+interface Placed {
+  code: ModuleCode;
+  /** Voisin et côté ; sans côté, un onglet du même groupe. */
+  by?: [ModuleCode, Side?];
+  params?: Partial<MarketParams>;
+}
+/** Dispositions de départ. L'ordre compte : un panneau se place à côté d'un précédent. */
+export const TEMPLATES = {
+  crypto: [
+    { code: "GRAPH", params: { link: 1 } },
+    { code: "DOM", by: ["GRAPH", "right"], params: { link: 1 } },
+    { code: "TAPE", by: ["DOM", "right"], params: { link: 1 } },
+    { code: "SOURCES", by: ["GRAPH", "below"] },
+    { code: "AIDE", by: ["SOURCES"] },
+    { code: "DIAG", by: ["SOURCES"] },
+  ],
+  flow: [
+    { code: "FLOW", params: { link: 1 } },
+    { code: "HEAT", by: ["FLOW", "right"], params: { link: 1 } },
+    { code: "CVD", by: ["FLOW", "below"], params: { link: 1 } },
+    { code: "PROFIL", by: ["HEAT", "below"], params: { link: 1 } },
+    { code: "TAPE", by: ["PROFIL", "right"], params: { link: 1, grouped: true } },
+  ],
+  macro: [
+    { code: "MONDE" },
+    { code: "ACTU", by: ["MONDE", "right"] },
+    { code: "CAL", by: ["MONDE", "below"] },
+    { code: "BANQUES", by: ["CAL"] },
+    { code: "TAUX", by: ["ACTU", "below"] },
+    { code: "MACRO", by: ["TAUX"] },
+  ],
+  options: [
+    { code: "OPTIONS" },
+    { code: "GEX", by: ["OPTIONS", "right"] },
+    { code: "STRAT", by: ["OPTIONS", "below"] },
+    { code: "VOL", by: ["GEX", "below"] },
+    { code: "FLUX", by: ["VOL"] },
+  ],
+  company: [
+    { code: "FUND" },
+    { code: "CARTE", by: ["FUND", "right"] },
+    { code: "RESULTATS", by: ["FUND", "below"] },
+    { code: "DOCS", by: ["RESULTATS"] },
+    { code: "VALO", by: ["CARTE", "below"] },
+    { code: "PAIRS", by: ["VALO"] },
+  ],
+  desk: [
+    { code: "PORTEF" },
+    { code: "RISQUE", by: ["PORTEF", "right"] },
+    { code: "JOURNAL", by: ["PORTEF", "below"] },
+    { code: "TICKET", by: ["RISQUE", "below"] },
+    { code: "ALERTES", by: ["TICKET"] },
+  ],
+} satisfies Record<string, Placed[]>;
+export type Template = keyof typeof TEMPLATES;
+
+function showDefault(template: Template = "crypto"): void {
   dock!.clear();
   const t = dictionary();
-  const add = (code: ModuleCode, position?: object): void => {
-    dock!.addPanel({ id: code, component: code, title: t.title[code], ...position });
-  };
   const { width, height } = dock!;
-  add("GRAPH", { params: parseParams({ link: 1 }) });
-  add("DOM", {
-    params: parseParams({ link: 1 }),
-    position: { referencePanel: "GRAPH", direction: "right" },
-  });
-  add("TAPE", {
-    params: parseParams({ link: 1 }),
-    position: { referencePanel: "DOM", direction: "right" },
-  });
-  add("SOURCES", {
-    position: { referencePanel: "GRAPH", direction: "below" },
-    initialHeight: Math.round(height * 0.32),
-  });
-  add("AIDE", { position: { referencePanel: "SOURCES" }, inactive: true });
-  add("DIAG", { position: { referencePanel: "SOURCES" }, inactive: true });
-  // De gauche à droite : chaque réglage prend ou rend sa place à la colonne suivante.
-  dock!.getPanel("GRAPH")?.api.setSize({ width: Math.round(width * 0.49) });
-  dock!.getPanel("DOM")?.api.setSize({ width: Math.round(width * 0.27) });
-  dock!.getPanel("GRAPH")?.api.setActive();
+  const placed: readonly Placed[] = TEMPLATES[template];
+  for (const { code, by, params } of placed)
+    dock!.addPanel({
+      id: code,
+      component: code,
+      title: t.title[code],
+      ...(params && { params: { ...parseParams(params) } }),
+      ...(by && {
+        position: { referencePanel: by[0], ...(by[1] && { direction: by[1] }) },
+        inactive: !by[1],
+      }),
+    });
+  if (template === "crypto") {
+    // De gauche à droite : chaque réglage prend ou rend sa place à la colonne suivante.
+    dock!.getPanel("GRAPH")?.api.setSize({ width: Math.round(width * 0.49) });
+    dock!.getPanel("DOM")?.api.setSize({ width: Math.round(width * 0.27) });
+    dock!.getPanel("SOURCES")?.api.setSize({ height: Math.round(height * 0.32) });
+  }
+  dock!.getPanel(placed[0]!.code)?.api.setActive();
 }
 
 export function retitlePanels(): void {
@@ -98,8 +152,10 @@ function titleOf(p: IDockviewPanel): string {
   const title = dictionary().title[code];
   if (!isMarket(code)) return title;
   const { symbol, interval } = parseParams(p.params);
-  return `${SYMBOLS[symbol][0]}${code === "GRAPH" ? ` ${interval}` : ""} · ${title}`;
+  return `${SYMBOLS[symbol][0]}${TIMED.includes(code) ? ` ${interval}` : ""} · ${title}`;
 }
+/** Panneaux dont la période fait partie du titre. */
+const TIMED: readonly ModuleCode[] = ["GRAPH", "FLOW", "CVD"];
 function isMarket(code: ModuleCode): boolean {
   return MODULES.some((m) => m.code === code && m.market);
 }
@@ -167,7 +223,7 @@ export function openPanel(code: ModuleCode, wanted: Partial<MarketParams> = {}):
   const existing = dock.panels.find((p) => {
     const params = parseParams(p.params);
     const same = (key: "symbol" | "interval") => !wanted[key] || wanted[key] === params[key];
-    return codeOf(p) === code && same("symbol") && (code !== "GRAPH" || same("interval"));
+    return codeOf(p) === code && same("symbol") && (!TIMED.includes(code) || same("interval"));
   });
   if (existing) {
     if (dock.hasMaximizedGroup() && !existing.api.isMaximized()) dock.exitMaximizedGroup();
@@ -247,12 +303,18 @@ export function stepWorkspace(step: 1 | -1): Promise<void> {
   return activate(workspaces[(i + step + workspaces.length) % workspaces.length]!.id);
 }
 
-export async function createWorkspace(name: string, copyOf?: number): Promise<void> {
+/** `from` : espace à copier, ou modèle. */
+export async function createWorkspace(name: string, from?: number | Template): Promise<void> {
   await flush();
-  const source = app.get().workspaces.find((w) => w.id === copyOf);
+  const source = app.get().workspaces.find((w) => w.id === from);
   const created = await backend.createWorkspace(name, source?.layout ?? null);
   app.set((s) => ({ workspaces: [...s.workspaces, created] }));
   await activate(created.id);
+  if (typeof from === "string") {
+    showDefault(from);
+    retitlePanels();
+    scheduleSave();
+  }
 }
 
 export async function renameWorkspace(id: number, name: string): Promise<void> {

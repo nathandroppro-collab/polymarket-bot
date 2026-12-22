@@ -2,7 +2,7 @@
 
 Terminal de marché de bureau, mono-utilisateur. Le cahier des charges est dans [SPEC.md](SPEC.md), l'état réel dans [PROGRESS.md](PROGRESS.md), la suite dans [ROADMAP.md](ROADMAP.md).
 
-La version actuelle est la phase 1 : Bitcoin et Ether au comptant, en direct de Binance, avec graphique, carnet, transactions et enregistrement local. Les données sont publiques et gratuites, sans clé ni compte. **Aucun ordre ne peut être passé.**
+La version actuelle montre l'interface complète. Les données réelles couvrent Bitcoin et Ether au comptant, en direct de Binance ; les autres écrans attendent leur source et l'annoncent. Les données sont publiques et gratuites, sans clé ni compte. **Aucun ordre ne peut être passé.**
 
 ## Utiliser
 
@@ -13,6 +13,10 @@ Tape une commande n'importe où, ou ouvre la barre avec `Ctrl K`.
 | `BTC GRAPH 5m`, `ETH 1h` | Graphique d'un symbole et d'une période (1m, 5m, 15m, 1h, 4h, 1d)   |
 | `BTC DOM`                | Carnet d'ordres                                                     |
 | `BTC TAPE`               | Transactions                                                        |
+| `BTC FLOW`, `HEAT`       | Footprint, heatmap de liquidité                                     |
+| `BTC PROFIL`, `CVD`      | Profil de volume, delta cumulé                                      |
+| `STRAT`, `OBLIG`, `VALO` | Calculs d'options, d'obligation et de valorisation                  |
+| `RISQUE`, `JOURNAL`      | Taille de position, journal de trading                              |
 | `SOURCES`                | État réel de la source : délai, coupures, pertes                    |
 | `DIAG`                   | Mesures du moteur et de l'affichage                                 |
 | `REGLAGES`               | Langue, thème, palette pour daltoniens, enregistrement et sa limite |
@@ -55,4 +59,4 @@ Les espaces de travail et les réglages sont dans `orvane.db`, dans le dossier d
 
 ## Ajouter un panneau
 
-Crée un fichier dans `apps/desktop/src/panels/` qui exporte `module` (code, autres noms, composant) et ajoute son titre dans `i18n.ts`. Il apparaît alors dans la barre de commande et l'aide.
+Crée un fichier dans `apps/desktop/src/panels/` qui exporte `module` (code, autres noms, composant) ajoute son titre dans `i18n.ts` et sa rubrique dans `GROUPS` (`modules.ts`). Un écran d'information se décrit sans code d'affichage dans `screens/catalog.ts`. Il apparaît alors dans la barre de commande et l'aide.

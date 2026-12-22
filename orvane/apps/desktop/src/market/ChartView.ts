@@ -1,163 +1,47 @@
-import { createRenderer, RectBatch, type Api, type RectRenderer } from "@orvane/renderer";
-import { formatNumber, formatQuantity, formatTime, zoneOffset } from "../format";
-import { app } from "../state";
-import { Bars, type ViewData, type ViewRequest } from "./frame";
+import { formatQuantity, formatTime } from "../format";
+import { app, dictionary } from "../state";
+import { BarSurface } from "./BarSurface";
+import { Bars, type ViewRequest } from "./frame";
 import type { MarketParams } from "./instruments";
-import { crosses, niceStep, timeStep, Viewport } from "./scale";
 import { instrument } from "./status";
-import { Surface } from "./surface";
 
 const DAY = 86_400_000;
-const RETRY_MS = 500;
-const AXIS = 78;
 const [START, OPEN, HIGH, LOW, CLOSE, BUY, SELL] = [0, 1, 2, 3, 4, 5, 6];
+const [VWAP, SPREAD] = [8, 9];
 /** Part de la hauteur donnée au volume. */
 const VOLUME = 0.18;
 
-export interface ChartEvents {
-  onView: (view: ViewData) => void;
-  /** Valeurs de la barre survolée, ou de la dernière. */
-  onReadout(text: string): void;
-  onApi(api: Api | null): void;
-}
-
-export class ChartView extends Surface {
+export class ChartView extends BarSurface {
   private readonly bars = new Bars();
-  private readonly view = new Viewport();
-  private readonly batch = new RectBatch();
-  private renderer: RectRenderer | null = null;
-  private disposed = false;
-  /** Pertes de la carte : après deux, WebGPU est abandonné pour ce panneau. */
-  private losses = 0;
-  private cursor: { x: number; y: number } | null = null;
-  private drag: number | null = null;
 
-  constructor(
-    host: HTMLElement,
-    private params: MarketParams,
-    private readonly events: ChartEvents,
-  ) {
-    super(host, events.onView);
-    void this.connect();
-    this.listen("pointerdown", (e) => {
-      if (e.button !== 0) return;
-      this.drag = e.clientX;
-      host.setPointerCapture(e.pointerId);
-    });
-    this.listen("pointerup", () => (this.drag = null));
-    this.listen("pointermove", (e) => {
-      const box = host.getBoundingClientRect();
-      this.cursor = { x: e.clientX - box.left, y: e.clientY - box.top };
-      if (this.drag !== null) {
-        this.view.pan((e.clientX - this.drag) / this.view.zoom, this.bars.length, this.plot);
-        this.drag = e.clientX;
-      }
-      this.dirty = true;
-    });
-    this.listen("pointerleave", () => {
-      this.cursor = null;
-      this.dirty = true;
-    });
-    this.listen("dblclick", () => this.latest());
-    this.listen("wheel", (e) => {
-      e.preventDefault();
-      if (e.shiftKey || Math.abs(e.deltaX) > Math.abs(e.deltaY))
-        this.view.pan(-(e.deltaX || e.deltaY) / this.view.zoom, this.bars.length, this.plot);
-      else this.zoom(Math.exp(-e.deltaY / 500), this.cursor?.x);
-      this.dirty = true;
-    });
+  protected get count(): number {
+    return this.bars.length;
   }
-
-  configure(params: MarketParams): void {
-    const other = params.symbol !== this.params.symbol || params.interval !== this.params.interval;
-    this.params = params;
-    if (!other) return;
+  protected forget(): void {
     this.bars.epoch = -1;
-    this.bars.data = new Float64Array(0);
-    this.view.offset = 0;
-    this.events.onReadout("");
-    this.dirty = true;
   }
-  /** Renvoie vrai si la touche a servi. */
-  key(key: string): boolean {
-    const page = this.plot / this.view.zoom / 4;
-    if (key === "ArrowLeft") this.view.pan(5, this.bars.length, this.plot);
-    else if (key === "ArrowRight") this.view.pan(-5, this.bars.length, this.plot);
-    else if (key === "PageUp") this.view.pan(page, this.bars.length, this.plot);
-    else if (key === "PageDown") this.view.pan(-page, this.bars.length, this.plot);
-    else if (key === "Home") this.view.pan(Infinity, this.bars.length, this.plot);
-    else if (key === "End") this.latest();
-    else if (key === "+" || key === "=" || key === "ArrowUp") this.zoom(1.2);
-    else if (key === "-" || key === "ArrowDown") this.zoom(1 / 1.2);
-    else return false;
-    this.dirty = true;
-    return true;
+  protected start(index: number): number {
+    return this.bars.at(index, START);
   }
-  override dispose(): void {
-    this.disposed = true;
-    this.renderer?.dispose();
-    super.dispose();
+  override configure(params: MarketParams): void {
+    if (params.symbol !== this.params.symbol || params.interval !== this.params.interval)
+      this.bars.data = new Float64Array(0);
+    super.configure(params);
   }
-
   protected ask(): ViewRequest {
-    const { symbol, interval } = this.params;
-    return { kind: "graph", symbol, interval, epoch: this.bars.epoch, from: this.bars.lastStart };
+    const { symbol, interval, anchor } = this.params;
+    const { epoch, lastStart: from } = this.bars;
+    return { kind: "graph", symbol, interval, epoch, from, anchor };
   }
   protected read(body: Float64Array): void {
-    const { epoch } = this.bars;
-    const added = this.bars.receive(body);
-    // Une vue tournée vers le passé ne bouge pas quand une barre s'ajoute.
-    if (this.view.offset > 0 && epoch === this.bars.epoch) this.view.offset += added;
-    this.dirty = true;
-  }
-  protected override resized(): void {
-    const canvas = this.renderer && this.host.querySelector("canvas");
-    if (!canvas) return;
-    canvas.width = Math.round(this.width * this.scale);
-    canvas.height = Math.round(this.height * this.scale);
-  }
-
-  private get plot(): number {
-    return Math.max(10, this.width - AXIS);
-  }
-  private zoom(factor: number, x = this.plot): void {
-    this.view.scale(factor, x, this.bars.length, this.plot);
-  }
-  /** Peut changer pendant une attente. */
-  private alive(): boolean {
-    return !this.disposed;
-  }
-  private latest(): void {
-    this.view.offset = 0;
-    this.dirty = true;
-  }
-  private async connect(): Promise<void> {
-    if (!this.alive()) return;
-    this.renderer?.dispose();
-    this.renderer = null;
-    const lost = () => {
-      this.losses += 1;
-      // La carte met un instant à redevenir disponible.
-      setTimeout(() => void this.connect(), RETRY_MS);
-    };
-    const only = this.losses < 2 ? undefined : "WebGL2";
-    const renderer = await createRenderer(this.host, lost, only);
-    if (!this.alive()) {
-      renderer?.dispose();
-      return;
-    }
-    this.renderer = renderer;
-    this.events.onApi(renderer?.api ?? null);
-    this.resized();
-    this.dirty = true;
+    this.added(this.bars.receive(body));
   }
 
   protected paint(): void {
-    const { bars, batch, renderer, params } = this;
+    const { bars, batch, renderer, params, count } = this;
     if (!renderer) return;
     batch.clear();
     const info = instrument(params.symbol);
-    const count = bars.length;
     if (count === 0 || !info) {
       renderer.draw(batch, this.color("panel"));
       return;
@@ -181,35 +65,20 @@ export class ChartView extends Surface {
     high += margin;
     low -= margin;
     const y = (price: number) => ((high - price) / (high - low)) * (volumeTop - 6);
-    const price = (ticks: number) =>
-      formatNumber(ticks * info.priceStep, settings, info.priceDecimals);
-    const line = (x: number, top: number, width: number, height: number, alpha = 1) =>
-      batch.add(Math.round(x * s), Math.round(top * s), width, height, this.color("line", alpha));
 
-    // Grille et graduations
-    const step = niceStep(((high - low) / (volumeTop / 52)) * info.priceStep) / info.priceStep;
-    const labels: [number, string][] = [];
-    for (let p = Math.ceil(low / step) * step; p < high; p += step) {
-      line(0, y(p), plot * s, 1, 0.55);
-      labels.push([y(p), price(p)]);
-    }
+    const close = bars.at(count - 1, CLOSE);
+    const lastY = Math.min(volumeTop - 8, Math.max(8, y(close)));
     const spacing = count > 1 ? (bars.at(count - 1, START) - bars.at(0, START)) / (count - 1) : DAY;
-    const stepMs = timeStep((86 / this.view.zoom) * spacing);
-    const offset = zoneOffset(bars.at(last, START), settings);
-    for (let i = Math.max(1, first); i <= last; i++) {
-      const t = bars.at(i, START);
-      const before = bars.at(i - 1, START);
-      if (!crosses(before, t, stepMs, offset)) continue;
-      const x = this.view.x(i, count, plot);
-      line(x, 0, 1, bottom * s, 0.55);
-      const day = crosses(before, t, DAY, offset);
-      const text = formatTime(t, settings, day ? "day" : "minute");
-      const half = this.ctx.measureText(text).width / 2;
-      if (x - half > 0 && x + half < plot)
-        this.text(text, x, bottom + this.rowHeight / 2, day ? "text" : "muted", "center");
-    }
-    line(0, volumeTop, plot * s, 1);
-    line(0, bottom, this.width * s, 1);
+    this.timeAxis(
+      last + 1,
+      (i) => bars.at(i, START),
+      (i) => this.x(i),
+      bottom,
+      spacing / this.view.zoom,
+      first,
+    );
+    this.grid(info, { low, high }, volumeTop - 6);
+    this.rule(0, volumeTop, plot, 0, "line");
 
     // Chandeliers, mèches et volume, alignés sur les pixels de l'écran
     const wide = Math.max(1, Math.floor(this.view.zoom * s * 0.72));
@@ -218,7 +87,7 @@ export class ChartView extends Surface {
     const inks = { buy: this.color("buy"), sell: this.color("sell") };
     const soft = { buy: this.color("buy", 0.6), sell: this.color("sell", 0.6) };
     for (let i = first; i <= last; i++) {
-      const center = Math.round(this.view.x(i, count, plot) * s);
+      const center = Math.round(this.x(i) * s);
       const left = center - Math.floor(body / 2);
       if (left + body > plot * s) continue;
       const [o, c] = [bars.at(i, OPEN), bars.at(i, CLOSE)];
@@ -238,49 +107,72 @@ export class ChartView extends Surface {
         batch.add(left, base - sell - buy, body, buy, soft.buy);
       }
     }
+    this.averages(first, last, y, volumeTop - 6);
 
-    // Axe des prix
-    batch.add(Math.round(plot * s), 0, AXIS * s, bottom * s, this.color("panel"));
-    line(plot, 0, 1, bottom * s);
-    const close = bars.at(count - 1, CLOSE);
-    const lastY = Math.min(volumeTop - 8, Math.max(8, y(close)));
-    const lastInk = close >= bars.at(count - 1, OPEN) ? "buy" : "sell";
-    for (const [at, text] of labels)
-      if (at > 8 && at < volumeTop - 8 && Math.abs(at - lastY) > this.rowHeight)
-        this.text(text, this.width - 8, at, "muted", "right");
-    line(0, lastY, plot * s, 1);
-    this.tag(lastY, price(close), lastInk);
+    this.priceAxis(info, { low, high }, volumeTop - 6, [lastY]);
+    this.rule(0, lastY, plot, 0, "line");
+    if (params.levels) this.named(y, volumeTop - 6);
+    this.tag(lastY, this.price(close, info), close >= bars.at(count - 1, OPEN) ? "buy" : "sell");
 
-    // Curseur
-    const { cursor } = this;
-    const inside = cursor && cursor.x < plot && cursor.y < bottom;
-    const hovered = inside ? this.view.indexAt(cursor.x, count, plot) : count - 1;
-    const index = Math.max(0, Math.min(count - 1, hovered));
+    const { index, inside } = this.pointed(bottom);
     if (inside) {
-      const ink = this.color("muted", 0.8);
-      const x = Math.round(this.view.x(index, count, plot) * s);
-      batch.add(x, 0, 1, bottom * s, ink);
-      batch.add(0, Math.round(cursor.y * s), plot * s, 1, ink);
-      if (cursor.y < volumeTop - 6)
-        this.tag(cursor.y, price(high - (cursor.y / (volumeTop - 6)) * (high - low)), "raised");
+      this.cross(index, bottom);
+      const at = this.cursor!.y;
+      if (at < volumeTop - 6)
+        this.tag(at, this.price(high - (at / (volumeTop - 6)) * (high - low), info), "raised");
     }
     const quantity = (ticks: number) => formatQuantity(ticks * info.qtyStep, settings, 3);
     const at = (field: number) => bars.at(index, field);
+    const price = (field: number) => this.price(at(field), info);
+    const vwap = Number.isNaN(at(VWAP)) ? "" : `   VWAP ${price(VWAP)}`;
     this.events.onReadout(
-      `${formatTime(at(START), settings, "full")}   O ${price(at(OPEN))}   H ${price(at(HIGH))}` +
-        `   L ${price(at(LOW))}   C ${price(at(CLOSE))}   Vol ${quantity(at(BUY) + at(SELL))}` +
-        `   Δ ${quantity(at(BUY) - at(SELL))}`,
+      `${formatTime(at(START), settings, "full")}   O ${price(OPEN)}   H ${price(HIGH)}` +
+        `   L ${price(LOW)}   C ${price(CLOSE)}   Vol ${quantity(at(BUY) + at(SELL))}` +
+        `   Δ ${quantity(at(BUY) - at(SELL))}${vwap}`,
     );
     renderer.draw(batch, this.color("panel"));
   }
 
-  /** Étiquette de prix sur l'axe. */
-  private tag(y: number, text: string, ink: "buy" | "sell" | "raised"): void {
-    const s = this.scale;
-    const h = this.rowHeight;
-    const top = Math.round((y - h / 2) * s);
-    const x = Math.round((this.plot + 1) * s);
-    this.batch.add(x, top, AXIS * s, Math.round(h * s), this.color(ink));
-    this.text(text, this.width - 8, y, ink === "raised" ? "text" : "ground", "right");
+  /** VWAP, et ses bandes à un et deux écarts types quand toutes les transactions sont connues. */
+  private averages(first: number, last: number, y: (p: number) => number, height: number): void {
+    const { ctx, bars } = this;
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(0, 0, this.plot, height);
+    ctx.clip();
+    for (const n of [-2, -1, 1, 2, 0]) {
+      const points: [number, number][] = [];
+      for (let i = first; i <= last; i++) {
+        const value = bars.at(i, VWAP) + (n === 0 ? 0 : n * bars.at(i, SPREAD));
+        // Une remise à zéro n'est pas un mouvement : la ligne s'y interrompt.
+        const jump = this.restarts(i);
+        if (jump) points.push([this.x(i), NaN]);
+        points.push([this.x(i), y(value)]);
+      }
+      ctx.globalAlpha = n === 0 ? 1 : 0.45;
+      this.polyline(points, n === 0 ? "text" : "muted", n === 0 ? 1.5 : 1);
+    }
+    ctx.restore();
+  }
+  private restarts(i: number): boolean {
+    if (i === 0) return true;
+    const day = (n: number) => Math.floor(this.bars.at(n, START) / DAY);
+    const [before, now] = [day(i - 1), day(i)];
+    if (before === now) return false;
+    const { anchor } = this.params;
+    if (anchor === 1) return true;
+    // Le 1er janvier 1970 était un jeudi : les semaines commencent le lundi.
+    if (anchor === 2) return Math.floor((before + 3) / 7) !== Math.floor((now + 3) / 7);
+    const month = (d: number) => new Date(d * DAY).getUTCMonth();
+    return anchor === 3 && month(before) !== month(now);
+  }
+  private named(y: (p: number) => number, height: number): void {
+    const names = dictionary().flow.levels;
+    this.bars.levels.forEach((p, i) => {
+      const at = y(p);
+      if (!(at > 8 && at < height - 4)) return;
+      this.rule(0, at, this.plot, 0, "accent", 0.7);
+      this.text(names[i]!, 6, at - 7, "accent");
+    });
   }
 }

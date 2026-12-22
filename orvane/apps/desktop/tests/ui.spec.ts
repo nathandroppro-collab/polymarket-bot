@@ -43,8 +43,8 @@ test("une barre rouverte aussitôt garde la saisie", async ({ page }) => {
 
 test("une commande future ou inconnue s'explique sans ouvrir de panneau", async ({ page }) => {
   const before = await page.locator(".dv-tab").count();
-  await command(page, "XAUUSD FLOW");
-  await expect(alert(page)).toContainText("phase 2");
+  await command(page, "XAUUSD ASSISTANT");
+  await expect(alert(page)).toContainText("phase 10");
   await bar(page).fill("zzzz");
   await page.keyboard.press("Enter");
   await expect(alert(page)).toContainText("Aucune commande");
@@ -98,7 +98,7 @@ test("focus, déplacement et agrandissement au clavier", async ({ page }) => {
   await expect(page.locator(".dv-groupview")).toHaveCount(4);
   const width = async () => (await page.locator("[data-panel=DOM]").boundingBox())!.width;
   await page.keyboard.press("Alt+Enter");
-  await expect.poll(width).toBeGreaterThan(1400);
+  await expect.poll(width).toBeGreaterThan(1200);
   await page.keyboard.press("Alt+Enter");
   await expect.poll(width).toBeLessThan(1000);
 });

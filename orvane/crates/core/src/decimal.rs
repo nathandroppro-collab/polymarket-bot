@@ -34,6 +34,15 @@ impl Scale {
         }
     }
 
+    /// Échelle d'un prix multiplié par une quantité.
+    pub fn times(&self, other: &Self) -> Result<Self, ScaleError> {
+        let step = self.step.checked_mul(other.step);
+        Ok(Self {
+            step: step.ok_or(ScaleError::Overflow)?,
+            decimals: self.decimals + other.decimals,
+        })
+    }
+
     pub fn parse(&self, text: &str) -> Result<i64, ScaleError> {
         let value = units(text, self.decimals)?;
         if value % self.step == 0 {

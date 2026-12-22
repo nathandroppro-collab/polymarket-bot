@@ -2,23 +2,24 @@ import { DockviewReact, type DockviewTheme, type IDockviewPanelProps } from "doc
 import { useEffect, useState } from "react";
 import { backend } from "./backend";
 import { CommandBar } from "./CommandBar";
-import { activate, attachDock, retitlePanels } from "./dock";
+import { Menu } from "./Menu";
+import { activate, attachDock, openPanel, retitlePanels } from "./dock";
 import { formatTime, zoneLabel } from "./format";
 import { errorText } from "./i18n";
 import { listenKeyboard } from "./keyboard";
 import { SOURCE_NAME, useStatus, watchStatus } from "./market/status";
 import { MODULES } from "./modules";
 import { comboFor, displayCombo } from "./shortcuts";
-import { app, dictionary, dismiss, notify, useApp, useT } from "./state";
+import { app, dictionary, dismiss, notify, updateSettings, useApp, useT } from "./state";
 
 const THEME: DockviewTheme = { name: "orvane", className: "orvane-dock", gap: 1 };
 
 const PANELS = Object.fromEntries(
-  MODULES.map(({ code, Panel, market }) => [
+  MODULES.map(({ code, Panel, market, flush }) => [
     code,
     ({ api, params }: IDockviewPanelProps<Record<string, unknown>>) => (
       <div
-        className={market ? "panel flush" : "panel"}
+        className={market || flush ? "panel flush" : "panel"}
         data-panel={code}
         data-id={api.id}
         tabIndex={-1}
@@ -54,8 +55,20 @@ function Header() {
   const combo = useApp((s) => comboFor("commandBar", s.settings.shortcuts));
   const open = (id: number) =>
     activate(id).catch((e: unknown) => notify("action", errorText(dictionary(), e)));
+  const menu = useApp((s) => s.settings.menu);
   return (
     <header>
+      <button
+        className="menu-toggle"
+        aria-pressed={menu}
+        aria-label={t.menu.toggle}
+        title={t.menu.toggle}
+        onClick={() => updateSettings({ menu: !menu })}
+      >
+        <svg viewBox="0 0 14 12" aria-hidden="true">
+          <path d="M0 1h14M0 6h14M0 11h14" />
+        </svg>
+      </button>
       <Mark />
       <h1>Orvane</h1>
       <button className="command-open" onClick={() => app.set({ commandText: "" })}>
@@ -73,6 +86,14 @@ function Header() {
           </button>
         ))}
       </nav>
+      <button
+        className="menu-toggle"
+        aria-label={t.menu.newWorkspace}
+        title={t.menu.newWorkspace}
+        onClick={() => openPanel("ESPACES")}
+      >
+        +
+      </button>
     </header>
   );
 }
@@ -125,6 +146,7 @@ export function App() {
   const t = useT();
   const notices = useApp((s) => s.notices);
   const commandText = useApp((s) => s.commandText);
+  const menu = useApp((s) => s.settings.menu);
   useEffect(listenKeyboard, []);
   useEffect(watchStatus, []);
   useEffect(retitlePanels, [t]);
@@ -144,23 +166,26 @@ export function App() {
         </div>
       ))}
       <main>
-        <DockviewReact
-          theme={THEME}
-          components={PANELS}
-          watermarkComponent={Empty}
-          disableFloatingGroups
-          announcements={false}
-          dndStrategy="pointer"
-          onReady={({ api }) => {
-            attachDock(api);
-            // Deux images : la première est calculée, la seconde prouve qu'elle est affichée.
-            requestAnimationFrame(() =>
-              requestAnimationFrame(() => {
-                void backend.uptimeMs().then((startupMs) => app.set({ startupMs }));
-              }),
-            );
-          }}
-        />
+        {menu && <Menu />}
+        <div className="dock">
+          <DockviewReact
+            theme={THEME}
+            components={PANELS}
+            watermarkComponent={Empty}
+            disableFloatingGroups
+            announcements={false}
+            dndStrategy="pointer"
+            onReady={({ api }) => {
+              attachDock(api);
+              // Deux images : la première est calculée, la seconde prouve qu'elle est affichée.
+              requestAnimationFrame(() =>
+                requestAnimationFrame(() => {
+                  void backend.uptimeMs().then((startupMs) => app.set({ startupMs }));
+                }),
+              );
+            }}
+          />
+        </div>
       </main>
       <Status />
       {commandText !== null && <CommandBar initial={commandText} />}

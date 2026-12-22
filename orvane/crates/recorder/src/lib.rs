@@ -151,7 +151,7 @@ impl Recorder {
                     l.status.push(&[now_ns, kind, 0]);
                 }
             }
-            Event::Instruments(_) | Event::Bar(_) | Event::History(..) => {}
+            Event::Instruments(_) | Event::Bar(_) | Event::History(..) | Event::Backfill(..) => {}
         }
         Ok(rotate)
     }
@@ -204,6 +204,12 @@ fn levels(t: &mut Table, m: &Meta, first: u64, snapshot: bool, bids: &[Level], a
 /// Fichiers d'un type (« trades », « book », « status »), du plus ancien au plus récent.
 pub fn list(root: &Path, instrument: &Instrument, kind: &str) -> Result<Vec<PathBuf>, Error> {
     files::list(&files::instrument_dir(root, instrument), kind)
+}
+
+/// Heure de début inscrite dans le nom d'un fichier d'enregistrement.
+pub fn started_ns(path: &Path) -> Option<i64> {
+    let stem = path.file_stem()?.to_str()?;
+    stem.rsplit_once('-')?.1.parse().ok()
 }
 
 fn meta(i: &Instrument, exchange: i64, received: i64, sequence: i64) -> Meta {

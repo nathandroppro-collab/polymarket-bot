@@ -1,9 +1,22 @@
 import { formatNumber, formatQuantity } from "../format";
-import { app } from "../state";
+import { app, dictionary } from "../state";
 import { DOM_HEADER, ROW, type ViewData, type ViewRequest } from "./frame";
 import type { MarketParams } from "./instruments";
 import { instrument } from "./status";
-import { Surface } from "./surface";
+import { Surface, type Ink } from "./surface";
+
+const [BID, ASK, BOUGHT, SOLD, ADDED, REMOVED] = [0, 1, 2, 3, 4, 5];
+const WIDTHS = {
+  sold: 17,
+  bid: 20,
+  price: 22,
+  ask: 20,
+  bought: 17,
+  delta: 16,
+  removed: 16,
+  added: 16,
+};
+type Column = keyof typeof WIDTHS;
 
 export class DomView extends Surface {
   private body: Float64Array | null = null;
@@ -18,7 +31,7 @@ export class DomView extends Surface {
     private readonly events: {
       onManual(manual: boolean): void;
       /** Début du cumul des échanges. */
-      onSince(ms: number): void;
+      onSince(ms: number, complete: boolean): void;
     },
   ) {
     super(host, onView);
@@ -50,7 +63,7 @@ export class DomView extends Surface {
   }
 
   private get rows(): number {
-    return Math.max(1, Math.ceil(this.height / this.rowHeight));
+    return Math.max(1, Math.ceil(this.height / this.rowHeight) - 1);
   }
   private scroll(rows: number): void {
     const top = this.top ?? this.body?.[0];
@@ -66,7 +79,7 @@ export class DomView extends Surface {
   }
   protected read(body: Float64Array): void {
     this.body = body;
-    this.events.onSince(body[5]!);
+    this.events.onSince(body[5]!, body[6] === 1);
     // L'échelle reste fixe tant que le prix est dans la moitié centrale.
     const [top, step, bid] = [body[0]!, body[1]!, body[2]!];
     const row = (top - bid) / step;
@@ -79,53 +92,101 @@ export class DomView extends Surface {
     const { body, ctx, width, height, rowHeight } = this;
     if (!info || !body) return;
     const { settings } = app.get();
+    const t = dictionary();
     const count = (body.length - DOM_HEADER) / ROW;
     const [top, step, , , last] = body as unknown as [number, number, number, number, number];
     const cell = (row: number, field: number) => body[DOM_HEADER + row * ROW + field]!;
-    let most = 0;
-    for (let r = 0; r < count; r++) most = Math.max(most, cell(r, 0) || 0, cell(r, 1) || 0);
+    const most = [0, 0, 0, 0, 0, 0];
+    let mostDelta = 0;
+    for (let r = 0; r < count; r++) {
+      most.forEach((m, f) => (most[f] = Math.max(m, cell(r, f) || 0)));
+      mostDelta = Math.max(mostDelta, Math.abs(cell(r, BOUGHT) - cell(r, SOLD)));
+    }
+    const depth = Math.max(most[BID]!, most[ASK]!);
 
-    // Ventes échangées, achat au carnet, prix, vente au carnet, achats échangés
-    const edges = [0, 0.17, 0.39, 0.61, 0.83, 1].map((e) => Math.round(e * width));
+    // Colonnes ajoutées quand la largeur le permet
+    const names: Column[] = ["sold", "bid", "price", "ask", "bought"];
+    if (width >= 430) names.push("delta");
+    if (width >= 560) names.push("removed", "added");
+    const share = names.map((n) => WIDTHS[n]);
+    const total = share.reduce((a, b) => a + b);
     const digits = Math.min(3, info.qtyDecimals);
     const quantity = (q: number) => formatQuantity(q * info.qtyStep, settings, digits);
     const lastRow = Math.round((top - last) / step);
-    for (let r = 0; r < count; r++) {
-      const y = r * rowHeight;
-      const middle = y + rowHeight / 2;
-      const price = top - r * step;
-      if (r === lastRow) {
-        ctx.fillStyle = this.ink.raised;
-        ctx.fillRect(edges[2]!, y, edges[3]! - edges[2]!, rowHeight);
+    const label = {
+      sold: t.market.sold,
+      bid: t.market.bid,
+      price: t.market.price,
+      ask: t.market.ask,
+      bought: t.market.bought,
+      delta: t.flow.traded,
+      removed: t.flow.removed,
+      added: t.flow.added,
+    };
+
+    let left = 0;
+    names.forEach((name, k) => {
+      const right = left + (share[k]! / total) * width;
+      const w = right - left;
+      const bar = (y: number, part: number, ink: Ink, fromRight: boolean, alpha = 0.28) => {
+        const size = w * Math.min(1, part);
+        ctx.globalAlpha = alpha;
+        ctx.fillStyle = this.ink[ink];
+        ctx.fillRect(fromRight ? right - size : left, y, size, rowHeight - 1);
+        ctx.globalAlpha = 1;
+      };
+      this.text(label[name], left + w / 2, rowHeight / 2, "muted", "center");
+      for (let r = 0; r < count; r++) {
+        const y = (r + 1) * rowHeight;
+        const middle = y + rowHeight / 2;
+        const price = top - r * step;
+        const [bid, ask] = [cell(r, BID), cell(r, ASK)];
+        const [bought, sold] = [cell(r, BOUGHT), cell(r, SOLD)];
+        if (name === "price") {
+          if (r === lastRow) {
+            ctx.fillStyle = this.ink.raised;
+            ctx.fillRect(left, y, w, rowHeight);
+          }
+          const text = formatNumber(price * info.priceStep, settings, info.priceDecimals);
+          this.text(text, left + w / 2, middle, "text", "center");
+        } else if (name === "bid") {
+          // Au-delà de la profondeur envoyée par la bourse, la quantité est inconnue.
+          if (bid > 0) {
+            bar(y, bid / depth, "buy", true);
+            this.text(quantity(bid), right - 6, middle, "buy", "right");
+          } else if (Number.isNaN(bid) && (Number.isNaN(ask) || price < last))
+            this.text("?", right - 6, middle, "muted", "right");
+        } else if (name === "ask") {
+          if (ask > 0) {
+            bar(y, ask / depth, "sell", false);
+            this.text(quantity(ask), left + 6, middle, "sell");
+          } else if (Number.isNaN(ask) && (Number.isNaN(bid) || price > last))
+            this.text("?", left + 6, middle, "muted");
+        } else if (name === "sold" && sold > 0) {
+          bar(y, sold / most[SOLD]!, "sell", true, 0.16);
+          this.text(quantity(sold), right - 6, middle, "sell", "right");
+        } else if (name === "bought" && bought > 0) {
+          bar(y, bought / most[BOUGHT]!, "buy", false, 0.16);
+          this.text(quantity(bought), left + 6, middle, "buy");
+        } else if (name === "delta" && bought + sold > 0) {
+          const delta = bought - sold;
+          const ink = delta >= 0 ? "buy" : "sell";
+          bar(y, Math.abs(delta) / mostDelta, ink, false, 0.16);
+          this.text(quantity(delta), left + 6, middle, ink);
+        } else if (name === "removed" || name === "added") {
+          const field = name === "added" ? ADDED : REMOVED;
+          const q = cell(r, field);
+          if (q > 0) {
+            bar(y, q / Math.max(most[ADDED]!, most[REMOVED]!), "muted", false, 0.2);
+            this.text(`${name === "added" ? "+" : "−"}${quantity(q)}`, left + 6, middle, "muted");
+          }
+        }
       }
-      const [bid, ask, bought, sold] = [cell(r, 0), cell(r, 1), cell(r, 2), cell(r, 3)];
-      ctx.globalAlpha = 0.28;
-      if (bid > 0) {
-        const w = ((edges[2]! - edges[1]!) * bid) / most;
-        ctx.fillStyle = this.ink.buy;
-        ctx.fillRect(edges[2]! - w, y, w, rowHeight - 1);
-      }
-      if (ask > 0) {
-        const w = ((edges[4]! - edges[3]!) * ask) / most;
-        ctx.fillStyle = this.ink.sell;
-        ctx.fillRect(edges[3]!, y, w, rowHeight - 1);
-      }
-      ctx.globalAlpha = 1;
-      const priceText = formatNumber(price * info.priceStep, settings, info.priceDecimals);
-      this.text(priceText, (edges[2]! + edges[3]!) / 2, middle, "text", "center");
-      if (bid > 0) this.text(quantity(bid), edges[2]! - 6, middle, "buy", "right");
-      if (ask > 0) this.text(quantity(ask), edges[3]! + 6, middle, "sell");
-      // Au-delà de la profondeur envoyée par la bourse, la quantité est inconnue.
-      if (Number.isNaN(bid) && Number.isNaN(ask)) {
-        this.text("?", edges[2]! - 6, middle, "muted", "right");
-        this.text("?", edges[3]! + 6, middle, "muted");
-      } else if (Number.isNaN(bid) && price < last)
-        this.text("?", edges[2]! - 6, middle, "muted", "right");
-      else if (Number.isNaN(ask) && price > last) this.text("?", edges[3]! + 6, middle, "muted");
-      if (sold > 0) this.text(quantity(sold), edges[1]! - 6, middle, "sell", "right");
-      if (bought > 0) this.text(quantity(bought), edges[4]! + 6, middle, "buy");
-    }
+      ctx.fillStyle = this.ink.line;
+      if (k > 0) ctx.fillRect(Math.round(left), 0, 1, height);
+      left = right;
+    });
     ctx.fillStyle = this.ink.line;
-    for (const x of edges.slice(1, 5)) ctx.fillRect(x, 0, 1, height);
+    ctx.fillRect(0, rowHeight - 1, width, 1);
   }
 }

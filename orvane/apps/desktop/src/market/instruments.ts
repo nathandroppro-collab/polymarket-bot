@@ -1,3 +1,5 @@
+import { SPANS, type Span } from "./frame";
+
 export const INTERVALS = ["1m", "5m", "15m", "1h", "4h", "1d"] as const;
 export type Interval = (typeof INTERVALS)[number];
 
@@ -23,9 +25,51 @@ export interface MarketParams {
   group: number;
   /** Montant minimal affiché dans le tape, en monnaie de cotation. */
   minimum: number;
+  /** Départ du VWAP et du CVD : 0 aucun, 1 jour, 2 semaine, 3 mois ; au-delà, une heure fixe. */
+  anchor: number;
+  /** Niveaux de la veille et de la semaine précédente. */
+  levels: boolean;
+  /** Colonnes du footprint, quatre au plus. */
+  columns: readonly Column[];
+  /** Regroupement des prix du footprint, en ticks ; 0 : adapté au zoom. */
+  cells: number;
+  imbalance: (typeof IMBALANCES)[number];
+  ratio: number;
+  /** Montant minimal d'un déséquilibre ; -1 : volume moyen des cellules de la barre. */
+  least: number;
+  /** Déséquilibres voisins qui forment une suite. */
+  stack: number;
+  /** Part du volume dans la value area, en %. */
+  area: number;
+  /** Montant à partir duquel un ordre agressif est signalé. */
+  big: number;
+  stats: boolean;
+  span: Span;
+  profile: (typeof PROFILES)[number];
+  /** CVD détaillé par taille d'ordre. */
+  split: boolean;
+  scale: (typeof SCALES)[number];
+  contrast: number;
+  /** Exécutions simultanées réunies en un seul ordre. */
+  grouped: boolean;
+  sound: boolean;
 }
+export const COLUMNS = ["bidask", "delta", "volume", "percent", "trades", "profile"] as const;
+export type Column = (typeof COLUMNS)[number];
+export const MOST_COLUMNS = 4;
+export const IMBALANCES = ["diagonal", "horizontal", "off"] as const;
+export const PROFILES = ["volume", "delta", "bidask", "trades", "tpo"] as const;
+export const SCALES = ["log", "percentile", "linear"] as const;
 export const GROUPS = [1, 10, 100, 1000, 10_000] as const;
+export const CELLS = [0, 1, 10, 50, 100, 500, 1000, 5000, 10_000] as const;
 export const MINIMUMS = [0, 1000, 10_000, 100_000, 1_000_000] as const;
+export const LEAST = [-1, 0, 1000, 10_000, 50_000, 250_000] as const;
+export const RATIOS = [2, 3, 4, 5, 10] as const;
+export const STACKS = [2, 3, 4, 5] as const;
+export const AREAS = [60, 68, 70, 80] as const;
+/** Le moteur ne garde un par un que les ordres d'au moins 10 000. */
+export const BIGS = [10_000, 25_000, 50_000, 100_000, 250_000, 500_000, 1_000_000] as const;
+export const CONTRASTS = [0.6, 0.8, 1, 1.3, 1.7, 2.2] as const;
 export const LINKS = [0, 1, 2, 3] as const;
 
 const DEFAULTS: MarketParams = {
@@ -34,20 +78,64 @@ const DEFAULTS: MarketParams = {
   link: 0,
   group: 100,
   minimum: 0,
+  anchor: 1,
+  levels: false,
+  columns: ["bidask"],
+  cells: 0,
+  imbalance: "diagonal",
+  ratio: 3,
+  least: -1,
+  stack: 3,
+  area: 70,
+  big: 100_000,
+  stats: true,
+  span: "day",
+  profile: "volume",
+  split: false,
+  scale: "log",
+  contrast: 1,
+  grouped: false,
+  sound: false,
+};
+const CHOICES: { [K in keyof MarketParams]?: readonly MarketParams[K][] } = {
+  symbol: SYMBOL_LIST,
+  interval: INTERVALS,
+  link: LINKS,
+  group: GROUPS,
+  minimum: MINIMUMS,
+  levels: [true, false],
+  cells: CELLS,
+  imbalance: IMBALANCES,
+  ratio: RATIOS,
+  least: LEAST,
+  stack: STACKS,
+  area: AREAS,
+  big: BIGS,
+  stats: [true, false],
+  span: SPANS,
+  profile: PROFILES,
+  split: [true, false],
+  scale: SCALES,
+  contrast: CONTRASTS,
+  grouped: [true, false],
+  sound: [true, false],
 };
 
 /** Relit des réglages enregistrés : une valeur invalide reprend sa valeur d'origine. */
 export function parseParams(raw: unknown): MarketParams {
   const r = (typeof raw === "object" && raw !== null ? raw : {}) as Record<string, unknown>;
-  const pick = <T>(values: readonly T[], key: keyof MarketParams): T =>
-    values.find((v) => v === r[key]) ?? (DEFAULTS[key] as T);
-  return {
-    symbol: pick(SYMBOL_LIST, "symbol"),
-    interval: pick(INTERVALS, "interval"),
-    link: pick<number>(LINKS, "link"),
-    group: pick<number>(GROUPS, "group"),
-    minimum: pick<number>(MINIMUMS, "minimum"),
-  };
+  const params = { ...DEFAULTS };
+  for (const [key, values] of Object.entries(CHOICES)) {
+    const found = (values as readonly unknown[]).find((v) => v === r[key]);
+    if (found !== undefined) Object.assign(params, { [key]: found });
+  }
+  const { anchor, columns } = r;
+  if (Number.isSafeInteger(anchor) && (anchor as number) >= 0) params.anchor = anchor as number;
+  if (Array.isArray(columns)) {
+    const known = COLUMNS.filter((c) => columns.includes(c)).slice(0, MOST_COLUMNS);
+    if (known.length) params.columns = known;
+  }
+  return params;
 }
 
 /** « ETH 5m » → symbole et période. `null` si un mot n'est ni l'un ni l'autre. */

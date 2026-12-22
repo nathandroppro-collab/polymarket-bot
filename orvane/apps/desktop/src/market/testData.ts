@@ -4,7 +4,7 @@
  * permanence. L'application de bureau ne charge jamais ce fichier.
  */
 import { INTERVALS, SYMBOL_LIST } from "./instruments";
-import type { ViewRequest } from "./frame";
+import type { FlowRequest, GraphRequest, HeatRequest, OrdersRequest, ViewRequest } from "./frame";
 import type { MarketStatus } from "./status";
 
 const MINUTES = [1, 5, 15, 60, 240, 1440];
@@ -26,23 +26,186 @@ function priceAt(symbol: string, n: number): number {
 /** Une transaction toutes les 100 ms. */
 const tick = () => Math.floor(Date.now() / 100);
 
-function graph(v: Extract<ViewRequest, { kind: "graph" }>): number[] {
-  const step = MINUTES[INTERVALS.findIndex((i) => i === v.interval)]! * 60_000;
+const minutes = (interval: string) => MINUTES[INTERVALS.findIndex((i) => i === interval)]!;
+interface Bar {
+  start: number;
+  open: number;
+  high: number;
+  low: number;
+  close: number;
+  buy: number;
+  sell: number;
+}
+function bar(symbol: string, step: number, n: number): Bar {
+  const current = n === Math.floor(Date.now() / step);
+  const open = priceAt(symbol, n);
+  const close = current ? open + (tick() % 50) : priceAt(symbol, n + 1);
+  const wick = Math.round(base(symbol) * 0.0015 * noise(n + 0.5));
+  return {
+    start: n * step,
+    open,
+    high: Math.max(open, close) + wick,
+    low: Math.min(open, close) - wick,
+    close,
+    buy: Math.round(noise(n + 0.1) * 900_000),
+    sell: Math.round(noise(n + 0.2) * 900_000),
+  };
+}
+/** Barres demandées, avec le VWAP et le CVD du jour. */
+function bars(v: GraphRequest, more: (b: Bar, vwap: number, cvd: number) => number[]): number[] {
+  const step = minutes(v.interval) * 60_000;
   const current = Math.floor(Date.now() / step);
-  const all = v.epoch !== 1;
-  const out = [1, all ? 1 : 0];
+  const all = v.epoch !== v.anchor;
+  const out: number[] = [];
+  let [day, volume, notional, cvd] = [-1, 0, 0, 0];
   for (let n = current - COUNT + 1; n <= current; n++) {
-    if (!all && n * step < v.from) continue;
-    const open = priceAt(v.symbol, n);
-    const close = n === current ? priceAt(v.symbol, n) + (tick() % 50) : priceAt(v.symbol, n + 1);
-    const wick = Math.round(base(v.symbol) * 0.0015 * noise(n + 0.5));
-    const high = Math.max(open, close) + wick;
-    const low = Math.min(open, close) - wick;
-    const buy = Math.round(noise(n + 0.1) * 900_000);
-    const sell = Math.round(noise(n + 0.2) * 900_000);
-    out.push(n * step, open, high, low, close, buy, sell, 100);
+    const b = bar(v.symbol, step, n);
+    const today = Math.floor(b.start / 86_400_000);
+    if (today !== day) [day, volume, notional, cvd] = [today, 0, 0, 0];
+    volume += b.buy + b.sell;
+    notional += ((b.high + b.low + b.close) / 3) * (b.buy + b.sell);
+    cvd += b.buy - b.sell;
+    if (all || b.start >= v.from)
+      out.push(b.start, b.open, b.high, b.low, b.close, ...more(b, notional / volume, cvd));
   }
   return out;
+}
+const known = (v: GraphRequest) => [v.anchor, v.epoch === v.anchor ? 0 : 1];
+function graph(v: GraphRequest): number[] {
+  const p = base(v.symbol);
+  const levels = [1.012, 0.988, 0.996, 1, 1.018, 0.981, 1.006, 0.998].map((x) => Math.round(p * x));
+  const none = v.anchor === 0;
+  return [
+    ...known(v),
+    ...levels,
+    ...bars(v, (b, vwap) => [b.buy, b.sell, 100, none ? NaN : vwap, none ? NaN : p * 0.002]),
+  ];
+}
+function cvd(v: GraphRequest): number[] {
+  return [
+    ...known(v),
+    ...bars(v, (b, _, total) => {
+      const d = b.buy - b.sell;
+      const sizes = [0.15, 0.25, 0.35, 0.25].map((s) => Math.round(d * s));
+      return [d, total, Math.min(0, d) - 60_000, Math.max(0, d) + 60_000, ...sizes];
+    }),
+  ];
+}
+function orders(o: OrdersRequest, symbol: string): number[] {
+  const out: number[] = [];
+  const last = Math.floor(Date.now() / 20_000);
+  for (let n = last - 600; n <= last; n++) {
+    if (o.epoch === 1 && n < o.after) continue;
+    const amount = 60_000 + noise(n) ** 6 * 2_000_000;
+    if (amount < o.minimum) continue;
+    const ms = n * 20_000;
+    const b = bar(symbol, 60_000, Math.floor(ms / 60_000));
+    const from = Math.round(b.low + noise(n + 0.4) * (b.high - b.low));
+    const buy = noise(n + 0.6) > 0.5;
+    const to = noise(n + 0.8) > 0.6 ? from + (buy ? 300 : -300) : from;
+    out.push(n, ms, from, to, Math.round((amount / from) * 1e7), buy ? 1 : 0, n);
+  }
+  return [1, o.epoch === 1 ? 0 : 1, out.length / 7, ...out];
+}
+function flow(v: FlowRequest): number[] {
+  const step = minutes(v.interval) * 60_000;
+  const current = Math.floor(Date.now() / step);
+  const out: number[] = [];
+  let count = 0;
+  for (let n = Math.max(current - COUNT, Math.floor(v.from / step)); n <= current; n++) {
+    if (v.revision && n < current) continue;
+    const b = bar(v.symbol, step, n);
+    const first = Math.floor(b.low / v.group);
+    const cells = Math.floor(b.high / v.group) - first + 1;
+    const rows = Array.from({ length: cells }, (_, i) => {
+      const weight = Math.exp(-(((i / cells - 0.5) * 2.6) ** 2)) * 90_000;
+      return [noise(n * 7 + i), noise(n * 5 + i + 0.3)].map((x) => Math.round(weight * x * x));
+    });
+    const volumes = rows.map(([x, y]) => x! + y!);
+    const poc = volumes.indexOf(Math.max(...volumes));
+    const edge = Math.floor(cells / 4);
+    const marks = rows.map(([buy, sell], i) => {
+      const up = buy! > 3 * (rows[i - 1]?.[1] ?? Infinity);
+      const down = sell! > 3 * (rows[i + 1]?.[0] ?? Infinity);
+      const stack = n % 9 === 0 && i >= poc && i < poc + 3 ? 16 : 0;
+      return (up ? 1 : 0) + (down ? 2 : 0) + stack;
+    });
+    const delta = rows.reduce((sum, [x, y]) => sum + x! - y!, 0);
+    const flags = 1 + (n % 7 === 0 ? 2 : 0) + (n % 11 === 0 ? 4 : 0);
+    out.push(b.start, cells, flags, b.open, b.high, b.low, b.close);
+    out.push(Math.min(0, delta) - 40_000, Math.max(0, delta) + 40_000, delta * (n % 13));
+    out.push(b.start + 200, b.start + step - 300, poc);
+    out.push(Math.max(0, poc - edge), Math.min(cells - 1, poc + edge), first * v.group);
+    rows.forEach(([x, y], i) => out.push(x!, y!, 1 + ((x! + y!) % 40), marks[i]!));
+    count += 1;
+  }
+  return [tick(), start - 86_400_000, count, ...out, ...orders(v.orders, v.symbol)];
+}
+function profile(v: Extract<ViewRequest, { kind: "profile" }>): number[] {
+  const p = base(v.symbol);
+  const group = v.symbol === "BTCUSDT" ? 5000 : 200;
+  const rows = Math.min(v.rows, 160);
+  const low = Math.floor((p * 0.985) / group) * group;
+  const lines = Array.from({ length: rows }, (_, i) => {
+    const x = i / rows;
+    const shape = Math.exp(-(((x - 0.35) * 6) ** 2)) + 0.7 * Math.exp(-(((x - 0.72) * 8) ** 2));
+    const size = (shape + 0.05) * 3_000_000;
+    return [noise(i) * size, noise(i + 0.5) * size].map(Math.round);
+  });
+  const volumes = lines.map(([a, b]) => a! + b!);
+  const poc = volumes.indexOf(Math.max(...volumes));
+  const [from, to] = [Date.now() - 36_000_000, Date.now()];
+  const at = (i: number) => low + i * group;
+  const head = [group, from, to, 1, poc, Math.floor(poc * 0.6), Math.min(rows - 1, poc + 30)];
+  head.push(at(Math.floor(rows * 0.6)), at(Math.floor(rows * 0.3)));
+  head.push(at(rows * 0.45), group * 22, 30, low);
+  lines.forEach(([buy, sell], i) => {
+    const tpo = Math.ceil((volumes[i]! / volumes[poc]!) * 14);
+    head.push(buy!, sell!, 40 + i, tpo, i === poc ? 1 : i === Math.floor(rows * 0.55) ? -1 : 0);
+  });
+  return head;
+}
+function heat(v: HeatRequest): number[] {
+  const bin = v.symbol === "BTCUSDT" ? 100 : 10;
+  const step = v.step * 1000;
+  const since = start - 8 * 3_600_000;
+  const now = Date.now();
+  const middle = (ms: number) => {
+    const n = ms / 60_000;
+    const [a, b] = [priceAt(v.symbol, Math.floor(n)), priceAt(v.symbol, Math.floor(n) + 1)];
+    return a + (b - a) * (n - Math.floor(n));
+  };
+  /** Murs de liquidité qui apparaissent et disparaissent, plus un fond irrégulier. */
+  const size = (ms: number, price: number) => {
+    const row = Math.floor(price / v.group);
+    const wall = Math.floor(price / (bin * 40));
+    const life = Math.floor(ms / 900_000 + noise(wall) * 7);
+    const strong = noise(wall * 3 + life) > 0.8 && Math.floor(price / v.group) % 9 === 0 ? 30 : 0;
+    const far = Math.abs(price - middle(ms)) / base(v.symbol);
+    return (
+      (1 +
+        strong +
+        0.8 * noise(Math.floor(row / 4) + Math.floor(ms / 240_000)) +
+        0.3 * noise(row)) *
+      20_000 *
+      (1 + far * 60)
+    );
+  };
+  const lines = (ms: number) => {
+    const values = Float32Array.from({ length: v.rows }, (_, r) => size(ms, v.low + r * v.group));
+    return [...new Float64Array(values.buffer)];
+  };
+  const columns: number[] = [];
+  let count = 0;
+  const first = Math.max(Math.ceil(v.from / step), Math.ceil(since / step));
+  for (let n = first; n * step < Math.min(v.to, now) && count < 96; n++) {
+    const p = Math.round(middle(n * step));
+    columns.push(n * step, p - 1, p, 1, ...lines(n * step));
+    count += 1;
+  }
+  const p = Math.round(middle(now));
+  const head = [bin, v.group, v.low, v.rows, start - 3_600_000, since, 0, 420, p - 1, p, count];
+  return [...head, ...columns, ...lines(now), ...orders(v.orders, v.symbol)];
 }
 function tape(v: Extract<ViewRequest, { kind: "tape" }>): number[] {
   const out: number[] = [];
@@ -59,7 +222,7 @@ function dom(v: Extract<ViewRequest, { kind: "dom" }>): number[] {
   const ask = bid + 1;
   const floor = (p: number) => Math.floor(p / v.group) * v.group;
   const top = floor(v.top ?? bid + Math.floor(v.rows / 2) * v.group);
-  const out = [top, v.group, bid, ask, bid, start];
+  const out = [top, v.group, bid, ask, bid, start, 1];
   const beat = Math.floor(Date.now() / 200);
   for (let r = 0; r < v.rows; r++) {
     const price = top - r * v.group;
@@ -71,15 +234,35 @@ function dom(v: Extract<ViewRequest, { kind: "dom" }>): number[] {
       far ? NaN : price > bid ? size : 0,
       near ? Math.round(noise(price) * 90_000) : 0,
       near ? Math.round(noise(price + 0.5) * 90_000) : 0,
+      near ? Math.round(noise(price + beat) * 60_000) : 0,
+      near ? Math.round(noise(price - beat) * 60_000) : 0,
     );
   }
   return out;
 }
 
+function content(v: ViewRequest): number[] {
+  switch (v.kind) {
+    case "graph":
+      return graph(v);
+    case "cvd":
+      return cvd(v);
+    case "flow":
+      return flow(v);
+    case "profile":
+      return profile(v);
+    case "heat":
+      return heat(v);
+    case "tape":
+      return tape(v);
+    case "dom":
+      return dom(v);
+  }
+}
 export function frame(views: ViewRequest[]): Float64Array {
   const out: number[] = [Date.now(), Date.now()];
   for (const v of views) {
-    const body = v.kind === "graph" ? graph(v) : v.kind === "tape" ? tape(v) : dom(v);
+    const body = content(v);
     // Jamais « LIVE » : la qualité annoncée est « ESTIMÉ ».
     out.push(body.length + 3, 4, Date.now(), ...body);
   }

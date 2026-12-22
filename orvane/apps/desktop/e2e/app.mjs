@@ -25,6 +25,9 @@ const js = (...args) => app.js(...args);
 const keys = (...strokes) => app.keys(...strokes);
 const tabs = () => js(`[...document.querySelectorAll(".dv-tab")].map(t => t.textContent).sort()`);
 
+const legs = () =>
+  js(`document.querySelectorAll("[data-panel=STRAT] .scroll.fixed tbody tr").length`);
+
 async function until(what, check, ms = 15000) {
   const end = Date.now() + ms;
   let last;
@@ -142,6 +145,12 @@ try {
   await keys([["Control"], "w"]);
   const expected = ["Aide", ...MARKET, "Espaces de travail", "Sources de données"];
   await same("disposition modifiée", tabs, expected);
+  await command("strat");
+  await same("jambes d'origine", legs, 2);
+  await js(`([...document.querySelectorAll("[data-panel=STRAT] button")]
+    .find(b => b.textContent === "Ajouter une jambe").click(), true)`);
+  await same("jambe ajoutée", legs, 3);
+  await keys([["Control"], "w"]);
   await saved();
   await sleep(500);
   await capture("avant-arret");
@@ -162,6 +171,9 @@ try {
   );
   await same("thème restauré", () => js(`document.documentElement.dataset.theme`), "light");
   await capture("apres-arret");
+  await command("strat");
+  await same("document de l'utilisateur restauré", legs, 3);
+  await keys([["Control"], "w"]);
 
   console.log("3. Diagnostic");
   await command("diag");

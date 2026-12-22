@@ -43,16 +43,7 @@ function Panel({ id, params: raw }: PanelProps) {
       }
       action={(view) => manual && <button onClick={() => view.center()}>{t.market.center}</button>}
       heading={
-        <div className="heads dom-heads">
-          <span>{t.market.sold}</span>
-          <span>{t.market.bid}</span>
-          <span title={since ? t.market.since(formatTime(since, settings)) : undefined}>
-            {t.market.price}
-          </span>
-          <span>{t.market.ask}</span>
-          <span>{t.market.bought}</span>
-          <small>{since > 0 && t.market.since(formatTime(since, settings))}</small>
-        </div>
+        <p className="readout">{since > 0 && t.market.since(formatTime(since, settings))}</p>
       }
     />
   );

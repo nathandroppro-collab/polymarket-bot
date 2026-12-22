@@ -13,6 +13,7 @@ const INKS = [
   "accent",
   "buy",
   "sell",
+  "warn",
 ] as const;
 export type Ink = (typeof INKS)[number];
 
@@ -49,7 +50,8 @@ export abstract class Surface implements Subscriber {
   }
 
   protected abstract ask(): ViewRequest;
-  protected abstract read(body: Float64Array): void;
+  /** `updatedMs` : dernière donnée de la bourse contenue dans la réponse. */
+  protected abstract read(body: Float64Array, updatedMs: number): void;
   protected abstract paint(): void;
 
   request(): ViewRequest | null {
@@ -57,7 +59,7 @@ export abstract class Surface implements Subscriber {
   }
   receive(view: ViewData): void {
     this.onView(view);
-    if (view.quality !== "none") this.read(view.body);
+    if (view.quality !== "none") this.read(view.body, view.updatedMs);
   }
   draw(): void {
     if (!this.visible()) {
@@ -94,6 +96,24 @@ export abstract class Surface implements Subscriber {
     this.ctx.fillStyle = this.ink[ink];
     this.ctx.textAlign = align;
     this.ctx.fillText(text, x, y);
+  }
+
+  /** Ligne brisée ; `NaN` l'interrompt. */
+  protected polyline(points: readonly (readonly [number, number])[], ink: Ink, width = 1): void {
+    const { ctx } = this;
+    ctx.beginPath();
+    let down = false;
+    for (const [x, y] of points) {
+      if (Number.isNaN(y)) down = false;
+      else if (down) ctx.lineTo(x, y);
+      else {
+        ctx.moveTo(x, y);
+        down = true;
+      }
+    }
+    ctx.strokeStyle = this.ink[ink];
+    ctx.lineWidth = width;
+    ctx.stroke();
   }
 
   protected resized(): void {

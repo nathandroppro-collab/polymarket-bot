@@ -3,9 +3,54 @@
  * `crates/engine/src/frame.rs`.
  */
 export type ViewRequest =
-  | { kind: "graph"; symbol: string; interval: string; epoch: number; from: number }
+  | GraphRequest
+  | FlowRequest
+  | { kind: "profile"; symbol: string; span: Span; rows: number; area: number }
+  | HeatRequest
   | { kind: "tape"; symbol: string; after: number }
   | { kind: "dom"; symbol: string; rows: number; group: number; top: number | null };
+
+export interface GraphRequest {
+  kind: "graph" | "cvd";
+  symbol: string;
+  interval: string;
+  epoch: number;
+  from: number;
+  /** 0 aucune, 1 jour, 2 semaine, 3 mois ; au-delà, une heure fixe. */
+  anchor: number;
+}
+export interface FlowRequest {
+  kind: "flow";
+  symbol: string;
+  interval: string;
+  from: number;
+  to: number;
+  revision: number;
+  group: number;
+  ratio: number;
+  minimum: number;
+  stack: number;
+  area: number;
+  orders: OrdersRequest;
+}
+export interface HeatRequest {
+  kind: "heat";
+  symbol: string;
+  step: number;
+  group: number;
+  low: number;
+  rows: number;
+  from: number;
+  to: number;
+  orders: OrdersRequest;
+}
+export interface OrdersRequest {
+  epoch: number;
+  after: number;
+  minimum: number;
+}
+export const SPANS = ["hour", "hours4", "day", "yesterday", "week", "month"] as const;
+export type Span = (typeof SPANS)[number];
 
 export const QUALITIES = [
   "none",
@@ -45,48 +90,63 @@ export function parseFrame(numbers: Float64Array): Frame {
   return { oldestMs: numbers[1] ?? 0, views };
 }
 
-/** Champs d'une barre : début, ouverture, haut, bas, clôture, achats, ventes, transactions. */
-export const BAR = 8;
+/** Champs d'une barre : début, ouverture, haut, bas, clôture, achats, ventes, transactions, VWAP, écart type. */
+export const BAR = 10;
+/** Nombres entre l'en-tête et la première barre : niveaux de la veille et de la semaine précédente. */
+export const LEVELS = 8;
+/** Champs d'une barre de CVD : début, o, h, l, c, delta, CVD, delta le plus bas et le plus haut, delta par taille × 4. */
+export const CVD = 13;
 
 /** Barres connues de l'interface, complétées image après image. */
 export class Bars {
   epoch = -1;
   data = new Float64Array(0);
+  levels = new Float64Array(0);
+
+  constructor(
+    private readonly stride = BAR,
+    private readonly header = LEVELS,
+  ) {}
 
   get length(): number {
-    return this.data.length / BAR;
+    return this.data.length / this.stride;
   }
   get lastStart(): number {
-    return this.length ? this.data[this.data.length - BAR]! : 0;
+    return this.length ? this.data[this.data.length - this.stride]! : 0;
   }
   at(index: number, field: number): number {
-    return this.data[index * BAR + field]!;
+    return this.data[index * this.stride + field]!;
   }
-  /** Renvoie le nombre de barres ajoutées à la fin. */
+  /** Renvoie le nombre de barres plus récentes que la dernière déjà connue. */
   receive(body: Float64Array): number {
     if (body.length < 2) return 0;
     const before = this.length;
-    const incoming = body.subarray(2);
+    const last = this.lastStart;
+    const incoming = body.subarray(2 + this.header);
+    if (this.header) this.levels = body.slice(2, 2 + this.header);
     this.epoch = body[0]!;
     let keep = 0;
     if (body[1] === 0) {
       keep = before;
       while (keep > 0 && this.at(keep - 1, 0) >= (incoming[0] ?? Infinity)) keep -= 1;
     }
-    if (keep * BAR + incoming.length === this.data.length) {
-      this.data.set(incoming, keep * BAR);
+    const kept = keep * this.stride;
+    if (kept + incoming.length === this.data.length) {
+      this.data.set(incoming, kept);
     } else {
-      const next = new Float64Array(keep * BAR + incoming.length);
-      next.set(this.data.subarray(0, keep * BAR));
-      next.set(incoming, keep * BAR);
+      const next = new Float64Array(kept + incoming.length);
+      next.set(this.data.subarray(0, kept));
+      next.set(incoming, kept);
       this.data = next;
     }
-    return this.length - before;
+    let added = 0;
+    while (added < this.length && this.at(this.length - 1 - added, 0) > last) added += 1;
+    return added;
   }
 }
 
 /** Champs d'une transaction : numéro, heure, prix, quantité, achat. */
 export const TRADE = 5;
-/** Champs d'une ligne du carnet : achat, vente, achats échangés, ventes échangées. */
-export const ROW = 4;
-export const DOM_HEADER = 6;
+/** Champs d'une ligne du carnet : achat, vente, achats échangés, ventes échangées, ajouts, retraits. */
+export const ROW = 6;
+export const DOM_HEADER = 7;
