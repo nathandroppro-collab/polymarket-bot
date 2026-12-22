@@ -15,6 +15,7 @@ Seconde partie de la demande « plus comme Trade Sider, Bloomberg et Andra ». L
 - **`ENDETTEMENT`**, `IMMOBILIER`, `COMMERCE` : comparaison des pays.
 - **`PREVISIONS`** : marchés prédictifs, en lecture seule. **`SAISON`** : saisonnalité de 38 marchés.
 - **`GLOBE`** : la fiche d'un pays ne propose que les fonctions qui ont des chiffres pour lui.
+- **Pages prêtes** dans la barre du haut : Order flow, Options, Économie, Devises. Elles sont ajoutées une seule fois, se modifient et se suppriment comme les autres.
 
 ### Défauts trouvés et corrigés
 
@@ -24,6 +25,8 @@ Seconde partie de la demande « plus comme Trade Sider, Bloomberg et Andra ». L
 - Des réponses sans aucune offre s'affichaient à 50 % dans `PREVISIONS` : c'est la valeur par défaut de Polymarket, pas un avis. Elles sont écartées.
 - Dans l'explorateur de `MACRO`, une courbe d'inflation américaine passée au Japon devenait un taux directeur. L'indicateur suit maintenant le pays.
 - Des chiffres d'axe étaient à moitié cachés par les étiquettes de valeur.
+- Le modèle de page « Macro » n'ouvrait que des écrans en attente d'une source.
+- Dans un petit panneau, des graphiques étaient écrasés jusqu'à disparaître : 190 cas relevés à 1280 × 800 sur les cinq pages, aucun depuis. Le panneau défile.
 - **L'intégration continue a échoué sur `237f601`** : une nouvelle version de Rust, sortie entre-temps, ajoutait une règle. La version est maintenant fixée dans `rust-toolchain.toml`.
 
 ### Tests
@@ -32,7 +35,7 @@ Seconde partie de la demande « plus comme Trade Sider, Bloomberg et Andra ». L
 | ----------------------------- | ---------------------------------------------------------------------------------- |
 | Rust                          | 115 réussis, clippy sans avertissement                                             |
 | Unitaires TypeScript          | 242 réussis                                                                        |
-| Interface dans Chromium       | 64 réussis                                                                         |
+| Interface dans Chromium       | 65 réussis, dont toutes les pages prêtes à 1280 × 800                              |
 | Application installée, Linux  | réussi sur le marché réel ; premier affichage en 916 ms, moteur à 211 Mio          |
 | `orvane-web` dans Chromium    | réussi sur le marché réel ; neuf écrans de ce bloc lus à leur source, avec la date |
 | Modèle de récession           | recalculé hors de l'application sur les mêmes 756 mois : mêmes coefficients        |

@@ -241,14 +241,19 @@ export function Content(props: {
     case "facts":
       return (
         <dl className="figures">
-          {block.items.map((c, i) => (
-            <div key={c.label}>
-              <dt>{tr(c.label, language)}</dt>
-              <dd>
-                <Value kind={c.kind} cell={data?.type === "facts" ? data.values[i] : null} />
-              </dd>
-            </div>
-          ))}
+          {block.items.map((c, i) => {
+            const cell = data?.type === "facts" ? data.values[i] : null;
+            // Une phrase prend deux cases plutôt que quatre lignes.
+            const long = typeof cell === "string" && tr(cell, language).length > 18;
+            return (
+              <div key={c.label} className={long ? "long" : undefined}>
+                <dt>{tr(c.label, language)}</dt>
+                <dd>
+                  <Value kind={c.kind} cell={cell} />
+                </dd>
+              </div>
+            );
+          })}
         </dl>
       );
   }

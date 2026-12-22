@@ -480,6 +480,12 @@ export function Tree({
   );
 }
 
+/** Une graduation sur combien, pour que deux textes voisins ne se touchent pas. */
+function every([x, y]: [number, number], [nextX, nextY]: [number, number], width: number): number {
+  const [across, down] = [Math.abs(nextX - x), Math.abs(nextY - y)];
+  return [2, 3, 4, 6].find((n) => n * across >= width || n * down >= 13) ?? 8;
+}
+
 /** Nappe en perspective cavalière ; plus haut : plus dense. */
 export function Surface({
   block,
@@ -497,7 +503,9 @@ export function Surface({
   const [low, high] = known.length ? [Math.min(...known), Math.max(...known)] : [0, 1];
   // La teinte s'arrête au 95e centile : une seule pointe n'éteint pas le reste.
   const bright = [...known].sort((a, b) => a - b)[Math.floor(known.length * 0.95)] ?? high;
-  const size = Math.min(width * 0.62, height * 1.35);
+  // À droite, il reste la place d'une date.
+  const room = Math.max(60, (width * 0.53 - 62) * Math.SQRT2);
+  const size = Math.min(width * 0.62, room, height * 1.35);
   const place = (r: number, c: number, z: number): [number, number] => {
     const [a, b] = [c / (columns - 1) - 0.5, r / (rows - 1) - 0.5];
     const [sin, cos] = [Math.sin(turn), Math.cos(turn)];
@@ -557,7 +565,7 @@ export function Surface({
             />
           ))}
           {block.columns.map((c, k) => {
-            if (k % 2) return null;
+            if (k % every(place(rows - 1, 0, low), place(rows - 1, 1, low), 36)) return null;
             const [x, y] = place(rows - 1, k, low);
             return (
               <text key={c} x={x} y={y + 16} textAnchor="middle">
@@ -566,7 +574,7 @@ export function Surface({
             );
           })}
           {block.rows.map((name, i) => {
-            if (i % 2) return null;
+            if (i % every(place(0, columns - 1, low), place(1, columns - 1, low), 54)) return null;
             const [x, y] = place(i, columns - 1, low);
             return (
               <text key={name} x={x + 12} y={y + 4}>

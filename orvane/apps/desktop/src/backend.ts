@@ -6,10 +6,14 @@ import type { MarketStatus } from "./market/status";
 import type { Page, Query as StatisticsQuery } from "./macro/source";
 import type { Answers, Query } from "./options/source";
 
+/** Page jamais ouverte : le modèle qui la remplira. */
+export interface Unopened {
+  template: string;
+}
 export interface Workspace {
   id: number;
   name: string;
-  layout: SerializedDockview | null;
+  layout: SerializedDockview | Unopened | null;
   updatedAtMs: number;
 }
 export interface Loaded {
@@ -45,7 +49,7 @@ export interface Backend {
   saveDocument(key: string, value: unknown): Promise<void>;
   saveLayout(id: number, layout: SerializedDockview): Promise<number>;
   keepRejectedLayout(id: number, layout: unknown, reason: string): Promise<void>;
-  createWorkspace(name: string, layout: SerializedDockview | null): Promise<Workspace>;
+  createWorkspace(name: string, layout: Workspace["layout"]): Promise<Workspace>;
   renameWorkspace(id: number, name: string): Promise<void>;
   deleteWorkspace(id: number): Promise<void>;
   setActive(id: number): Promise<void>;

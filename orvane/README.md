@@ -35,6 +35,8 @@ Choisis une fonction dans le menu de gauche ou sur le globe, tape une commande n
 | `REGLAGES`               | Langue, thème, palette pour daltoniens, enregistrement et sa limite |
 | `AIDE`                   | Toutes les commandes et tous les raccourcis                         |
 
+La barre du haut propose cinq pages : Principal, Order flow, Options, Économie et Devises. Chacune se modifie ou se supprime ; `ESPACES` en crée d'autres, vides ou à partir d'un modèle.
+
 Les panneaux d'un même groupe de couleur changent de symbole ensemble. L'interface annonce toujours la qualité de la donnée, sa source et son heure ; sans connexion, elle affiche « Source non connectée » ou `INTERROMPU`.
 
 ### Sur le graphique et le footprint

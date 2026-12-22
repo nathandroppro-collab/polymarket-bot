@@ -236,8 +236,9 @@ const fr = {
     templates: {
       crypto: "Crypto",
       flow: "Order flow",
-      macro: "Macro",
       options: "Options",
+      macro: "Économie",
+      fx: "Devises",
       company: "Entreprises",
       desk: "Trading",
     },
@@ -746,8 +747,9 @@ const en: Dictionary = {
     templates: {
       crypto: "Crypto",
       flow: "Order flow",
-      macro: "Macro",
       options: "Options",
+      macro: "Economy",
+      fx: "Currencies",
       company: "Companies",
       desk: "Trading",
     },

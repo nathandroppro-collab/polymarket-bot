@@ -11,6 +11,16 @@ const open = async (page: Page, path = "/") => {
   await expect(page.locator(".dv-tab").first()).toBeVisible();
 };
 const panel = (page: Page, code: string) => page.locator(`[data-panel=${code}]`);
+/** Blocs visibles dont un graphique est écrasé, ou dont le contenu dépasse. */
+const crushed = () =>
+  [...document.querySelectorAll(".line > section, .column > section, .line > .column")]
+    .filter(
+      (s) =>
+        s.getBoundingClientRect().width > 0 &&
+        (s.scrollHeight - s.clientHeight > 2 ||
+          [...s.querySelectorAll(":scope > .plot")].some((q) => q.clientHeight < 90)),
+    )
+    .map((s) => s.querySelector("h3")?.textContent);
 
 const PARTS = 6;
 for (let part = 0; part < PARTS; part++)
@@ -117,6 +127,47 @@ test("les courbes de mêmes dates partagent leur repère", async ({ page }) => {
   await mood.first().hover();
   await expect(mood.nth(1).locator(".tip")).toBeVisible();
   await expect(plots).toHaveCount(0);
+});
+
+test("les pages prêtes ne montrent que des écrans qui marchent ; supprimée, une page ne revient pas", async ({
+  page,
+}) => {
+  test.setTimeout(90_000);
+  const errors: string[] = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  page.on("console", (m) => m.type() === "error" && errors.push(m.text()));
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await open(page, "/?donnees-de-test");
+  const nav = page.locator("nav button");
+  const names = ["Principal", "Order flow", "Options", "Économie", "Devises"];
+  await expect(nav).toHaveText(names);
+  const screens = page.locator("[data-panel]").filter({ visible: true });
+  for (const name of names) {
+    await nav.filter({ hasText: name }).click();
+    await expect(page.locator(".dv-tab").nth(5)).toBeVisible();
+    for (const tab of await page.locator(".dv-tab").all()) {
+      await tab.click();
+      await expect(screens.filter({ hasText: "Source non connectée" })).toHaveCount(0);
+      // Sur un petit écran, un panneau défile : ni graphique écrasé, ni bloc sur un autre.
+      await expect.poll(() => page.evaluate(crushed)).toEqual([]);
+    }
+  }
+  // Dans un quart d'écran, le titre d'un rendez-vous garde de quoi être lu.
+  await nav.filter({ hasText: "Économie" }).click();
+  await page.locator(".dv-tab", { hasText: "Calendrier économique" }).click();
+  const title = panel(page, "CAL").filter({ visible: true }).locator("td.wide").first();
+  expect((await title.boundingBox())!.width).toBeGreaterThan(150);
+
+  await command(page, "ESPACES");
+  const row = panel(page, "ESPACES").locator("tbody tr", { hasText: "Devises" });
+  await row.getByRole("button", { name: "Supprimer" }).click();
+  await page.getByRole("button", { name: "Confirmer la suppression" }).click();
+  await expect(nav).toHaveText(names.slice(0, 4));
+  await expect(page.locator("footer [data-save=saved]")).toBeVisible();
+  await page.reload();
+  await expect(page.locator(".dv-tab").first()).toBeVisible();
+  await expect(nav).toHaveText(names.slice(0, 4));
+  expect(errors).toEqual([]);
 });
 
 test("un modèle d'espace place ses panneaux", async ({ page }) => {

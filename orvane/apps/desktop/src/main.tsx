@@ -7,13 +7,15 @@ import { createRoot } from "react-dom/client";
 import { App } from "./App";
 import { backend } from "./backend";
 import { documentsSaved } from "./calc/useDocument";
-import { flush } from "./dock";
+import { flush, offerPages } from "./dock";
 import { settingsSaved, start, dictionary } from "./state";
 
 const root = document.getElementById("root")!;
 
 try {
-  start(await backend.load());
+  const loaded = await backend.load();
+  start(loaded);
+  await offerPages(loaded);
   await backend.beforeClose(async () => {
     await flush();
     await settingsSaved();

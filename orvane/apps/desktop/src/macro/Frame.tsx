@@ -80,7 +80,8 @@ function gather(sources: readonly Source[]) {
     if (!Number.isFinite(known.last)) known.last = null;
     known.receivedMs = known.receivedMs && s.receivedMs && Math.min(known.receivedMs, s.receivedMs);
   }
-  return [...byName];
+  // Une source en panne se voit sans défiler.
+  return [...byName].sort(([, a], [, b]) => Number(!!b.error) - Number(!!a.error));
 }
 export function Origins(props: { sources: readonly Source[]; estimated?: Text | undefined }) {
   const t = useT();

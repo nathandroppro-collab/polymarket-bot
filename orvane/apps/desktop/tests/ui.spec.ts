@@ -107,13 +107,14 @@ test("espaces : créer, dupliquer, renommer, supprimer, isoler les dispositions"
   page,
 }) => {
   const nav = page.locator("nav button");
+  const ready = ["Order flow", "Options", "Économie", "Devises"];
   await command(page, "ESPACE Or matin");
-  await expect(nav).toHaveText(["Principal", "Or matin"]);
+  await expect(nav).toHaveText(["Principal", ...ready, "Or matin"]);
   await tab(page, "Aide").click();
   await page.keyboard.press("Control+w");
   await nav.first().click();
   await expect(tab(page, "Aide")).toBeVisible();
-  await nav.nth(1).click();
+  await nav.last().click();
   await expect(tab(page, "Aide")).toHaveCount(0);
 
   await command(page, "ESPACES");
@@ -124,13 +125,13 @@ test("espaces : créer, dupliquer, renommer, supprimer, isoler les dispositions"
   await expect(alert(page)).toHaveText("Un espace porte déjà ce nom.");
   await page.locator("[data-panel=ESPACES] tbody input").fill("Macro");
   await page.keyboard.press("Enter");
-  await expect(nav).toHaveText(["Macro", "Or matin"]);
+  await expect(nav).toHaveText(["Macro", ...ready, "Or matin"]);
   await row("Or matin").getByRole("button", { name: "Dupliquer" }).click();
-  await expect(nav).toHaveText(["Macro", "Or matin", "Or matin (copie)"]);
+  await expect(nav).toHaveText(["Macro", ...ready, "Or matin", "Or matin (copie)"]);
   await expect(tab(page, "Aide")).toHaveCount(0);
   await row("Or matin (copie)").getByRole("button", { name: "Supprimer" }).click();
   await page.getByRole("button", { name: "Confirmer la suppression" }).click();
-  await expect(nav).toHaveText(["Macro", "Or matin"]);
+  await expect(nav).toHaveText(["Macro", ...ready, "Or matin"]);
 });
 
 test("réglages : langue, thème et raccourci persistent", async ({ page }) => {

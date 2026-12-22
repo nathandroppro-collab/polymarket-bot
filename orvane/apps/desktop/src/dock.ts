@@ -1,5 +1,5 @@
 import type { DockviewApi, IDockviewPanel, SerializedDockview } from "dockview-react";
-import { backend, type Workspace } from "./backend";
+import { backend, type Loaded, type Workspace } from "./backend";
 import { errorText } from "./i18n";
 import { MODULES, type ModuleCode } from "./modules";
 import { parseParams, SYMBOLS, type MarketParams } from "./market/instruments";
@@ -43,29 +43,31 @@ function show(w: Workspace): void {
   if (!dock) return;
   shownId = null;
   clearTimeout(timer);
-  if (w.layout) {
+  const layout = w.layout && !("template" in w.layout) ? w.layout : null;
+  if (layout) {
     try {
-      const unknown = Object.values(w.layout.panels).find(
+      const unknown = Object.values(layout.panels).find(
         (p) => !MODULES.some((m) => m.code === p.contentComponent),
       );
       if (unknown) throw new Error(`module inconnu : ${unknown.contentComponent ?? unknown.id}`);
-      dock.fromJSON(w.layout);
+      dock.fromJSON(layout);
     } catch (e) {
       const reason = e instanceof Error ? e.message : String(e);
       const t = dictionary();
-      backend.keepRejectedLayout(w.id, w.layout, reason).then(
+      backend.keepRejectedLayout(w.id, layout, reason).then(
         () => notify("layout", t.layoutRejected(w.name)),
         (err: unknown) => notify("layout", t.saveFailedDetail(errorText(t, err))),
       );
       showDefault();
     }
   } else {
-    showDefault();
+    const wanted = w.layout && "template" in w.layout ? w.layout.template : "";
+    showDefault(wanted in TEMPLATES ? (wanted as Template) : undefined);
   }
   retitlePanels();
   shownId = w.id;
-  lastSaved = w.layout ? JSON.stringify(dock.toJSON()) : "";
-  if (!w.layout) scheduleSave();
+  lastSaved = layout ? JSON.stringify(dock.toJSON()) : "";
+  if (!layout) scheduleSave();
 }
 
 type Side = "right" | "below";
@@ -99,15 +101,26 @@ export const TEMPLATES = {
   ],
   macro: [
     { code: "GLOBE" },
-    { code: "INDICES", by: ["GLOBE"] },
-    { code: "TAUX", by: ["GLOBE", "right"] },
-    { code: "DEPECHES", by: ["TAUX", "right"] },
+    { code: "BANQUES", by: ["GLOBE", "right"] },
+    { code: "TAUX", by: ["BANQUES"] },
+    { code: "PROBAS", by: ["BANQUES"] },
+    { code: "LIQUIDITE", by: ["BANQUES"] },
     { code: "CAL", by: ["GLOBE", "below"] },
-    { code: "MACRO", by: ["CAL"] },
-    { code: "MATIERES", by: ["TAUX", "below"] },
-    { code: "PROBAS", by: ["MATIERES"] },
-    { code: "CROISES", by: ["DEPECHES", "below"] },
-    { code: "HORLOGE", by: ["CROISES"] },
+    { code: "DISCOURS", by: ["CAL"] },
+    { code: "PREVISIONS", by: ["CAL"] },
+    { code: "MACRO", by: ["BANQUES", "below"] },
+    { code: "INFLATION", by: ["MACRO"] },
+    { code: "EMPLOI", by: ["MACRO"] },
+    { code: "RECESSION", by: ["MACRO"] },
+  ],
+  fx: [
+    { code: "FX" },
+    { code: "CROISES", by: ["FX"] },
+    { code: "FORCEFX", by: ["FX", "right"] },
+    { code: "SAISON", by: ["FORCEFX"] },
+    { code: "COT", by: ["FX", "below"] },
+    { code: "PORTAGE", by: ["FORCEFX", "below"] },
+    { code: "PARITES", by: ["PORTAGE"] },
   ],
   options: [
     { code: "OPTIONS" },
@@ -139,6 +152,27 @@ export const TEMPLATES = {
   ],
 } satisfies Record<string, Placed[]>;
 export type Template = keyof typeof TEMPLATES;
+
+/** Pages offertes à côté de la première. */
+const OFFERED: readonly Template[] = ["flow", "options", "macro", "fx"];
+const OFFER = "pages";
+/** Les ajoute une seule fois : supprimées, elles ne reviennent pas. */
+export async function offerPages({ workspaces }: Loaded): Promise<void> {
+  try {
+    if (await backend.loadDocument(OFFER)) return;
+    const names = dictionary().menu.templates;
+    const taken = new Set(workspaces.map((w) => w.name.toLowerCase()));
+    for (const template of OFFERED) {
+      if (taken.has(names[template].toLowerCase())) continue;
+      const page = await backend.createWorkspace(names[template], { template });
+      app.set((s) => ({ workspaces: [...s.workspaces, page] }));
+    }
+    await backend.saveDocument(OFFER, true);
+  } catch {
+    // Base en lecture seule, ou autre fenêtre plus rapide : la liste enregistrée fait foi.
+    app.set({ workspaces: (await backend.load()).workspaces });
+  }
+}
 
 function showDefault(template: Template = "crypto"): void {
   dock!.clear();
@@ -349,14 +383,10 @@ export function stepWorkspace(step: 1 | -1): Promise<void> {
 export async function createWorkspace(name: string, from?: number | Template): Promise<void> {
   await flush();
   const source = app.get().workspaces.find((w) => w.id === from);
-  const created = await backend.createWorkspace(name, source?.layout ?? null);
+  const layout = typeof from === "string" ? { template: from } : (source?.layout ?? null);
+  const created = await backend.createWorkspace(name, layout);
   app.set((s) => ({ workspaces: [...s.workspaces, created] }));
   await activate(created.id);
-  if (typeof from === "string") {
-    showDefault(from);
-    retitlePanels();
-    scheduleSave();
-  }
 }
 
 export async function renameWorkspace(id: number, name: string): Promise<void> {
