@@ -11,7 +11,7 @@ const CODES = {
 };
 
 export async function connect(binary, env) {
-  const driver = spawn("tauri-driver", [], { stdio: "inherit", env });
+  const driver = spawn("tauri-driver", [], { stdio: "inherit", env, detached: true });
   let session = null;
 
   async function call(method, path, body) {
@@ -52,7 +52,13 @@ export async function connect(binary, env) {
       session = null;
     },
     async stop() {
-      driver.kill();
+      // Tout le groupe : seul, tauri-driver laisse WebKitWebDriver derrière lui, et
+      // l'essai suivant se servirait de ce pilote et de son environnement.
+      try {
+        process.kill(-driver.pid, "SIGTERM");
+      } catch (e) {
+        if (e.code !== "ESRCH") throw e;
+      }
       await sleep(300);
     },
   };

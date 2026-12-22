@@ -213,7 +213,10 @@ try {
     for (const w of wanted) if (!files.includes(w)) throw new Error(`Enregistrement absent : ${w}`);
     console.log(`  ok  enregistrement écrit à la fermeture : ${files.length} fichiers`);
   }
+  // Une instance encore ouverte ferait quitter la suivante, et le pilote attendrait sans fin.
+  const third = await pid();
   await app.close();
+  await until("troisième processus arrêté", () => !alive(third));
 
   console.log("5. Sans réseau");
   await app.stop();
@@ -222,6 +225,8 @@ try {
   const nowhere = "http://127.0.0.1:9";
   app = await connect(binary, { ...env, HTTPS_PROXY: nowhere, https_proxy: nowhere });
   await open();
+  // Au départ, l'état est le même avec du réseau : il doit durer.
+  await sleep(5000);
   await same("la coupure est affichée", connection, "interrupted");
   await same("aucune donnée inventée", qualities, Array(2).fill("none non connectée"));
   await capture("sans-reseau");
