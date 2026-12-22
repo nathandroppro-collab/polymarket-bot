@@ -22,7 +22,6 @@ const MONTHS = "Jan;Fév|Feb;Mar;Avr|Apr;Mai|May;Juin|Jun;Juil|Jul;Août|Aug;Sep
 const YEARS = "2019;2020;2021;2022;2023;2024;2025";
 const TENORS = "1S|1W;1M;2M;3M;6M;9M;1A|1Y;2A|2Y;3A|3Y;5A|5Y";
 const MATURITIES = "3M;6M;1A|1Y;2A|2Y;3A|3Y;5A|5Y;7A|7Y;10A|10Y;20A|20Y;30A|30Y";
-const STRIKES = "−20 %;−15 %;−10 %;−5 %;0 %;+5 %;+10 %;+15 %;+20 %";
 const SECTORS =
   "Technologie|Technology;Santé|Health care;Finance|Financials;Consommation|Consumer;Industrie|Industrials;Énergie|Energy;Communication|Communication;Services publics|Utilities;Immobilier|Real estate;Matériaux|Materials";
 const COINS = "BTC;ETH;SOL;BNB;XRP;ADA;AVAX;LINK;DOGE;TON";
@@ -34,8 +33,6 @@ const FACTORS =
 const EQUITY = "Fournisseur de cours d'actions et d'indices|Equity and index price provider";
 const FUTURES =
   "Fournisseur de futures : Databento ou courtier|Futures provider: Databento or broker";
-const CHAINS =
-  "Chaînes d'options : Deribit (public), puis OPRA sous licence|Option chains: Deribit (public), then licensed OPRA";
 const EDGAR = "SEC EDGAR (public)";
 const STATS =
   "FRED, Eurostat, OCDE, Banque mondiale (publics)|FRED, Eurostat, OECD, World Bank (public)";
@@ -634,160 +631,6 @@ export const MORE_SCREENS: readonly Screen[] = [
 
   // Options
   screen(
-    "GRECS",
-    "VANNA CHARM DEX",
-    6,
-    CHAINS,
-    tab(
-      "Expositions|Exposures",
-      row(
-        1,
-        plot("Delta par strike, M$|Delta by strike, $M", "Calls;Puts", {
-          style: "bars",
-          x: STRIKES,
-          opposite: true,
-          around: 90,
-          digits: 0,
-        }),
-        plot("Vanna par strike, M$|Vanna by strike, $M", "Vanna", {
-          style: "bars",
-          x: STRIKES,
-          around: 30,
-        }),
-      ),
-      row(
-        1,
-        plot("Charm par strike, M$ par jour|Charm by strike, $M per day", "Charm", {
-          style: "bars",
-          x: STRIKES,
-          around: 20,
-        }),
-        matrix(
-          "Gamma par échéance et strike, M$|Gamma by expiry and strike, $M",
-          "0 j|0d;1 j|1d;7 j|7d;30 j|30d;90 j|90d",
-          STRIKES,
-          { around: 40, digits: 0 },
-        ),
-      ),
-    ),
-  ),
-  screen(
-    "SKEW",
-    "ASYMETRIE RISKREVERSAL",
-    6,
-    CHAINS,
-    tab(
-      "Asymétrie|Skew",
-      row(
-        1,
-        plot("Sourire par échéance|Smile by expiry", "7 j|7d;30 j|30d;90 j|90d", {
-          x: STRIKES,
-          around: 52,
-          unit: "%",
-        }),
-        plot("Risk reversal 25 delta|25-delta risk reversal", "30 j|30d;90 j|90d", {
-          around: 4,
-          digits: 1,
-          unit: "%",
-        }),
-      ),
-      row(
-        1,
-        table(
-          "Niveaux|Levels",
-          "Échéance|Expiry;ATM:r1@50;RR 25Δ:c1@3;Butterfly 25Δ:n1@2;Percentile un an|One-year percentile:part;30 jours|30 days:spark",
-          "7 j|7d;14 j|14d;30 j|30d;60 j|60d;90 j|90d;180 j|180d",
-        ),
-      ),
-    ),
-  ),
-  screen(
-    "REALISE",
-    "HVT CONE",
-    6,
-    "Historique des prix et chaînes d'options|Price history and option chains",
-    tab(
-      "Implicite et réalisée|Implied and realised",
-      row(
-        1,
-        plot("Volatilité à 30 jours|30-day volatility", "Implicite|Implied;Réalisée|Realised", {
-          around: 50,
-          unit: "%",
-        }),
-        plot(
-          "Cône de volatilité|Volatility cone",
-          "Maximum;Médiane|Median;Minimum;Actuelle|Current",
-          { x: "7 j;14 j;30 j;60 j;90 j;180 j", around: 55, unit: "%" },
-        ),
-      ),
-      row(
-        1,
-        plot(
-          "Prime de variance|Variance premium",
-          "Implicite moins réalisée|Implied minus realised",
-          { style: "bars", around: 6, unit: "%" },
-        ),
-      ),
-    ),
-  ),
-  screen(
-    "DOULEUR",
-    "MAXPAIN OI",
-    6,
-    CHAINS,
-    tab(
-      "Positions ouvertes|Open interest",
-      row(
-        3,
-        plot("Contrats par strike|Contracts by strike", "Calls;Puts", {
-          style: "bars",
-          x: STRIKES,
-          opposite: true,
-          around: 9000,
-          digits: 0,
-        }),
-      ),
-      row(
-        2,
-        table(
-          "Par échéance|By expiry",
-          "Échéance|Expiry:date;Calls:n0@40000;Puts:n0@30000;Put / call:n2@0.8;Douleur maximale|Max pain:n0@98000;Notionnel, Md$|Notional, $bn:n1@3",
-          9,
-        ),
-        plot("Valeur payée selon le prix final|Payout by settlement price", "Calls;Puts", {
-          x: STRIKES,
-          around: 60,
-        }),
-      ),
-    ),
-  ),
-  screen(
-    "DISTRIB",
-    "PROBABILITES DENSITE",
-    6,
-    CHAINS,
-    tab(
-      "Prix attendu|Expected price",
-      row(
-        3,
-        plot("Densité déduite des options|Density implied by options", "30 j|30d;90 j|90d", {
-          x: STRIKES,
-          around: 12,
-          digits: 1,
-          unit: "%",
-        }),
-      ),
-      row(
-        2,
-        table(
-          "Probabilités|Probabilities",
-          "Échéance|Expiry;Sous −10 %|Below −10%:part;Entre ±5 %|Within ±5%:part;Au-dessus de +10 %|Above +10%:part;Mouvement attendu|Expected move:r1@8",
-          "7 j|7d;30 j|30d;60 j|60d;90 j|90d;180 j|180d",
-        ),
-      ),
-    ),
-  ),
-  screen(
     "VIX",
     "VOLINDEX MOVE",
     7,
@@ -813,23 +656,6 @@ export const MORE_SCREENS: readonly Screen[] = [
           "VIX et volatilité réalisée|VIX and realised volatility",
           "VIX;Réalisée 20 j|20-day realised",
           { around: 17 },
-        ),
-      ),
-    ),
-  ),
-  screen(
-    "OPTSCAN",
-    "OSCH",
-    6,
-    CHAINS,
-    tab(
-      "Filtre|Screen",
-      row(
-        1,
-        table(
-          "Contrats|Contracts",
-          "Contrat|Contract:t@Contrat A,Contrat B;Échéance|Expiry:date;Volume:n0@9000;Position ouverte|Open interest:n0@14000;Volume / OI:n1@1;IV:r1@50;Rang IV|IV rank:part;Delta:c2@0.5;Écart|Spread:r1@3;Rendement annualisé|Annualised yield:r1@14",
-          24,
         ),
       ),
     ),

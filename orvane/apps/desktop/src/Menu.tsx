@@ -1,16 +1,40 @@
 import { useState } from "react";
 import { score } from "./commands/search";
 import { openPanel } from "./dock";
-import { GROUPS, MODULES, type GroupId, type ModuleCode } from "./modules";
+import { GROUPS, type GroupId } from "./groups";
+import { MODULES, type ModuleCode } from "./modules";
 import { updateSettings, useApp, useT } from "./state";
 
 const IDS = Object.keys(GROUPS) as GroupId[];
+
+/** Ouvre une fonction. Un point creux : sa source n'est pas encore branchée. */
+export function FunctionButton(props: { code: ModuleCode; onOpen?: () => void }) {
+  const t = useT();
+  const shown = useApp((s) => s.shown);
+  const { code, onOpen } = props;
+  const waiting = MODULES.find((m) => m.code === code)?.waiting;
+  return (
+    <button
+      className={waiting ? "function waiting" : "function"}
+      title={`${code}${waiting ? ` · ${t.market.notConnected}` : ""}`}
+      data-shown={shown.codes.includes(code)}
+      aria-current={shown.active === code ? "true" : undefined}
+      onClick={() => {
+        openPanel(code);
+        onOpen?.();
+      }}
+    >
+      <i aria-hidden="true" />
+      <span>{t.title[code]}</span>
+      <kbd>{code}</kbd>
+    </button>
+  );
+}
 
 /** Toutes les fonctions, par rubrique, toujours à l'écran. Un point creux : la source n'est pas encore branchée. */
 export function Menu() {
   const t = useT();
   const folded = useApp((s) => s.settings.folded);
-  const shown = useApp((s) => s.shown);
   const [query, setQuery] = useState("");
   const wanted = query.trim();
   const found = wanted
@@ -19,27 +43,9 @@ export function Menu() {
         .sort((a, b) => b.rank - a.rank)
         .map((f) => f.m.code)
     : null;
-  const open = (code: ModuleCode) => {
-    openPanel(code);
-    setQuery("");
-  };
-  const line = (code: ModuleCode) => {
-    const waiting = MODULES.find((m) => m.code === code)?.waiting;
-    return (
-      <button
-        key={code}
-        className={waiting ? "function waiting" : "function"}
-        title={`${code}${waiting ? ` · ${t.market.notConnected}` : ""}`}
-        data-shown={shown.codes.includes(code)}
-        aria-current={shown.active === code ? "true" : undefined}
-        onClick={() => open(code)}
-      >
-        <i aria-hidden="true" />
-        <span>{t.title[code]}</span>
-        <kbd>{code}</kbd>
-      </button>
-    );
-  };
+  const line = (code: ModuleCode) => (
+    <FunctionButton key={code} code={code} onOpen={() => setQuery("")} />
+  );
   const all = folded.length === 0;
   return (
     <aside className="menu" aria-label={t.menu.title}>
@@ -51,8 +57,10 @@ export function Menu() {
           aria-label={t.menu.filter}
           onChange={(e) => setQuery(e.target.value)}
           onKeyDown={(e) => {
-            if (e.key === "Enter" && found?.[0]) open(found[0]);
-            else if (e.key === "Escape") setQuery("");
+            if (e.key === "Enter" && found?.[0]) {
+              openPanel(found[0]);
+              setQuery("");
+            } else if (e.key === "Escape") setQuery("");
           }}
         />
         <button

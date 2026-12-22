@@ -183,7 +183,9 @@ test("un échec d'enregistrement est signalé", async ({ page }) => {
 });
 
 test("tout panneau vide propose la frappe", async ({ page }) => {
-  for (let i = 0; i < 8; i += 1) await command(page, "FERMER");
+  // La disposition de départ s'enrichit : fermer autant de panneaux qu'elle en ouvre.
+  const count = await page.locator(".dv-tab").count();
+  for (let i = 0; i < count; i += 1) await command(page, "FERMER");
   await expect(page.getByRole("heading", { name: "Espace vide" })).toBeVisible();
   await page.keyboard.type("aide");
   await page.keyboard.press("Enter");

@@ -27,7 +27,7 @@ export function Plot({
   data,
 }: {
   block: PlotBlock;
-  data: { x: string[]; values: (number | null)[][] } | null;
+  data: { x: string[]; values: (number | null)[][]; marks?: [number, string][] } | null;
 }) {
   const { ref, width, height } = useSize<HTMLDivElement>();
   const settings = useApp((s) => s.settings);
@@ -175,6 +175,18 @@ export function Plot({
             {low < 0 && high > 0 && (
               <line x1={LEFT} x2={LEFT + w} y1={y(0)} y2={y(0)} className="zero" />
             )}
+            {data?.marks?.map(([i, name], k) => (
+              <g key={name} className="aim">
+                <line x1={px(i)} x2={px(i)} y1={TOP} y2={TOP + h} />
+                <text
+                  x={px(i) + (px(i) > width * 0.75 ? -4 : 4)}
+                  y={TOP + 10 + k * 13}
+                  textAnchor={px(i) > width * 0.75 ? "end" : "start"}
+                >
+                  {tr(name, settings.language)}
+                </text>
+              </g>
+            ))}
             {at !== null && <line x1={px(at)} x2={px(at)} y1={TOP} y2={TOP + h} className="zero" />}
           </svg>
         )}
@@ -383,7 +395,9 @@ export function Matrix({ block, data }: { block: MatrixBlock; data: (number | nu
                     className="num"
                     style={typeof v === "number" ? { background: fill(v) } : undefined}
                   >
-                    {typeof v === "number" ? formatNumber(v, settings, block.digits) : "–"}
+                    {typeof v === "number"
+                      ? formatNumber(Number(v.toFixed(block.digits)) || 0, settings, block.digits)
+                      : "–"}
                   </td>
                 );
               })}
@@ -448,22 +462,30 @@ export function Tree({
 }
 
 /** Nappe en perspective cavalière ; plus haut : plus dense. */
-export function Surface({ block, values }: { block: SurfaceBlock; values: number[][] | null }) {
+export function Surface({
+  block,
+  values,
+}: {
+  block: SurfaceBlock;
+  values: (number | null)[][] | null;
+}) {
   const { ref, width, height } = useSize<HTMLDivElement>();
   const settings = useApp((s) => s.settings);
   const { language } = settings;
   const [turn, setTurn] = useState(0.55);
   const [rows, columns] = [block.rows.length, block.columns.length];
-  const known = (values ?? []).flat();
+  const known = (values ?? []).flat().filter((v): v is number => v !== null);
   const [low, high] = known.length ? [Math.min(...known), Math.max(...known)] : [0, 1];
-  const size = Math.min(width * 0.62, height * 1.05);
+  // La teinte s'arrête au 95e centile : une seule pointe n'éteint pas le reste.
+  const bright = [...known].sort((a, b) => a - b)[Math.floor(known.length * 0.95)] ?? high;
+  const size = Math.min(width * 0.7, height * 1.35);
   const place = (r: number, c: number, z: number): [number, number] => {
     const [a, b] = [c / (columns - 1) - 0.5, r / (rows - 1) - 0.5];
     const [sin, cos] = [Math.sin(turn), Math.cos(turn)];
     const across = a * cos - b * sin;
     const deep = a * sin + b * cos;
-    const up = ((z - low) / (high - low || 1)) * height * 0.3;
-    return [width / 2 + across * size, height * 0.6 + deep * size * 0.42 - up];
+    const up = ((z - low) / (high - low || 1)) * height * 0.36;
+    return [width * 0.47 + across * size, height * 0.62 + deep * size * 0.42 - up];
   };
   const z = (r: number, c: number) => values?.[r]?.[c] ?? low;
   const tiles: { key: string; depth: number; points: string; level: number }[] = [];
@@ -475,6 +497,8 @@ export function Surface({ block, values }: { block: SurfaceBlock; values: number
         [r + 1, c + 1],
         [r + 1, c],
       ] as const;
+      // Un coin sans cotation : la facette reste vide plutôt que devinée.
+      if (values && corners.some(([i, k]) => (values[i]?.[k] ?? null) === null)) continue;
       const mean = corners.reduce((n, [i, k]) => n + z(i, k), 0) / 4;
       tiles.push({
         key: `${r}-${c}`,
@@ -486,7 +510,7 @@ export function Surface({ block, values }: { block: SurfaceBlock; values: number
               .join(","),
           )
           .join(" "),
-        level: (mean - low) / (high - low || 1),
+        level: Math.min(1, (mean - low) / (bright - low || 1)),
       });
     }
   tiles.sort((a, b) => a.depth - b.depth);
@@ -508,7 +532,7 @@ export function Surface({ block, values }: { block: SurfaceBlock; values: number
               className="tile"
               fill={
                 values
-                  ? `color-mix(in srgb, var(--s1) ${Math.round(12 + q.level * 78)}%, var(--panel))`
+                  ? `color-mix(in srgb, var(--s1) ${Math.round(16 + q.level * 80)}%, var(--panel))`
                   : "none"
               }
             />
@@ -526,7 +550,7 @@ export function Surface({ block, values }: { block: SurfaceBlock; values: number
             if (i % 2) return null;
             const [x, y] = place(i, columns - 1, low);
             return (
-              <text key={name} x={x + 8} y={y + 10}>
+              <text key={name} x={x + 12} y={y + 4}>
                 {tr(name, language)}
               </text>
             );

@@ -79,6 +79,7 @@ interface Placed {
 export const TEMPLATES = {
   crypto: [
     { code: "GRAPH", params: { link: 1 } },
+    { code: "GLOBE", by: ["GRAPH"] },
     { code: "DOM", by: ["GRAPH", "right"], params: { link: 1 } },
     { code: "TAPE", by: ["DOM", "right"], params: { link: 1 } },
     { code: "HEAT", by: ["GRAPH", "below"], params: { link: 1 } },
@@ -96,10 +97,11 @@ export const TEMPLATES = {
     { code: "TAPE", by: ["DOM", "below"], params: { link: 1, grouped: true } },
   ],
   macro: [
-    { code: "INDICES" },
-    { code: "TAUX", by: ["INDICES", "right"] },
+    { code: "GLOBE" },
+    { code: "INDICES", by: ["GLOBE"] },
+    { code: "TAUX", by: ["GLOBE", "right"] },
     { code: "DEPECHES", by: ["TAUX", "right"] },
-    { code: "CAL", by: ["INDICES", "below"] },
+    { code: "CAL", by: ["GLOBE", "below"] },
     { code: "MACRO", by: ["CAL"] },
     { code: "MATIERES", by: ["TAUX", "below"] },
     { code: "PROBAS", by: ["MATIERES"] },
@@ -203,6 +205,12 @@ export function updatePanel(id: string, change: Partial<MarketParams>): void {
   }
   for (const [p, params] of targets) p.api.updateParameters({ ...params });
   retitlePanels();
+  scheduleSave();
+}
+
+/** Réglages d'un panneau sans instrument, enregistrés avec la disposition. */
+export function saveParams(id: string, params: object): void {
+  dock?.getPanel(id)?.api.updateParameters({ ...params });
   scheduleSave();
 }
 

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { backend } from "../backend";
 import { formatNumber, formatTime } from "../format";
 import { useApp, useT } from "../state";
@@ -11,6 +11,7 @@ import {
   type Kind,
   type Screen,
   type TableBlock,
+  type Text,
 } from "./model";
 
 type Sampler = (code: string, block: Block) => BlockData;
@@ -55,7 +56,7 @@ function Value({ kind, cell }: { kind: Kind; cell: Cell | undefined }) {
         </span>
       );
     case "date":
-      return formatTime(cell, settings, "day");
+      return formatTime(cell, settings, "date");
     case "time":
       return formatTime(cell, settings);
     case "number":
@@ -173,7 +174,7 @@ function News({ items }: { items: Extract<BlockData, { type: "news" }>["items"] 
   );
 }
 
-function Content({ block, data }: { block: Block; data: BlockData | null }) {
+export function Content({ block, data }: { block: Block; data: BlockData | null }) {
   const language = useApp((s) => s.settings.language);
   switch (block.type) {
     case "table":
@@ -204,6 +205,28 @@ function Content({ block, data }: { block: Block; data: BlockData | null }) {
         </dl>
       );
   }
+}
+
+/** Une rangée de blocs ; `fixed` : pas plus haute que son contenu. */
+export function Line(props: { weight?: number; fixed?: boolean; children: ReactNode }) {
+  return (
+    <div
+      {...(props.fixed
+        ? { className: "line fixed" }
+        : { className: "line", style: { flexGrow: props.weight ?? 1 } })}
+    >
+      {props.children}
+    </div>
+  );
+}
+export function Section(props: { title: Text; width?: number; children: ReactNode }) {
+  const language = useApp((s) => s.settings.language);
+  return (
+    <section style={{ flexGrow: props.width ?? 1 }}>
+      <h3>{tr(props.title, language)}</h3>
+      {props.children}
+    </section>
+  );
 }
 
 export function ScreenPanel({ screen }: { screen: Screen }) {
@@ -255,19 +278,13 @@ export function ScreenPanel({ screen }: { screen: Screen }) {
       </p>
       <div className="blocks">
         {blocks.map((r, i) => (
-          <div
-            key={i}
-            {...(r.blocks.every((b) => b.block.type === "facts")
-              ? { className: "line fixed" }
-              : { className: "line", style: { flexGrow: r.weight } })}
-          >
+          <Line key={i} weight={r.weight} fixed={r.blocks.every((b) => b.block.type === "facts")}>
             {r.blocks.map(({ block, width, data }, k) => (
-              <section key={k} style={{ flexGrow: width }}>
-                <h3>{tr(block.title, language)}</h3>
+              <Section key={k} title={block.title} width={width}>
                 <Content block={block} data={data} />
-              </section>
+              </Section>
             ))}
-          </div>
+          </Line>
         ))}
       </div>
     </div>

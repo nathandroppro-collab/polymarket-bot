@@ -1,5 +1,6 @@
 /** Noms « français|anglais » des fonctions ajoutées au premier catalogue. */
 export const MORE_TITLES = {
+  GLOBE: "Globe|Globe",
   INDICES: "Indices mondiaux|World indices",
   ACTIFS: "Plus fortes variations|Top movers",
   COMPARE: "Comparer des actifs|Compare assets",

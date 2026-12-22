@@ -1,6 +1,6 @@
 use std::sync::MutexGuard;
 
-use orvane_engine::{Recording, Status, View};
+use orvane_engine::{Answer, Query, Recording, Status, View};
 use orvane_storage::{State as StoredState, Store, Workspace};
 use serde::Serialize;
 use serde_json::Value;
@@ -60,6 +60,12 @@ pub async fn market_frame(app: State<'_, App>, views: Vec<View>) -> Reply<Respon
 #[tauri::command]
 pub async fn market_status(app: State<'_, App>) -> Reply<Status> {
     Ok(app.engine.status())
+}
+
+/// Options, demandées à leur source seulement quand un écran est ouvert.
+#[tauri::command]
+pub async fn options(app: State<'_, App>, query: Query) -> Reply<Answer> {
+    Ok(app.engine.options(query).await)
 }
 
 #[tauri::command]

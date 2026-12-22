@@ -68,6 +68,7 @@ fn main() {
             commands::set_active_workspace,
             commands::market_frame,
             commands::market_status,
+            commands::options,
             commands::diagnostics,
             commands::uptime_ms,
             commands::channel_benchmark,

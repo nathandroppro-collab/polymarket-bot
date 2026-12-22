@@ -3,6 +3,7 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 import type { SerializedDockview } from "dockview-react";
 import type { ViewRequest } from "./market/frame";
 import type { MarketStatus } from "./market/status";
+import type { Answers, Query } from "./options/source";
 
 export interface Workspace {
   id: number;
@@ -34,6 +35,8 @@ export interface Backend {
   desktop: boolean;
   /** Données fabriquées pour les tests de l'interface, jamais dans l'application. */
   testData: boolean;
+  /** Un moteur lit les sources. */
+  engine: boolean;
   load(): Promise<Loaded>;
   saveSettings(settings: unknown): Promise<void>;
   /** Document de l'utilisateur ; `null` s'il n'existe pas encore. */
@@ -50,6 +53,8 @@ export interface Backend {
   /** `null` : aucun moteur. */
   marketFrame(views: ViewRequest[]): Promise<Float64Array | null>;
   marketStatus(): Promise<MarketStatus | null>;
+  /** Options de Deribit ; `null` : aucun moteur. */
+  options(query: Query): Promise<Answers[keyof Answers] | null>;
   channelBenchmark(blocks: number, blockBytes: number): Promise<ChannelResult | null>;
   toggleFullscreen(): Promise<void>;
   beforeClose(flush: () => Promise<void>): Promise<void>;
@@ -58,6 +63,7 @@ export interface Backend {
 const desktop: Backend = {
   desktop: true,
   testData: false,
+  engine: true,
   load: () => invoke("load_state"),
   saveSettings: (settings) => invoke("save_settings", { settings }),
   loadDocument: (key) => invoke("load_document", { key }),
@@ -74,6 +80,7 @@ const desktop: Backend = {
   marketFrame: async (views) =>
     new Float64Array(await invoke<ArrayBuffer>("market_frame", { views })),
   marketStatus: () => invoke("market_status"),
+  options: (query) => invoke("options", { query }),
   async channelBenchmark(blocks, blockBytes) {
     const channel = new Channel<ArrayBuffer>();
     let received = 0;
@@ -123,6 +130,7 @@ function served(): Backend {
   return {
     desktop: false,
     testData: false,
+    engine: true,
     load: () => call("load_state"),
     saveSettings: (value) => call("save_settings", { value }),
     loadDocument: (key) => call("load_document", { key }),
@@ -143,6 +151,7 @@ function served(): Backend {
     marketFrame: async (views) =>
       new Float64Array(await (await send("market_frame", views)).arrayBuffer()),
     marketStatus: () => call("market_status"),
+    options: (query) => call("options", query),
     channelBenchmark: () => Promise.resolve(null),
     toggleFullscreen,
     beforeClose(flush) {
@@ -181,6 +190,7 @@ function browserBackend(): Backend {
     import.meta.env.MODE === "demo" || new URLSearchParams(location.search).has("donnees-de-test");
   const localStorage = browserStorage();
   const engine = testData ? import("./market/testData") : Promise.resolve(null);
+  const desk = testData ? import("./options/testData") : Promise.resolve(null);
   type Db = Omit<Loaded, "quarantined"> & { nextId: number };
   const read = (): Db => {
     const text = localStorage.getItem(KEY);
@@ -214,6 +224,7 @@ function browserBackend(): Backend {
   return {
     desktop: false,
     testData,
+    engine: testData,
     load: () => Promise.resolve({ ...read(), quarantined: null }),
     saveSettings: (settings) => change((db) => void (db.settings = settings)),
     loadDocument: (key) =>
@@ -258,6 +269,7 @@ function browserBackend(): Backend {
     uptimeMs: () => Promise.resolve(performance.now()),
     marketFrame: async (views) => (await engine)?.frame(views) ?? null,
     marketStatus: async () => (await engine)?.status() ?? null,
+    options: async (query) => (await desk)?.options(query) ?? null,
     channelBenchmark: () => Promise.resolve(null),
     toggleFullscreen,
     beforeClose(flush) {

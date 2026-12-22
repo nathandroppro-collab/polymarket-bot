@@ -21,6 +21,7 @@ const PRECISION = {
   milli: { ...SECOND, fractionalSecondDigits: 3 },
   minute: MINUTE,
   day: { month: "2-digit", day: "2-digit" },
+  date: { day: "2-digit", month: "2-digit", year: "2-digit" },
 } satisfies Record<string, Intl.DateTimeFormatOptions>;
 export type Precision = keyof typeof PRECISION;
 

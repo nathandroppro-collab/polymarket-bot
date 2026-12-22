@@ -1,4 +1,4 @@
-import { facts, matrix, news, plot, row, surface, tab, table, tree, type Screen } from "./model";
+import { facts, matrix, news, plot, row, tab, table, tree, type Screen } from "./model";
 
 const MOVES =
   "Dernier|Last:n2@500;Var.|Chg:c2@5;Var. %|Chg %:p2;Semaine|Week:p2@3;Année|YTD:p1@14;30 jours|30 days:spark";
@@ -8,7 +8,6 @@ const MATURITIES = "1M;3M;6M;1A|1Y;2A|2Y;3A|3Y;5A|5Y;7A|7Y;10A|10Y;20A|20Y;30A|3
 const CURRENCIES = "USD;EUR;GBP;JPY;CHF;AUD;CAD;NZD";
 const STRIKES =
   "−10 %|−10%;−7,5 %|−7.5%;−5 %|−5%;−2,5 %|−2.5%;0 %|0%;+2,5 %|+2.5%;+5 %|+5%;+7,5 %|+7.5%;+10 %|+10%";
-const EXPIRIES = "1 j|1d;7 j|7d;14 j|14d;30 j|30d;60 j|60d;90 j|90d;180 j|180d;365 j|365d";
 const YEARS = "2019;2020;2021;2022;2023;2024;2025";
 const MONTHS = "Jan;Fév|Feb;Mar;Avr|Apr;Mai|May;Juin|Jun;Juil|Jul;Août|Aug;Sep;Oct;Nov;Déc|Dec";
 const EDGAR = "SEC EDGAR (public)";
@@ -364,175 +363,6 @@ export const SCREENS: readonly Screen[] = [
             "Gestionnaires|Managed money;Producteurs|Producers;Autres|Other",
             { style: "bars", around: 150000, digits: 0 },
           ),
-        ),
-      ),
-    ],
-  },
-  // Options
-  {
-    code: "OPTIONS",
-    aliases: ["CHAINEOPT", "OMON"],
-    needs:
-      "Deribit pour la crypto (public), puis OPRA ou CBOE|Deribit for crypto (public), then OPRA or CBOE",
-    phase: 6,
-    tabs: [
-      tab(
-        "Chaîne|Chain",
-        row(
-          1,
-          facts(
-            "Sous-jacent|Underlying",
-            "Prix|Price:n2@98000;Var. %|Chg %:p2;Volatilité à la monnaie|ATM volatility:r1@52;IV rank:part;Put / call:n2@0.8;Mouvement attendu|Expected move:r1@4;Max pain:n0@98000;Échéance|Expiry:date",
-          ),
-        ),
-        row(
-          6,
-          table(
-            "Calls à gauche, puts à droite|Calls on the left, puts on the right",
-            "Theta C:c2@40;Gamma C:n5@0.0001;Delta C:n2@0.5;OI C:n0@900;Vol. C:n0@200;IV C:r1@52;Bid C:n0@2100;Ask C:n0@2100;Strike:n0@98000;Bid P:n0@1900;Ask P:n0@1900;IV P:r1@54;Vol. P:n0@200;OI P:n0@800;Delta P:c2@0.5;Gamma P:n5@0.0001;Theta P:c2@40",
-            21,
-          ),
-        ),
-      ),
-      tab(
-        "Échéances|Expiries",
-        row(
-          1,
-          table(
-            "Résumé par échéance|Summary by expiry",
-            "Échéance|Expiry;IV à la monnaie|ATM IV:r1@52;Skew 25Δ:c1@4;Mouvement attendu|Expected move:r1@5;OI calls:n0@21000;OI puts:n0@17000;Put / call:n2@0.8;Volume:n0@9000;Max pain:n0@98000",
-            EXPIRIES,
-          ),
-          plot("Position ouverte par échéance|Open interest by expiry", "Calls;Puts", {
-            style: "bars",
-            opposite: true,
-            x: EXPIRIES,
-            around: 20000,
-            digits: 0,
-          }),
-        ),
-      ),
-    ],
-  },
-  {
-    code: "VOL",
-    aliases: ["VOLATILITE", "SURFACE"],
-    needs: "Chaîne d'options : Deribit, puis OPRA ou CBOE|Option chain: Deribit, then OPRA or CBOE",
-    phase: 6,
-    tabs: [
-      tab(
-        "Surface",
-        row(
-          3,
-          [surface("Volatilité implicite, %|Implied volatility, %", EXPIRIES, STRIKES), 3],
-          [
-            matrix("Volatilité implicite, %|Implied volatility, %", EXPIRIES, STRIKES, {
-              scale: "plain",
-              around: 52,
-              digits: 1,
-            }),
-            3,
-          ],
-        ),
-        row(
-          2,
-          plot("Smile par échéance|Smile by expiry", "7 j|7d;30 j|30d;90 j|90d", {
-            x: STRIKES,
-            around: 52,
-            unit: "%",
-          }),
-          plot("Structure par terme|Term structure", "À la monnaie|ATM;Réalisée|Realised", {
-            x: EXPIRIES,
-            around: 50,
-            unit: "%",
-          }),
-        ),
-      ),
-      tab(
-        "Historique|History",
-        row(
-          1,
-          plot(
-            "Volatilité implicite et réalisée, 30 jours|30-day implied and realised volatility",
-            "Implicite|Implied;Réalisée|Realised",
-            { around: 50, unit: "%" },
-          ),
-        ),
-        row(
-          1,
-          plot(
-            "Cône de volatilité réalisée|Realised volatility cone",
-            "Minimum;Médiane|Median;Maximum;Actuelle|Current",
-            { x: EXPIRIES, around: 50, unit: "%" },
-          ),
-        ),
-      ),
-    ],
-  },
-  {
-    code: "GEX",
-    aliases: ["GAMMA", "EXPOSITION"],
-    needs:
-      "Position ouverte et volatilité par strike : Deribit, puis OPRA|Open interest and volatility by strike: Deribit, then OPRA",
-    phase: 6,
-    note: "Convention « calls positifs, puts négatifs » : une hypothèse, réglable, pas une position réelle des teneurs de marché.|“Calls positive, puts negative” is an adjustable assumption, not the real position of market makers.",
-    tabs: [
-      tab(
-        "Gamma",
-        row(
-          1,
-          facts(
-            "Niveaux|Levels",
-            "GEX net, M$|Net GEX, $M:c0@420;Zero gamma:n0@97400;Call wall:n0@102000;Put wall:n0@92000;DEX, M$|DEX, $M:c0@900;Vanna, M$|Vanna, $M:c0@60;Charm, M$|Charm, $M:c0@30;Régime|Regime:t@Gamma positif",
-          ),
-        ),
-        row(
-          5,
-          plot("Exposition par strike, M$ pour 1 %|Exposure by strike, $M per 1%", "Calls;Puts", {
-            style: "bars",
-            opposite: true,
-            around: 90,
-            digits: 0,
-            x: "88 k;90 k;92 k;94 k;95 k;96 k;97 k;98 k;99 k;100 k;102 k;104 k;106 k;108 k;110 k",
-          }),
-          matrix(
-            "Gamma par strike et échéance, M$|Gamma by strike and expiry, $M",
-            "110 k;108 k;106 k;104 k;102 k;100 k;98 k;96 k;94 k;92 k;90 k",
-            "1 j|1d;7 j|7d;14 j|14d;30 j|30d;60 j|60d;90 j|90d",
-            { around: 40, digits: 0 },
-          ),
-        ),
-        row(
-          3,
-          plot(
-            "Profil de couverture selon le prix, M$|Hedging profile by price, $M",
-            "Gamma net|Net gamma",
-            { style: "area", around: 200, digits: 0, x: STRIKES },
-          ),
-        ),
-      ),
-    ],
-  },
-  {
-    code: "FLUX",
-    aliases: ["OPTFLOW", "SWEEPS"],
-    needs: "Transactions d'options : Deribit, puis OPRA|Option trades: Deribit, then OPRA",
-    phase: 6,
-    tabs: [
-      tab(
-        "Transactions|Trades",
-        row(
-          4,
-          table(
-            "Flux d'options|Option flow",
-            "Heure|Time:time;Sous-jacent|Underlying:t@BTC,ETH;Type:t@Call,Put;Strike:n0@98000;Échéance|Expiry:date;Sens|Side:t@Achat,Vente,Déduit;Genre|Kind:t@Bloc,Sweep,Simple,Jambes;Taille|Size:n0@120;Prime, k$|Premium, $k:n0@450;Vol. / OI:n2@1;IV:r1@52;Delta:n2@0.4",
-            26,
-          ),
-        ),
-        row(
-          2,
-          plot("Prime nette cumulée, M$|Cumulative net premium, $M", "Calls;Puts", { around: 12 }),
-          plot("Delta net du flux, M$|Net flow delta, $M", "Delta", { style: "bars", around: 8 }),
         ),
       ),
     ],

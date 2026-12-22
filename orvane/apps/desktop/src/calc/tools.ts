@@ -204,6 +204,9 @@ export function expiries(from: number, months: number) {
 export interface Venue {
   name: string;
   zone: string;
+  /** Code du pays, et longitude et latitude de la ville. */
+  country: string;
+  at: readonly [number, number];
   /** Minutes locales d'ouverture et de fermeture, pauses comprises entre les deux. */
   hours: readonly (readonly [number, number])[];
   /** Jours locaux d'ouverture ; 0 : dimanche. */
@@ -218,25 +221,34 @@ const time = (text: string) =>
     return [a, b] as const;
   });
 const WEEK = [1, 2, 3, 4, 5];
-const venue = (name: string, zone: string, hours: string, days = WEEK): Venue => ({
-  name,
-  zone,
-  hours: time(hours),
-  days,
-});
+const venue = (
+  name: string,
+  country: string,
+  at: readonly [number, number],
+  zone: string,
+  hours: string,
+  days = WEEK,
+): Venue => ({ name, country, at, zone, hours: time(hours), days });
 export const VENUES: readonly Venue[] = [
-  venue("Sydney", "Australia/Sydney", "10:00-16:00"),
-  venue("Tokyo", "Asia/Tokyo", "9:00-11:30 12:30-15:30"),
-  venue("Shanghai", "Asia/Shanghai", "9:30-11:30 13:00-15:00"),
-  venue("Hong Kong", "Asia/Hong_Kong", "9:30-12:00 13:00-16:00"),
-  venue("Singapour|Singapore", "Asia/Singapore", "9:00-12:00 13:00-17:00"),
-  venue("Mumbai", "Asia/Kolkata", "9:15-15:30"),
-  venue("Francfort|Frankfurt", "Europe/Berlin", "9:00-17:30"),
-  venue("Paris", "Europe/Paris", "9:00-17:30"),
-  venue("Zurich", "Europe/Zurich", "9:00-17:20"),
-  venue("Londres|London", "Europe/London", "8:00-16:30"),
-  venue("New York", "America/New_York", "9:30-16:00"),
-  venue("Toronto", "America/Toronto", "9:30-16:00"),
+  venue("Sydney", "AU", [151.2, -33.9], "Australia/Sydney", "10:00-16:00"),
+  venue("Tokyo", "JP", [139.8, 35.7], "Asia/Tokyo", "9:00-11:30 12:30-15:30"),
+  venue("Séoul|Seoul", "KR", [127, 37.5], "Asia/Seoul", "9:00-15:30"),
+  venue("Taipei", "TW", [121.5, 25], "Asia/Taipei", "9:00-13:30"),
+  venue("Shanghai", "CN", [121.5, 31.2], "Asia/Shanghai", "9:30-11:30 13:00-15:00"),
+  venue("Hong Kong", "HK", [114.2, 22.3], "Asia/Hong_Kong", "9:30-12:00 13:00-16:00"),
+  venue("Singapour|Singapore", "SG", [103.8, 1.3], "Asia/Singapore", "9:00-12:00 13:00-17:00"),
+  venue("Mumbai", "IN", [72.9, 19], "Asia/Kolkata", "9:15-15:30"),
+  venue("Riyad|Riyadh", "SA", [46.7, 24.7], "Asia/Riyadh", "10:00-15:00", [0, 1, 2, 3, 4]),
+  venue("Johannesburg", "ZA", [28, -26.2], "Africa/Johannesburg", "9:00-17:00"),
+  venue("Francfort|Frankfurt", "DE", [8.7, 50.1], "Europe/Berlin", "9:00-17:30"),
+  venue("Paris", "FR", [2.4, 48.9], "Europe/Paris", "9:00-17:30"),
+  venue("Madrid", "ES", [-3.7, 40.4], "Europe/Madrid", "9:00-17:30"),
+  venue("Milan", "IT", [9.2, 45.5], "Europe/Rome", "9:00-17:30"),
+  venue("Zurich", "CH", [8.5, 47.4], "Europe/Zurich", "9:00-17:20"),
+  venue("Stockholm", "SE", [18.1, 59.3], "Europe/Stockholm", "9:00-17:30"),
+  venue("Londres|London", "GB", [-0.1, 51.5], "Europe/London", "8:00-16:30"),
+  venue("New York", "US", [-74, 40.7], "America/New_York", "9:30-16:00"),
+  venue("Toronto", "CA", [-79.4, 43.7], "America/Toronto", "9:30-16:00"),
 ];
 const clocks = new Map<string, Intl.DateTimeFormat>();
 const DAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];

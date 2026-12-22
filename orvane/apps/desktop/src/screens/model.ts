@@ -105,12 +105,18 @@ export interface NewsItem {
 }
 export type BlockData =
   | { type: "table"; rows: Cell[][] }
-  | { type: "plot"; x: string[]; values: (number | null)[][] }
+  | {
+      type: "plot";
+      x: string[];
+      values: (number | null)[][];
+      /** Repères verticaux : rang sur l'axe, éventuellement entre deux catégories. */
+      marks?: [number, Text][];
+    }
   | { type: "matrix"; values: (number | null)[][] }
   | { type: "tree"; items: { label: string; group: number; size: number; value: number }[] }
   | { type: "facts"; values: Cell[] }
   | { type: "news"; items: NewsItem[] }
-  | { type: "surface"; values: number[][] }
+  | { type: "surface"; values: (number | null)[][] }
   | { type: "scatter"; points: ScatterPoint[] };
 export interface ScatterPoint {
   label: string;

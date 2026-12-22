@@ -13,7 +13,7 @@ use axum::middleware::{Next, from_fn_with_state, map_response};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
-use orvane_engine::{Engine, Recording, View};
+use orvane_engine::{Engine, Query as OptionsQuery, Recording, View};
 use orvane_storage::Store;
 use rust_embed::RustEmbed;
 use serde::{Deserialize, Serialize};
@@ -190,11 +190,17 @@ async fn frame(State(app): Shared, Json(views): Json<Vec<View>>) -> Result<Vec<u
     Ok(tokio::task::spawn_blocking(move || app.engine.frame(&views)).await?)
 }
 
+/// Options, demandées à leur source seulement quand un écran est ouvert.
+async fn options(State(app): Shared, Json(query): Json<OptionsQuery>) -> Reply {
+    reply(app.engine.options(query).await)
+}
+
 pub fn router(app: Arc<App>) -> Router {
     Router::new()
         .route("/", get(page))
         .route("/{*path}", get(file))
         .route("/api/market_frame", post(frame))
+        .route("/api/options", post(options))
         .route("/api/{name}", post(command))
         .layer(from_fn_with_state(app.clone(), guard))
         .layer(map_response(protect))

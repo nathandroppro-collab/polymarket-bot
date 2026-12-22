@@ -124,6 +124,20 @@ h1 {
   color: var(--muted);
   margin-right: calc(var(--pad) * 2);
 }
+.globe-open {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+  margin-right: calc(var(--pad) * 2);
+}
+.globe-open svg {
+  width: 14px;
+  height: 14px;
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 1.1;
+}
 nav {
   display: flex;
   height: 100%;
@@ -748,6 +762,13 @@ fieldset {
 .plot .zero {
   stroke: var(--muted);
 }
+.plot .aim line {
+  stroke: var(--accent);
+  stroke-dasharray: 3 3;
+}
+.plot .aim text {
+  fill: var(--text);
+}
 .plot .tile {
   stroke: var(--line);
 }
@@ -926,7 +947,7 @@ main {
   overflow-y: auto;
   scrollbar-width: thin;
 }
-.menu button {
+:is(.menu, .functions) button {
   display: flex;
   align-items: center;
   width: 100%;
@@ -964,13 +985,13 @@ main {
 .menu .group[aria-expanded="true"]::before {
   transform: rotate(45deg) translate(-1px, -1px);
 }
-.menu .function {
+:is(.menu, .functions) .function {
   position: relative;
   height: calc(var(--row) - 2px);
   gap: 8px;
 }
 /* Repère de cuivre : il glisse au survol et reste sur la fonction active. */
-.menu .function::before {
+:is(.menu, .functions) .function::before {
   content: "";
   position: absolute;
   inset: 0 auto 0 0;
@@ -979,33 +1000,33 @@ main {
   transform: scaleY(0);
   transition: transform var(--quick);
 }
-.menu .function:hover::before,
-.menu .function[aria-current]::before {
+:is(.menu, .functions) .function:hover::before,
+:is(.menu, .functions) .function[aria-current]::before {
   transform: none;
 }
-.menu .function :is(i, span) {
+:is(.menu, .functions) .function :is(i, span) {
   transition: transform var(--quick);
 }
-.menu .function:hover :is(i, span) {
+:is(.menu, .functions) .function:hover :is(i, span) {
   transform: translateX(3px);
 }
-.menu .function:hover,
-.menu .function[aria-current] {
+:is(.menu, .functions) .function:hover,
+:is(.menu, .functions) .function[aria-current] {
   background: var(--raised);
 }
-.menu .function span {
+:is(.menu, .functions) .function span {
   flex: 1;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.menu .function kbd {
+:is(.menu, .functions) .function kbd {
   font-size: 0.85em;
 }
-.menu .function[data-shown="true"] kbd {
+:is(.menu, .functions) .function[data-shown="true"] kbd {
   color: var(--accent);
 }
-.menu i {
+:is(.menu, .functions) i {
   display: inline-block;
   flex: none;
   width: 6px;
@@ -1013,7 +1034,7 @@ main {
   background: var(--accent);
   border: 1px solid var(--accent);
 }
-.menu .waiting i,
+:is(.menu, .functions) .waiting i,
 .menu .hollow-dot {
   background: none;
   border-color: var(--muted);
@@ -1229,7 +1250,7 @@ nav button[aria-current]::before {
   [data-motion="on"] .command {
     animation: drop 140ms cubic-bezier(0.2, 0.8, 0.2, 1);
   }
-  [data-motion="on"] .menu .function {
+  [data-motion="on"] :is(.menu, .functions) .function {
     animation: enter 120ms ease-out;
   }
   /* Un seul passage à l'ouverture : l'écran cherche sa source et ne la trouve pas. */
@@ -1258,4 +1279,232 @@ nav button[aria-current]::before {
     /* Jamais en boucle : une animation sans fin redessine la fenêtre à chaque image. */
     animation: ping 700ms ease-out 3 both;
   }
+}
+
+/* Options */
+.tape td:first-child,
+.chain td:first-child {
+  font-weight: 400;
+}
+.tape tbody tr {
+  cursor: pointer;
+}
+.tape tr[aria-selected="true"] {
+  background: var(--raised);
+  outline: 1px solid var(--accent);
+  outline-offset: -1px;
+}
+.tape tr[data-origin="block"] td {
+  background: color-mix(in srgb, var(--accent) 10%, transparent);
+}
+.tape thead th,
+.chain thead th {
+  color: var(--muted);
+  padding: 2px var(--pad);
+}
+.leg + .leg::before {
+  content: " / ";
+  color: var(--muted);
+}
+.chain .inside {
+  background-color: color-mix(in srgb, var(--raised) 55%, transparent);
+}
+.chain tbody th {
+  background: var(--raised);
+  color: var(--text);
+}
+.chain .money > * {
+  border-top: 1px solid var(--accent);
+}
+.bubble {
+  cursor: pointer;
+  stroke-width: 1.3;
+}
+.bubble.buy {
+  --ink: var(--buy);
+}
+.bubble.sell {
+  --ink: var(--sell);
+}
+.bubble.call {
+  fill: color-mix(in srgb, var(--ink) 55%, transparent);
+  stroke: var(--ink);
+}
+.bubble.put {
+  fill: transparent;
+  stroke: var(--ink);
+}
+.bubble:hover,
+.bubble[data-picked="true"] {
+  stroke: var(--text);
+  stroke-width: 2;
+}
+.spot {
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 1.3;
+}
+.bubbles i {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+}
+.bubbles [data-dot="buy"] {
+  background: var(--buy);
+}
+.bubbles [data-dot="sell"] {
+  background: var(--sell);
+}
+.bubbles [data-dot="call"] {
+  background: var(--muted);
+}
+.bubbles [data-dot="put"] {
+  border: 1.5px solid var(--muted);
+}
+.tools .entry {
+  flex-direction: row;
+  align-items: center;
+  gap: 4px;
+  color: var(--muted);
+}
+.tools .entry input {
+  width: 84px;
+}
+
+/* Globe */
+.globe {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+  background: var(--ground);
+}
+.globe:focus-visible {
+  outline-offset: -2px;
+}
+.globe canvas {
+  display: block;
+  touch-action: none;
+  cursor: grab;
+}
+.rubrics button {
+  background: none;
+  border-color: transparent;
+  white-space: nowrap;
+}
+.rubrics:not(.row) button {
+  position: absolute;
+}
+.rubrics.row {
+  display: flex;
+  flex: none;
+  overflow-x: auto;
+  scrollbar-width: thin;
+  border-bottom: 1px solid var(--line);
+}
+.rubrics small {
+  color: var(--muted);
+}
+.rubrics button:hover:not(:disabled) {
+  border-color: var(--line);
+  background: var(--panel);
+}
+.rubrics button[aria-pressed="true"] {
+  border-color: var(--accent);
+  background: var(--panel);
+}
+.globe-card {
+  position: absolute;
+  inset: 0 0 0 auto;
+  width: 250px;
+  display: flex;
+  flex-direction: column;
+  background: var(--panel);
+  border-left: 1px solid var(--line);
+  overflow: auto;
+}
+.globe-card h3 {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin: 0;
+  padding: 4px var(--pad);
+  min-height: calc(var(--row) + 6px);
+  font-size: 1.1em;
+  font-weight: 600;
+  border-bottom: 1px solid var(--line);
+}
+.globe-card h3 button {
+  border: 0;
+  background: none;
+  color: var(--muted);
+}
+.globe-card > p {
+  padding: 6px var(--pad);
+}
+.globe-card dl {
+  margin: 0;
+  padding: 6px var(--pad);
+}
+.globe-card dl div {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 2px 0;
+}
+.globe-card dt {
+  color: var(--muted);
+  flex: none;
+}
+.globe-card dd {
+  margin: 0;
+  text-align: right;
+}
+.functions {
+  flex: none;
+  border-top: 1px solid var(--line);
+}
+.venues {
+  list-style: none;
+  margin: 0;
+  padding: 2px 0;
+}
+.venues button {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  gap: 0 8px;
+  align-items: center;
+  width: 100%;
+  height: auto;
+  padding: 2px var(--pad);
+  border: 0;
+  background: none;
+  text-align: left;
+  color: var(--muted);
+}
+.venues button:hover:not(:disabled) {
+  background: var(--raised);
+}
+.venues [data-open="true"] button {
+  color: var(--text);
+}
+.venues b {
+  font-weight: 400;
+}
+.venues small {
+  grid-column: 2 / -1;
+  color: var(--muted);
+}
+.venues .lamp {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  border: 1px solid var(--muted);
+}
+.venues [data-open="true"] .lamp {
+  background: var(--buy);
+  border-color: var(--buy);
+}
+.zoom {
+  display: flex;
 }

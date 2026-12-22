@@ -17,7 +17,8 @@ use std::thread::JoinHandle;
 use std::time::Duration;
 
 use crossbeam_channel::{Receiver, RecvTimeoutError, bounded};
-use orvane_connectors::binance;
+pub use orvane_connectors::deribit::{Answer, Query};
+use orvane_connectors::{binance, deribit::Deribit};
 use orvane_core::{ConnectionState, Event, Instrument, InstrumentId, Source, Stream, now_ns};
 use serde::Serialize;
 use tokio::sync::mpsc;
@@ -248,6 +249,7 @@ pub struct Engine {
     recording: Arc<Mutex<RecordingStatus>>,
     stop: Arc<AtomicBool>,
     threads: Mutex<Vec<JoinHandle<()>>>,
+    options: Deribit,
 }
 
 impl Engine {
@@ -301,11 +303,17 @@ impl Engine {
             recording,
             stop,
             threads: Mutex::new(vec![calculation, writer]),
+            options: Deribit::default(),
         })
     }
 
     pub fn configure(&self, config: Recording) {
         let _ = self.writer_orders.send(Order::Configure(config));
+    }
+
+    /// Options : la source n'est interrogée que lorsqu'un écran les demande.
+    pub async fn options(&self, query: Query) -> Answer {
+        self.options.ask(query).await
     }
 
     /// Voir [`frame`] pour le format.
