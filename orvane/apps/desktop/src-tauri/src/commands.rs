@@ -1,8 +1,8 @@
 use std::sync::MutexGuard;
 
 use orvane_engine::{
-    Alert, Answer, Board, Liquidated, Page as StatisticsPage, Query, Recording, StatisticsQuery,
-    Status, Tested, Venue, View, Watched,
+    Account, Action, Alert, Answer, Board, Costs, Liquidated, Page as StatisticsPage, Query,
+    Recording, StatisticsQuery, Status, Tested, Venue, View, Watched,
 };
 use orvane_storage::{State as StoredState, Store, Workspace};
 use serde::Serialize;
@@ -114,6 +114,26 @@ pub fn delete_alert(app: State<'_, App>, id: u32) -> Reply<()> {
 #[tauri::command]
 pub async fn test_alert(app: State<'_, App>, alert: Alert) -> Reply<Tested> {
     app.engine.test_alert(alert).await.map_err(text)
+}
+
+/// Compte simulé, avec les lignes ajoutées depuis `after`.
+#[tauri::command]
+pub async fn account(app: State<'_, App>, after: u64) -> Reply<Account> {
+    Ok(app.engine.account(after))
+}
+/// Coût d'un ordre immédiat sur chaque marché, pour chaque montant.
+#[tauri::command]
+pub async fn costs(
+    app: State<'_, App>,
+    symbols: Vec<String>,
+    amounts: Vec<f64>,
+) -> Reply<Vec<Costs>> {
+    Ok(app.engine.costs(&symbols, &amounts))
+}
+/// Demande au compte simulé. Aucun ordre ne part vers une bourse.
+#[tauri::command]
+pub async fn trade(app: State<'_, App>, action: Action) -> Reply<Vec<u64>> {
+    app.engine.trade(action).map_err(text)
 }
 
 #[tauri::command]

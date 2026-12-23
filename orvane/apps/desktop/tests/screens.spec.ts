@@ -36,7 +36,7 @@ for (let part = 0; part < PARTS; part++)
     page.on("console", (m) => m.type() === "error" && errors.push(m.text()));
     await open(page);
     const all = await page.locator(".menu .waiting kbd").allTextContents();
-    expect(all.length).toBe(65);
+    expect(all.length).toBe(62);
     for (const code of all.filter((_, i) => i % PARTS === part)) {
       await command(page, code);
       const screen = panel(page, code).filter({ visible: true });
@@ -145,7 +145,7 @@ test("les pages prêtes ne montrent que des écrans qui marchent ; supprimée, u
   const nav = page.locator("nav button");
   const names = [
     ...["Principal", "Marchés", "Order flow", "Options"],
-    ...["Économie", "Devises", "Crypto", "Matières premières"],
+    ...["Économie", "Devises", "Crypto", "Matières premières", "Trading"],
   ];
   await expect(nav).toHaveText(names);
   const screens = page.locator("[data-panel]").filter({ visible: true });
@@ -184,12 +184,9 @@ test("un modèle d'espace place ses panneaux", async ({ page }) => {
   await page.getByLabel("Modèle de disposition").selectOption({ label: "Trading" });
   await page.getByRole("button", { name: "Créer" }).click();
   await expect(page.locator(".dv-tab")).toHaveText([
-    "Portefeuille",
-    "Journal de trading",
-    "Taille de position",
-    "Ordres et positions",
-    "Alertes",
-    "Notes",
+    ...["BTC · Ordres et positions", "Qualité d'exécution", "Ordres algorithmiques"],
+    ...["Journal de trading", "BTC 1m · Graphique", "BTC · Heatmap de liquidité", "Alertes"],
+    ...["Taille de position", "Portefeuille", "Notes", "BTC · Carnet d'ordres"],
   ]);
 });
 

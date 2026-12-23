@@ -10,6 +10,7 @@ orvane-alerts.workspace = true
 orvane-book.workspace = true
 orvane-connectors.workspace = true
 orvane-core.workspace = true
+orvane-execution.workspace = true
 orvane-orderflow.workspace = true
 orvane-recorder.workspace = true
 crossbeam-channel.workspace = true

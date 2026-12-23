@@ -52,6 +52,19 @@ function priceAt(symbol: string, ms: number): number {
     Math.sin(ms / 2.3e3) * 0.00004;
   return Math.round(base(symbol) * (1 + wave));
 }
+/** Meilleurs prix fabriqués d'un marché, en dollars, et ses pas de cotation. */
+export function bestOf(symbol: string, ms = Date.now()) {
+  if (!open(symbol)) return null;
+  const steps = opened.get(symbol)!;
+  const middle = priceAt(symbol, ms);
+  return {
+    bid: (middle - 1) * steps.tick,
+    ask: (middle + 1) * steps.tick,
+    priceDigits: decimals(steps.tick),
+    qtyDigits: decimals(steps.step),
+    step: steps.step,
+  };
+}
 /** Une transaction toutes les 100 ms. */
 const tick = () => Math.floor(Date.now() / 100);
 

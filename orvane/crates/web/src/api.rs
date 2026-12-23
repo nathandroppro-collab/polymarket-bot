@@ -14,8 +14,8 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use orvane_engine::{
-    Alert, Board, Engine, Liquidated, Page as StatisticsPage, Query as OptionsQuery, Recording,
-    StatisticsQuery, Venue, View,
+    Account, Action, Alert, Board, Engine, Liquidated, Page as StatisticsPage,
+    Query as OptionsQuery, Recording, StatisticsQuery, Venue, View,
 };
 use orvane_storage::Store;
 use rust_embed::RustEmbed;
@@ -259,6 +259,28 @@ async fn test_alert(State(app): Shared, Json(a): Json<Alerted>) -> Reply {
     reply(app.engine.test_alert(a.alert).await?)
 }
 
+/// Compte simulé, avec les lignes ajoutées depuis la dernière demande.
+async fn account(State(app): Shared, Json(a): Json<Since>) -> Json<Account> {
+    Json(app.engine.account(a.after))
+}
+#[derive(Deserialize)]
+struct Asked {
+    action: Action,
+}
+#[derive(Deserialize)]
+struct Compared {
+    symbols: Vec<String>,
+    amounts: Vec<f64>,
+}
+/// Coût d'un ordre immédiat sur chaque marché.
+async fn costs(State(app): Shared, Json(c): Json<Compared>) -> Reply {
+    reply(app.engine.costs(&c.symbols, &c.amounts))
+}
+/// Demande au compte simulé. Aucun ordre ne part vers une bourse.
+async fn trade(State(app): Shared, Json(a): Json<Asked>) -> Reply {
+    reply(app.engine.trade(a.action)?)
+}
+
 pub fn router(app: Arc<App>) -> Router {
     Router::new()
         .route("/", get(page))
@@ -272,6 +294,9 @@ pub fn router(app: Arc<App>) -> Router {
         .route("/api/save_alert", post(save_alert))
         .route("/api/delete_alert", post(delete_alert))
         .route("/api/test_alert", post(test_alert))
+        .route("/api/account", post(account))
+        .route("/api/trade", post(trade))
+        .route("/api/costs", post(costs))
         .route("/api/{name}", post(command))
         .layer(from_fn_with_state(app.clone(), guard))
         .layer(map_response(protect))

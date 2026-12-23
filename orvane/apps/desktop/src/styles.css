@@ -2166,6 +2166,8 @@ footer .footnote:hover {
 }
 .actions button {
   height: calc(var(--row) - 6px);
+  line-height: 1;
+  vertical-align: middle;
 }
 .actions button + button {
   margin-left: 4px;
@@ -2174,6 +2176,230 @@ footer .footnote:hover {
   flex: 1 1 180px;
   min-width: 120px;
   max-width: 420px;
+}
+/* Saisie d'un ordre simulé. */
+.order {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  width: 340px;
+  max-width: 100%;
+  padding: 2px var(--pad) 8px;
+  overflow-y: auto;
+}
+.order > * + * {
+  margin-left: 0;
+}
+.line > section:has(> .order) {
+  flex: 0 0 340px;
+}
+@container (max-width: 760px) {
+  .line.stack > section:has(> .order),
+  .line.stack > .column {
+    flex: none;
+  }
+  .line.stack > .column > section {
+    flex: none;
+    min-height: 170px;
+  }
+}
+.order-sides {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 4px;
+}
+.order-sides button {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  height: auto;
+  margin: 0;
+  padding: 4px var(--pad);
+  border-left-width: 2px;
+}
+.order-sides b,
+.order-send {
+  font-weight: 500;
+}
+.order-sides b {
+  font-size: 1.25em;
+}
+[data-side="buy"] {
+  --side: var(--buy);
+}
+[data-side="sell"] {
+  --side: var(--sell);
+}
+.order-sides [aria-pressed="true"] {
+  border-color: var(--side);
+}
+.order-sides [aria-pressed="true"] b {
+  color: var(--side);
+}
+.order-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+}
+.order-row > * + * {
+  margin-left: 0;
+}
+.order-row > span:first-child {
+  flex: 0 0 100%;
+  color: var(--muted);
+}
+.order-row > small {
+  margin-left: auto;
+  color: var(--accent);
+}
+.order .number {
+  width: 92px;
+}
+.order .segments.wrap {
+  flex-wrap: wrap;
+}
+.order-more {
+  align-self: flex-start;
+}
+.order .figures {
+  padding: 4px 0;
+  border-top: 1px solid var(--line);
+}
+.order-send {
+  height: calc(var(--row) + 6px);
+  color: var(--ground);
+  background: var(--side);
+  border-color: var(--side);
+}
+.order-send:disabled {
+  color: var(--muted);
+  background: var(--raised);
+  border-color: var(--line);
+}
+.panic {
+  color: var(--sell);
+  border-color: var(--sell);
+}
+.panic:hover:not(:disabled) {
+  color: var(--ground);
+  background: var(--sell);
+  border-color: var(--sell);
+}
+.locked {
+  padding: 4px var(--pad);
+  background: var(--panel);
+  color: var(--warn);
+}
+td .number {
+  height: calc(var(--row) - 6px);
+}
+/* Ordres et position du compte simulé, posés sur une échelle de prix. */
+.trade-layer {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+.trade-line {
+  position: absolute;
+  top: 0;
+  left: 0;
+  display: flex;
+  align-items: center;
+  height: 0;
+  border-top: 1px dashed var(--tone);
+}
+.trade-line[hidden] {
+  display: none;
+}
+.trade-line[data-tone="buy"] {
+  --tone: var(--buy);
+}
+.trade-line[data-tone="sell"] {
+  --tone: var(--sell);
+}
+.trade-line[data-tone="held"] {
+  --tone: var(--accent);
+  border-top-style: solid;
+}
+.trade-line button {
+  height: 17px;
+  margin: 0;
+  padding: 0 6px;
+  background: var(--panel);
+  border-color: var(--tone);
+  font-size: 0.92em;
+  line-height: 15px;
+  white-space: pre;
+  pointer-events: auto;
+}
+.trade-line .trade-chip {
+  margin-left: 8px;
+}
+.trade-line .movable {
+  cursor: ns-resize;
+  touch-action: none;
+}
+.trade-line .trade-end {
+  padding: 0 5px;
+  border-left: 0;
+}
+.trade-line button:hover {
+  background: var(--raised);
+}
+.trade-line[data-busy="true"] {
+  opacity: 0.55;
+}
+.trade-line[data-drag="true"] {
+  opacity: 1;
+  border-top-style: solid;
+}
+.trade-beyond {
+  position: absolute;
+  left: 0;
+  margin: 0;
+  color: var(--accent);
+  text-align: right;
+  white-space: pre;
+}
+.price-menu {
+  position: fixed;
+  z-index: 40;
+  display: flex;
+  flex-direction: column;
+  min-width: 230px;
+  background: var(--panel);
+  border: 1px solid var(--muted);
+}
+.price-menu > * + * {
+  margin-left: 0;
+}
+.price-menu p {
+  margin: 0;
+  padding: 5px var(--pad);
+  white-space: pre;
+}
+.price-menu button {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 18px;
+  height: calc(var(--row) + 2px);
+  background: none;
+  border: 0;
+  border-top: 1px solid var(--line);
+  border-left: 2px solid var(--side, transparent);
+}
+.price-menu button:is(:hover, :focus-visible) {
+  background: var(--raised);
+}
+.price-menu small {
+  color: var(--muted);
+}
+.price-menu .dim {
+  border-top: 1px solid var(--line);
+  font-size: 0.92em;
 }
 /* Frais d'une plateforme, à côté de son nom. */
 .fee {

@@ -38,4 +38,4 @@ Cours, variation sur 24 heures ou sur la barre, RSI, volume contre l'habitude, d
 
 ## Limite
 
-Quatre marchés au plus peuvent rester ouverts pour les alertes, en plus de BTC et d'ETH : le moteur en ouvre huit à la demande, et les écrans gardent la moitié. Surveiller un cours, une variation, un financement ou des liquidations n'en ouvre aucun.
+Quatre marchés au plus peuvent rester ouverts pour les alertes, en plus de BTC et d'ETH : le moteur en ouvre seize à la demande, et les écrans et le compte simulé gardent le reste. Surveiller un cours, une variation, un financement ou des liquidations n'en ouvre aucun.

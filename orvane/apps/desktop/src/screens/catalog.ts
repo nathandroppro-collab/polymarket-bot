@@ -400,40 +400,4 @@ export const SCREENS: readonly Screen[] = [
       ),
     ],
   },
-  {
-    code: "TICKET",
-    aliases: ["ORDRE", "TRADE"],
-    needs:
-      "Compte simulé ; le mode réel vient en phase 9|Simulated account; live mode comes in phase 9",
-    phase: 3,
-    note: "Aucun ordre réel : le premier compte sera un compte simulé.|No real orders: the first account will be simulated.",
-    tabs: [
-      tab(
-        "Ordres|Orders",
-        row(
-          1,
-          facts(
-            "Compte simulé|Simulated account",
-            "Capital|Equity:n2@50000;Marge utilisée|Used margin:part;P&L du jour|Day P&L:c2@320;P&L latent|Open P&L:c2@110;Perte quotidienne restante|Daily loss left:n0@1500;Ordres par minute|Orders per minute:n0@2",
-          ),
-        ),
-        row(
-          2,
-          table(
-            "Positions",
-            "Symbole|Symbol:t@BTCUSDT,ETHUSDT;Sens|Side:t@Achat,Vente;Quantité|Quantity:n3@1;Entrée|Entry:n2@98000;Stop:n2@97000;Objectif|Target:n2@100000;P&L:c2@120;R:c2@1",
-            3,
-          ),
-        ),
-        row(
-          2,
-          table(
-            "Ordres en attente|Working orders",
-            "Heure|Time:time;Symbole|Symbol:t@BTCUSDT,ETHUSDT;Type:t@Limite,Stop,OCO;Sens|Side:t@Achat,Vente;Quantité|Quantity:n3@1;Prix|Price:n2@98000;État|State:t@En attente,Partiel",
-            5,
-          ),
-        ),
-      ),
-    ],
-  },
 ];

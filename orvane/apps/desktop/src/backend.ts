@@ -7,6 +7,7 @@ import type { Page, Query as StatisticsQuery } from "./macro/source";
 import type { Answers, Query } from "./options/source";
 import type { Alert, RawWatched, Tested } from "./alerts/model";
 import type { RawLiquidated } from "./derivs/liquidations";
+import type { Action, Costs, RawAccount } from "./trading/model";
 import type { RawBoard } from "./pairs/quote";
 import type { Venue } from "./pairs/venue";
 
@@ -80,6 +81,12 @@ export interface Backend {
   deleteAlert(id: number): Promise<void>;
   /** Ce que l'alerte aurait fait sur les barres passées. */
   testAlert(alert: Alert): Promise<Tested>;
+  /** Compte simulé, avec les seules lignes plus récentes que `after`. */
+  account(after: number): Promise<RawAccount | null>;
+  /** Coût d'un ordre immédiat sur chaque marché, pour chaque montant en dollars. */
+  costs(symbols: readonly string[], amounts: readonly number[]): Promise<Costs[] | null>;
+  /** Demande au compte simulé ; rend les numéros des ordres créés. */
+  trade(action: Action): Promise<number[]>;
   channelBenchmark(blocks: number, blockBytes: number): Promise<ChannelResult | null>;
   toggleFullscreen(): Promise<void>;
   beforeClose(flush: () => Promise<void>): Promise<void>;
@@ -113,6 +120,9 @@ const desktop: Backend = {
   saveAlert: (alert) => invoke("save_alert", { alert }),
   deleteAlert: (id) => invoke("delete_alert", { id }),
   testAlert: (alert) => invoke("test_alert", { alert }),
+  account: (after) => invoke("account", { after }),
+  costs: (symbols, amounts) => invoke("costs", { symbols, amounts }),
+  trade: (action) => invoke("trade", { action }),
   async channelBenchmark(blocks, blockBytes) {
     const channel = new Channel<ArrayBuffer>();
     let received = 0;
@@ -191,6 +201,9 @@ function served(): Backend {
     saveAlert: (alert) => call("save_alert", { alert }),
     deleteAlert: (id) => call("delete_alert", { id }),
     testAlert: (alert) => call("test_alert", { alert }),
+    account: (after) => call("account", { after }),
+    costs: (symbols, amounts) => call("costs", { symbols, amounts }),
+    trade: (action) => call("trade", { action }),
     channelBenchmark: () => Promise.resolve(null),
     toggleFullscreen,
     beforeClose(flush) {
@@ -234,6 +247,7 @@ function browserBackend(): Backend {
   const pairs = testData ? import("./pairs/testData") : Promise.resolve(null);
   const derivs = testData ? import("./derivs/testData") : Promise.resolve(null);
   const alerts = testData ? import("./alerts/testData") : Promise.resolve(null);
+  const trading = testData ? import("./trading/testData") : Promise.resolve(null);
   const noEngine = () => new Error("NO_ENGINE");
   type Db = Omit<Loaded, "quarantined"> & { nextId: number };
   const read = (): Db => {
@@ -328,6 +342,13 @@ function browserBackend(): Backend {
       const desk = await alerts;
       if (!desk) throw noEngine();
       return desk.test(alert);
+    },
+    account: async (after) => (await trading)?.account(after) ?? null,
+    costs: async (symbols, amounts) => (await trading)?.costs(symbols, amounts) ?? null,
+    async trade(action) {
+      const desk = await trading;
+      if (!desk) throw noEngine();
+      return desk.trade(action);
     },
     channelBenchmark: () => Promise.resolve(null),
     toggleFullscreen,

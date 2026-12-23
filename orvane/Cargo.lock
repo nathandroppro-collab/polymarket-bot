@@ -2843,6 +2843,7 @@ dependencies = [
  "orvane-book",
  "orvane-connectors",
  "orvane-core",
+ "orvane-execution",
  "orvane-orderflow",
  "orvane-recorder",
  "serde",
@@ -2850,6 +2851,18 @@ dependencies = [
  "tempfile",
  "thiserror 2.0.21",
  "tokio",
+]
+
+[[package]]
+name = "orvane-execution"
+version = "0.1.0"
+dependencies = [
+ "orvane-book",
+ "orvane-core",
+ "proptest",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
 ]
 
 [[package]]

@@ -1298,60 +1298,6 @@ export const MORE_SCREENS: readonly Screen[] = [
 
   // Trading
   screen(
-    "EXECUTION",
-    "TCA SLIPPAGE",
-    9,
-    "Exécutions du compte simulé, puis réel|Fills from the simulated, then live account",
-    tab(
-      "Qualité d'exécution|Execution quality",
-      row(
-        1,
-        facts(
-          "Bilan|Summary",
-          "Glissement moyen, pb|Average slippage, bp:c1@1.4;Contre VWAP, pb|Versus VWAP, bp:c1@2;Contre arrivée, pb|Versus arrival, bp:c1@2;Frais|Fees:n2@120;Ordres exécutés|Filled orders:part;Délai moyen, ms|Average delay, ms:n0@70",
-        ),
-      ),
-      row(
-        3,
-        plot("Glissement par heure, pb|Slippage by hour, bp", "Glissement|Slippage", {
-          style: "bars",
-          x: "0 h;3 h;6 h;9 h;12 h;15 h;18 h;21 h",
-          around: 1.4,
-        }),
-        table(
-          "Ordres|Orders",
-          "Heure|Time:time;Symbole|Symbol:t@BTCUSDT,ETHUSDT;Quantité|Size:n3@1;Arrivée|Arrival:n2@98000;Exécution|Fill:n2@98000;Glissement, pb|Slippage, bp:c1@2",
-          14,
-        ),
-      ),
-    ),
-  ),
-  screen(
-    "ALGOS",
-    "TWAP VWAPX",
-    9,
-    "Compte simulé et moteur d'exécution|Simulated account and execution engine",
-    tab(
-      "Ordres découpés|Sliced orders",
-      row(
-        1,
-        table(
-          "Algorithmes actifs|Active algorithms",
-          "Type:t@TWAP,VWAP,Iceberg;Symbole|Symbol:t@BTCUSDT,ETHUSDT;Côté|Side:t@Achat,Vente;Quantité|Size:n3@4;Exécuté|Done:part;Prix moyen|Average price:n2@98000;Contre VWAP, pb|Versus VWAP, bp:c1@2;Fin|End:time",
-          8,
-        ),
-      ),
-      row(
-        1,
-        plot(
-          "Exécution prévue et réelle, %|Planned and actual execution, %",
-          "Prévue|Planned;Réelle|Actual",
-          { around: 50, digits: 0 },
-        ),
-      ),
-    ),
-  ),
-  screen(
     "ATTRIBUTION",
     "PERF BRINSON",
     9,

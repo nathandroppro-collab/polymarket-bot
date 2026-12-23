@@ -11,6 +11,7 @@ mod market;
 mod marks;
 mod past;
 mod recording;
+mod trading;
 
 use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
@@ -29,8 +30,10 @@ use orvane_connectors::{
     binance, deribit::Deribit, liquidations::Liquidations, official::Official, quotes::Quotes,
 };
 use orvane_core::{ConnectionState, Event, Instrument, InstrumentId, Source, Stream, now_ns};
+pub use orvane_execution::{Account, Action, Refusal};
 use serde::Serialize;
 use tokio::sync::mpsc;
+pub use trading::Costs;
 
 use alerts::{Alerts, Sources};
 pub use alerts::{Failure, Fired, Watched};
@@ -39,6 +42,7 @@ pub use frame::View;
 use market::{Market, NeedsBook};
 use recording::{Order, Writer};
 pub use recording::{Recording, RecordingStatus};
+use trading::{Markets, Trading};
 
 pub const SYMBOLS: [&str; 2] = ["BTCUSDT", "ETHUSDT"];
 const QUEUE: usize = 65_536;
@@ -139,6 +143,8 @@ struct State {
     lost_book_updates: u64,
     losses: VecDeque<Loss>,
     queue_max: usize,
+    /// Compte simulé qui suit ces marchés.
+    trading: Option<Trading>,
 }
 
 impl State {
@@ -158,6 +164,7 @@ impl State {
             lost_book_updates: 0,
             losses: VecDeque::new(),
             queue_max: 0,
+            trading: None,
         }
     }
 
@@ -171,6 +178,9 @@ impl State {
         let (id, received) = match event {
             Event::Instruments(list) => {
                 self.markets = list.iter().cloned().map(Market::new).collect();
+                for m in &mut self.markets {
+                    m.wire = self.trading.as_ref().map(|t| t.wire(&m.instrument.symbol));
+                }
                 return None;
             }
             Event::Connection(_, state) => {
@@ -299,6 +309,7 @@ pub struct Engine {
     liquidations: Liquidations,
     extras: Arc<Extras>,
     alerts: Alerts,
+    trading: Trading,
 }
 
 impl Engine {
@@ -325,12 +336,14 @@ impl Engine {
         let alerts = Alerts::open(&root.with_file_name("alertes"));
         let engine = Self::run(events, resync, root, config)?;
         let engine = Self {
-            extras: Arc::new(Extras::new(true)),
+            extras: Arc::new(Extras::new(engine.trading.clone())),
             liquidations,
             alerts,
             ..engine
         };
         aside("alertes", engine.alerts.clone().run(engine.sources()))?;
+        let (markets, official) = (engine.markets(), engine.official.clone());
+        aside("compte", engine.trading.clone().run(markets, official))?;
         Ok(engine)
     }
 
@@ -341,7 +354,11 @@ impl Engine {
         root: PathBuf,
         config: Recording,
     ) -> std::io::Result<Self> {
-        let state = Arc::new(Mutex::new(State::new(SILENCE)));
+        let trading = Trading::open(root.with_file_name("compte"));
+        let state = Arc::new(Mutex::new(State {
+            trading: Some(trading.clone()),
+            ..State::new(SILENCE)
+        }));
         let stop = Arc::new(AtomicBool::new(false));
         // À côté du marché enregistré, dont la taille est limitée.
         let official = Official::new(root.with_file_name("officiel"));
@@ -371,6 +388,7 @@ impl Engine {
             liquidations: Liquidations::default(),
             extras: Arc::default(),
             alerts: Alerts::default(),
+            trading,
         })
     }
 
@@ -407,6 +425,25 @@ impl Engine {
             liquidations: self.liquidations.clone(),
             official: self.official.clone(),
         }
+    }
+
+    fn markets(&self) -> Markets {
+        Markets {
+            state: Arc::clone(&self.state),
+            extras: Some(Arc::clone(&self.extras)),
+        }
+    }
+    /// Compte simulé, avec les seules lignes plus récentes que `after`.
+    pub fn account(&self, after: u64) -> Account {
+        self.trading.account(after)
+    }
+    /// Coût d'un ordre immédiat sur chaque marché, pour chaque montant en dollars.
+    pub fn costs(&self, symbols: &[String], amounts: &[f64]) -> Vec<Costs> {
+        self.markets().costs(symbols, amounts)
+    }
+    /// Demande faite au compte simulé ; rend les numéros des ordres créés.
+    pub fn trade(&self, action: Action) -> Result<Vec<u64>, Refusal> {
+        self.trading.act(&self.markets(), action, now_ns())
     }
 
     /// Alertes, et déclenchements nouveaux ou complétés depuis `after` ; 0 : tous.
@@ -509,6 +546,9 @@ impl Engine {
         let threads = std::mem::take(&mut *lock(&self.threads));
         for t in threads {
             let _ = t.join();
+        }
+        if let Err(e) = self.trading.save() {
+            eprintln!("Compte simulé non enregistré : {e}");
         }
     }
 }

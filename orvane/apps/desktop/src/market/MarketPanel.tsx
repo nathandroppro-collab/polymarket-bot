@@ -11,7 +11,7 @@ import { sourceOf, useStatus } from "./status";
 
 const TAG_MS = 250;
 /** Paires que le moteur ouvre à la demande : voir `crates/engine/src/extra.rs`. */
-const MOST_OPENED = 8;
+const MOST_OPENED = 16;
 
 export function Pick<T extends string | number>(props: {
   label: string;

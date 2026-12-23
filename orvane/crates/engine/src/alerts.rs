@@ -704,7 +704,8 @@ impl Reader {
             }),
             Measure::Liquidated => {
                 let own = self.liquidated.iter().filter(|l| l.symbol() == symbol);
-                Some(own.map(Liquidation::amount).sum())
+                // La somme de rien est -0 en virgule flottante.
+                Some(own.map(Liquidation::amount).sum::<f64>() + 0.0)
             }
             Measure::Funding => {
                 let place = match venue_of(symbol) {

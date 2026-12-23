@@ -64,6 +64,12 @@ function Panel({ id, params: raw }: PanelProps) {
             label={t.flow.total}
             hint={t.flow.totalHint}
           />
+          <Flagged
+            {...{ id, params }}
+            name="clicks"
+            label={t.flow.clicks}
+            hint={t.flow.clicksHint}
+          />
         </>
       }
       action={(view) => manual && <button onClick={() => view.center()}>{t.market.center}</button>}

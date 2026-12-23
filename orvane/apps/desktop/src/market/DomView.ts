@@ -1,6 +1,7 @@
 import { formatNumber, formatQuantity } from "../format";
 import { compact } from "../pairs/format";
 import { app, dictionary } from "../state";
+import { OrderLines, quickOrder } from "../trading/OrderLines";
 import { aim, aimed } from "./cursor";
 import { DOM_HEADER, ROW, type ViewData, type ViewRequest } from "./frame";
 import type { MarketParams } from "./instruments";
@@ -26,6 +27,9 @@ export const naturalGroup = (ticks: number) =>
   10 ** Math.max(0, Math.round(Math.log10(ticks * 0.00005)));
 
 export class DomView extends Surface {
+  private readonly own = new OrderLines(this.host, () => this.params.symbol, "dom");
+  /** Bords des colonnes d'achat et de vente du dernier dessin, pour les ordres au clic. */
+  private edges: { bid: [number, number]; ask: [number, number] } | null = null;
   private body: Float64Array | null = null;
   /** Prix de la première ligne ; `null` : le moteur centre l'échelle. */
   private top: number | null = null;
@@ -59,6 +63,23 @@ export class DomView extends Surface {
       aim(this, null);
       this.dirty = true;
     });
+    this.listen("click", (e) => {
+      if (!this.params.clicks || !this.edges || !this.body) return;
+      const info = instrument(this.params.symbol);
+      const box = host.getBoundingClientRect();
+      const row = Math.floor((e.clientY - box.top) / this.rowHeight) - 1;
+      const x = e.clientX - box.left;
+      const within = ([from, to]: [number, number]) => x >= from && x < to;
+      const side = within(this.edges.bid) ? "buy" : within(this.edges.ask) ? "sell" : null;
+      if (!info || !side || row < 0) return;
+      const [top, step] = [this.body[0]!, this.body[1]!];
+      const at = (ticks: number) => Number((ticks * info.priceStep).toFixed(info.priceDecimals));
+      quickOrder(this.params.symbol, side, at(top - row * step), at(this.body[4]!), "dom");
+    });
+  }
+  override dispose(): void {
+    this.own.dispose();
+    super.dispose();
   }
 
   configure(params: MarketParams): void {
@@ -177,9 +198,11 @@ export class DomView extends Surface {
     };
 
     let left = 0;
+    const edges: { bid: [number, number]; ask: [number, number] } = { bid: [0, 0], ask: [0, 0] };
     names.forEach((name, k) => {
       const right = left + (share[k]! / total) * width;
       const w = right - left;
+      if (name === "bid" || name === "ask") edges[name] = [left, right];
       const bar = (y: number, part: number, ink: Ink, fromRight: boolean, alpha = 0.28) => {
         const size = w * Math.min(1, part);
         ctx.globalAlpha = alpha;
@@ -258,6 +281,14 @@ export class DomView extends Surface {
       ctx.lineWidth = 1;
       ctx.strokeRect(0.5, (row + 1) * rowHeight + 0.5, width - 1, rowHeight - 1);
     }
+    this.edges = edges;
+    this.own.last = () => last * info.priceStep;
+    this.own.place({
+      y: (price) => ((top - Math.floor(price / step) * step) / step + 1.5) * rowHeight,
+      price: (at) => top - (Math.floor(at / rowHeight) - 1) * step,
+      bottom: height,
+      right: width,
+    });
     // Équilibre du carnet visible, sous les titres.
     if (whole > 0) {
       const share = Math.round((width * sums.bid) / whole);

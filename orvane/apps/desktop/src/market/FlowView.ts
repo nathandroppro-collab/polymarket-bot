@@ -1,6 +1,7 @@
 import { compact } from "../pairs/format";
 import { formatNumber, formatQuantity, formatTime } from "../format";
 import { app, dictionary } from "../state";
+import { OrderLines } from "../trading/OrderLines";
 import { BarSurface } from "./BarSurface";
 import { absorptionRadius, Bubbles, drawAbsorption, spread } from "./bubbles";
 import {
@@ -45,6 +46,7 @@ function edge(b: Bar, top: boolean): number {
 }
 
 export class FlowView extends BarSurface {
+  private readonly own = new OrderLines(this.host, () => this.params.symbol, "chart");
   private readonly prints = new Footprints();
   private readonly orders = new Orders();
   /** Absorptions seulement, sans bulles : les cellules disent déjà le volume. */
@@ -99,6 +101,7 @@ export class FlowView extends BarSurface {
   }
 
   override dispose(): void {
+    this.own.dispose();
     this.side.dispose();
     this.average.dispose();
     super.dispose();
@@ -262,6 +265,14 @@ export class FlowView extends BarSurface {
     this.rule(0, lastY, plot, 0, "line");
     const side = latest.close >= latest.open ? "buy" : "sell";
     this.tag(lastY, this.price(latest.close, info), side, axis);
+
+    this.own.last = () => latest.close * info.priceStep;
+    this.own.place({
+      y,
+      price: (at) => high - (at / top) * (high - low),
+      bottom: top,
+      right: plot,
+    });
 
     const { index, inside } = this.pointed(bottom);
     const b = bars[index]!;

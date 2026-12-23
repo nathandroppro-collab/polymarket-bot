@@ -12,10 +12,12 @@ use orvane_connectors::{binance, hyperliquid, okx};
 use orvane_core::{Event, InstrumentId, Source};
 use tokio::sync::mpsc::{self, UnboundedSender};
 
+use crate::trading::Trading;
 use crate::{BATCH, CALM_SILENCE, State, lock};
 
-/// Paires ouvertes en même temps, en plus de celles qui sont enregistrées.
-pub const MOST: usize = 8;
+/// Paires ouvertes en même temps, en plus de celles qui sont enregistrées : les alertes et le
+/// compte simulé en tiennent chacun quatre au plus, les écrans gardent le reste.
+pub const MOST: usize = 16;
 /// Une paire reste prête ce temps après la dernière lecture.
 const KEEP: Duration = Duration::from_secs(180);
 /// Lue plus récemment, une paire ne laisse pas sa place.
@@ -33,6 +35,8 @@ pub struct Extras {
     open: Mutex<HashMap<String, Extra>>,
     /// Un moteur alimenté à la main n'ouvre aucune liaison.
     allowed: bool,
+    /// Compte simulé qui suit ces marchés.
+    trading: Option<Trading>,
 }
 
 /// Bourse d'un nom, s'il peut en être un et aller dans une adresse.
@@ -53,9 +57,10 @@ pub fn source_of(symbol: &str) -> Option<Source> {
 }
 
 impl Extras {
-    pub fn new(allowed: bool) -> Self {
+    pub fn new(trading: Trading) -> Self {
         Self {
-            allowed,
+            allowed: true,
+            trading: Some(trading),
             ..Self::default()
         }
     }
@@ -80,7 +85,7 @@ impl Extras {
                 e.closed.store(true, Ordering::Relaxed);
             }
         }
-        let extra = start(symbol.to_owned(), source).ok()?;
+        let extra = start(symbol.to_owned(), source, self.trading.clone()).ok()?;
         let state = Arc::clone(&extra.state);
         open.insert(symbol.to_owned(), extra);
         Some(state)
@@ -106,14 +111,17 @@ impl Extras {
     }
 }
 
-fn start(symbol: String, source: Source) -> std::io::Result<Extra> {
+fn start(symbol: String, source: Source, trading: Option<Trading>) -> std::io::Result<Extra> {
     let (tx, events) = bounded(QUEUE);
     let (resync, wanted) = mpsc::unbounded_channel();
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()?;
     let extra = Extra {
-        state: Arc::new(Mutex::new(State::new(CALM_SILENCE))),
+        state: Arc::new(Mutex::new(State {
+            trading,
+            ..State::new(CALM_SILENCE)
+        })),
         read: Arc::new(Mutex::new(Instant::now())),
         closed: Arc::new(AtomicBool::new(false)),
     };
@@ -202,8 +210,8 @@ mod tests {
         ] {
             assert_eq!(source_of(name), None, "{name}");
         }
-        assert!(Extras::new(false).get("SOLUSDT").is_none());
-        assert!(Extras::new(true).get("BTC/USDT").is_none());
+        assert!(Extras::default().get("SOLUSDT").is_none());
+        assert!(Extras::new(Trading::blank()).get("BTC/USDT").is_none());
     }
 
     #[test]

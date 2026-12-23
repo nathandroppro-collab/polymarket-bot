@@ -101,6 +101,31 @@ impl Book {
         self.asks().next()
     }
 
+    /// Prix moyen d'un ordre immédiat de `amount`, en ticks × pas, qui prend les ventes, ou les
+    /// achats. `None` : la partie connue du carnet ne suffit pas.
+    pub fn average(&self, takes_asks: bool, amount: f64) -> Option<f64> {
+        let (mut left, mut qty) = (amount, 0.0);
+        let mut visit = |l: Level| {
+            let money = l.price.0 as f64 * l.qty.0 as f64;
+            let part = money.min(left);
+            left -= part;
+            qty += part / l.price.0 as f64;
+            left > 0.0
+        };
+        if takes_asks {
+            self.asks().take_while(|l| visit(*l)).for_each(drop);
+        } else {
+            self.bids().take_while(|l| visit(*l)).for_each(drop);
+        }
+        (left <= 0.0 && qty > 0.0).then(|| amount / qty)
+    }
+
+    /// Quantité au repos à ce prix, à l'achat ou à la vente.
+    pub fn resting(&self, price: Price) -> Qty {
+        let side = self.bids.get(&price).or_else(|| self.asks.get(&price));
+        side.copied().unwrap_or_default()
+    }
+
     /// Prix les plus éloignés que l'on connaisse : achat le plus bas, vente la plus haute.
     pub fn extremes(&self) -> Option<(Price, Price)> {
         Some((*self.bids.keys().next()?, *self.asks.keys().next_back()?))
@@ -181,6 +206,21 @@ mod tests {
         assert_eq!(b.bids().collect::<Vec<_>>(), levels(&[(100, 2), (98, 7)]));
         assert_eq!(b.asks().collect::<Vec<_>>(), levels(&[(101, 6), (102, 9)]));
         assert_eq!(b.sequence(), 103);
+    }
+
+    #[test]
+    fn an_immediate_order_is_priced_level_by_level() {
+        let b = book();
+        assert_eq!(
+            (b.resting(Price(98)), b.resting(Price(102))),
+            (Qty(7), Qty(9))
+        );
+        assert_eq!(b.resting(Price(100)), Qty(0));
+        // 4 à 101, puis 2 à 102.
+        assert_eq!(b.average(true, 404.0), Some(101.0));
+        assert!((b.average(true, 608.0).unwrap() - 608.0 / 6.0).abs() < 1e-9);
+        assert_eq!(b.average(false, 495.0), Some(99.0));
+        assert_eq!(b.average(false, 5000.0), None);
     }
 
     #[test]

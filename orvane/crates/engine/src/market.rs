@@ -6,7 +6,10 @@ use orvane_book::{Book, Heat};
 use orvane_core::{Bar, Event, Fill, Instrument, Interval, Price, Stream, Trade};
 use orvane_orderflow::{Flow, Series};
 
+use orvane_execution::Depth;
+
 use crate::changes::Changes;
+use crate::trading::Wire;
 
 const TAPE: usize = 5000;
 /// Le carnet est redemandé quand il reste moins d'un quart de la profondeur connue d'un côté.
@@ -43,6 +46,8 @@ pub struct Market {
     /// L'enregistrement local est en cours de relecture pour la heatmap.
     pub reading: bool,
     pub trade_ts_ns: i64,
+    /// Compte simulé qui suit ce marché.
+    pub wire: Option<Wire>,
 }
 
 /// Le carnet est à redemander à la bourse.
@@ -74,6 +79,7 @@ impl Market {
             kept_day: 0,
             reading: false,
             trade_ts_ns: 0,
+            wire: None,
         }
     }
 
@@ -81,7 +87,32 @@ impl Market {
         self.series.iter().find(|s| s.interval() == interval)
     }
 
+    pub fn depth(&self) -> Option<Depth<'_>> {
+        let book = self.book.as_ref()?;
+        Some(Depth {
+            book,
+            ts_ns: self.book_ts_ns,
+        })
+    }
+
     pub fn on_event(&mut self, event: &Event) -> Result<(), NeedsBook> {
+        let now = match event {
+            Event::Trade(t) => t.meta.ts_received_ns,
+            Event::BookSnapshot(s) => s.meta.ts_received_ns,
+            Event::BookDelta(d) => d.meta.ts_received_ns,
+            _ => return self.apply(event),
+        };
+        let Some(wire) = self.wire.take_if(|w| w.is_on()) else {
+            return self.apply(event);
+        };
+        wire.before(now, self.depth());
+        let done = self.apply(event);
+        wire.after(event, self.depth());
+        self.wire = Some(wire);
+        done
+    }
+
+    fn apply(&mut self, event: &Event) -> Result<(), NeedsBook> {
         match event {
             Event::Trade(t) => self.on_trade(t),
             Event::BookSnapshot(s) => {
@@ -191,6 +222,9 @@ impl Market {
 
     /// La liaison est coupée : plus rien n'est garanti à jour.
     pub fn interrupt(&mut self) {
+        if let Some(w) = &self.wire {
+            w.cut();
+        }
         self.lose_book();
         self.known = None;
         self.lose_trades();

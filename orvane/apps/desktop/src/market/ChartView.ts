@@ -4,6 +4,7 @@ import { BarSurface } from "./BarSurface";
 import { Bars, type ViewRequest } from "./frame";
 import type { MarketParams } from "./instruments";
 import { NO_MARKS, readMarks, readProfile, type Marks, type Profile } from "./marks";
+import { OrderLines } from "../trading/OrderLines";
 import { Side } from "./side";
 import { instrument } from "./status";
 
@@ -21,6 +22,7 @@ const PROFILE_WIDTH = 260;
 const total = (bars: Bars, i: number) => bars.at(i, BUY) + (bars.at(i, SELL) || 0);
 
 export class ChartView extends BarSurface {
+  private readonly own = new OrderLines(this.host, () => this.params.symbol, "chart");
   private readonly bars = new Bars();
   private marks: Marks = NO_MARKS;
   private profile: Profile | null = null;
@@ -51,6 +53,7 @@ export class ChartView extends BarSurface {
   );
 
   override dispose(): void {
+    this.own.dispose();
     this.marksSide.dispose();
     this.zoneSide.dispose();
     super.dispose();
@@ -187,6 +190,14 @@ export class ChartView extends BarSurface {
       { x: (ms) => this.xOf(ms, spacing), y, bottom: volumeTop - 6 },
       info,
     );
+    const height = volumeTop - 6;
+    this.own.last = () => close * info.priceStep;
+    this.own.place({
+      y,
+      price: (at) => high - (at / height) * (high - low),
+      bottom: height,
+      right: plot,
+    });
     const quantity = (ticks: number) => formatQuantity(ticks * info.qtyStep, settings, 3);
     const at = (field: number) => bars.at(index, field);
     const price = (field: number) => this.price(at(field), info);

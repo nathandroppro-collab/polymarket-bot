@@ -151,7 +151,13 @@ try {
       DEFI: "DefiLlama, dépôts",
       SENTIMENT: "alternative.me",
     };
+    // Un organisme en panne se met de côté à la main, et l'essai le dit.
+    const aside = (process.env.ORVANE_E2E_SANS ?? "").split(",");
     for (const [code, source] of Object.entries(asked)) {
+      if (aside.includes(code)) {
+        console.log(`${code} : LAISSÉ DE CÔTÉ, ${source}`);
+        continue;
+      }
       await page.keyboard.press("Control+k");
       await page.locator(".command input").fill(code);
       await page.keyboard.press("Enter");
@@ -178,7 +184,7 @@ try {
     await page.locator(".command input").fill("ALERTES");
     await page.keyboard.press("Enter");
     const alerts = page.locator("[data-panel=ALERTES]");
-    await alerts.getByText("à présent").waitFor();
+    await alerts.locator(".rule small").waitFor();
     await alerts.getByLabel("Seuil").fill("1");
     await alerts.getByLabel("Nom de l'alerte").fill("Essai complet");
     const asked = Date.now();
@@ -186,6 +192,18 @@ try {
     const notice = page.locator(".notice", { hasText: "Essai complet" });
     await notice.waitFor({ timeout: 10_000 });
     console.log("alerte :", await notice.locator("p").textContent(), `${Date.now() - asked} ms`);
+    await page.keyboard.press("Control+w");
+    // Un achat simulé s'exécute contre le vrai carnet, puis se ferme.
+    await page.keyboard.press("Control+k");
+    await page.locator(".command input").fill("BTC TICKET");
+    await page.keyboard.press("Enter");
+    const ticket = page.locator("[data-panel=TICKET]");
+    await ticket.locator(".order-send:enabled").click({ timeout: 15_000 });
+    const held = ticket.locator("tr[data-symbol=BTCUSDT]");
+    await held.waitFor();
+    console.log("achat simulé :", (await held.textContent()).slice(0, 60));
+    await held.getByRole("button", { name: "Fermer 100 % BTC" }).click();
+    await held.waitFor({ state: "detached" });
     await page.keyboard.press("Control+w");
   }
 
@@ -210,6 +228,12 @@ try {
     await alerts.locator(".alerts tbody tr", { hasText: "Déclenchée" }).waitFor();
     assert.equal(await alerts.locator("tr.choice", { hasText: "Essai complet" }).count(), 1);
     assert.equal(await page.locator(".notice").count(), 0);
+    await page.keyboard.press("Control+k");
+    await page.locator(".command input").fill("BTC TICKET");
+    await page.keyboard.press("Enter");
+    const ticket = page.locator("[data-panel=TICKET]");
+    await ticket.getByRole("tab", { name: "Trades finis" }).click();
+    await ticket.locator("tbody tr", { hasText: "BTC" }).waitFor();
   }
   assert.deepEqual(errors, []);
   if (process.env.ORVANE_E2E_CAPTURE) {

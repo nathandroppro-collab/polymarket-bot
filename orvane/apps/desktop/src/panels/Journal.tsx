@@ -1,14 +1,16 @@
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { statistics, tradeR, tradeResult, type Trade } from "../calc/finance";
 import { NumberField, Result, Signed, useNumber } from "../calc/Fields";
 import { useDocument } from "../calc/useDocument";
 import { formatTime } from "../format";
 import { Pick } from "../market/MarketPanel";
 import type { PanelModule } from "../modules";
+import { shortOf } from "../pairs/registry";
 import { Plot } from "../screens/charts";
 import { plot } from "../screens/model";
 import { useTr } from "../screens/useTr";
 import { useApp } from "../state";
+import { useAccount } from "../trading/desk";
 import { numbers } from "./Risk";
 
 interface Entry extends Trade {
@@ -33,11 +35,49 @@ const CURVE = plot("Résultat cumulé|Cumulative result", "Résultat|Result", {
   x: "0",
 });
 
+/** Trades saisis à la main, ou ceux que le compte simulé a fermés. */
 function Panel() {
+  const x = useTr();
+  const [simulated, setSimulated] = useState(false);
+  const account = useAccount();
+  const sources = (
+    <span className="segments">
+      <button aria-pressed={!simulated} onClick={() => setSimulated(false)}>
+        {x("Saisis à la main|Entered by hand")}
+      </button>
+      <button aria-pressed={simulated} disabled={!account} onClick={() => setSimulated(true)}>
+        {x("Compte simulé|Simulated account")}
+      </button>
+    </span>
+  );
+  if (!simulated || !account) return <Book key="hand" sources={sources} />;
+  return (
+    <Book
+      key="account"
+      sources={sources}
+      closed={account.rounds.map((r) => ({
+        ms: r.closedMs,
+        symbol: shortOf(r.symbol),
+        long: r.long,
+        entry: r.entry,
+        exit: r.exit,
+        quantity: r.qty,
+        stop: r.stop ?? 0,
+        fees: r.fees + r.carry,
+        setup: shortOf(r.symbol),
+        note: r.estimated ? x("ESTIMÉ|ESTIMATED") : "",
+      }))}
+    />
+  );
+}
+
+/** `closed` : trades déjà connus, à la place de ceux que l'utilisateur saisit. */
+function Book({ sources, closed }: { sources: ReactNode; closed?: Entry[] }) {
   const x = useTr();
   const n = useNumber();
   const settings = useApp((s) => s.settings);
-  const [entries, save] = useDocument("journal", parse);
+  const [written, save] = useDocument("journal", parse);
+  const entries = closed ?? written;
   const [draft, setDraft] = useState<Entry>({
     ...DRAFT,
     long: true,
@@ -53,74 +93,77 @@ function Panel() {
   const setups = [...new Set(sorted.map((e) => e.setup))];
   return (
     <div className="calc">
-      <form
-        className="form"
-        onSubmit={(e) => {
-          e.preventDefault();
-          if (!ready) return;
-          save([...entries, { ...draft, ms: Date.now() }]);
-          set({ entry: 0, exit: 0, stop: 0, note: "" });
-        }}
-      >
-        <label className="entry">
-          <span>{x("Symbole|Symbol")}</span>
-          <input
-            value={draft.symbol}
-            onChange={(e) => set({ symbol: e.target.value.toUpperCase() })}
+      {sources}
+      {!closed && (
+        <form
+          className="form"
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (!ready) return;
+            save([...entries, { ...draft, ms: Date.now() }]);
+            set({ entry: 0, exit: 0, stop: 0, note: "" });
+          }}
+        >
+          <label className="entry">
+            <span>{x("Symbole|Symbol")}</span>
+            <input
+              value={draft.symbol}
+              onChange={(e) => set({ symbol: e.target.value.toUpperCase() })}
+            />
+          </label>
+          <label className="entry">
+            <span>{x("Sens|Side")}</span>
+            <Pick
+              label={x("Sens|Side")}
+              value={draft.long ? 1 : 0}
+              options={[
+                [1, x("Achat|Long")],
+                [0, x("Vente|Short")],
+              ]}
+              onChange={(v) => set({ long: v === 1 })}
+            />
+          </label>
+          <NumberField
+            label={x("Entrée|Entry")}
+            value={draft.entry}
+            onChange={(entry) => set({ entry })}
+            min={0}
           />
-        </label>
-        <label className="entry">
-          <span>{x("Sens|Side")}</span>
-          <Pick
-            label={x("Sens|Side")}
-            value={draft.long ? 1 : 0}
-            options={[
-              [1, x("Achat|Long")],
-              [0, x("Vente|Short")],
-            ]}
-            onChange={(v) => set({ long: v === 1 })}
+          <NumberField
+            label={x("Sortie|Exit")}
+            value={draft.exit}
+            onChange={(exit) => set({ exit })}
+            min={0}
           />
-        </label>
-        <NumberField
-          label={x("Entrée|Entry")}
-          value={draft.entry}
-          onChange={(entry) => set({ entry })}
-          min={0}
-        />
-        <NumberField
-          label={x("Sortie|Exit")}
-          value={draft.exit}
-          onChange={(exit) => set({ exit })}
-          min={0}
-        />
-        <NumberField
-          label={x("Quantité|Quantity")}
-          value={draft.quantity}
-          onChange={(quantity) => set({ quantity })}
-          min={0}
-        />
-        <NumberField
-          label={x("Stop, 0 si aucun|Stop, 0 if none")}
-          value={draft.stop}
-          onChange={(stop) => set({ stop })}
-          min={0}
-        />
-        <NumberField
-          label={x("Frais|Fees")}
-          value={draft.fees}
-          onChange={(fees) => set({ fees })}
-          min={0}
-        />
-        <label className="entry">
-          <span>{x("Configuration|Setup")}</span>
-          <input value={draft.setup} onChange={(e) => set({ setup: e.target.value })} />
-        </label>
-        <label className="entry wide">
-          <span>Note</span>
-          <input value={draft.note} onChange={(e) => set({ note: e.target.value })} />
-        </label>
-        <button disabled={!ready}>{x("Ajouter le trade|Add trade")}</button>
-      </form>
+          <NumberField
+            label={x("Quantité|Quantity")}
+            value={draft.quantity}
+            onChange={(quantity) => set({ quantity })}
+            min={0}
+          />
+          <NumberField
+            label={x("Stop, 0 si aucun|Stop, 0 if none")}
+            value={draft.stop}
+            onChange={(stop) => set({ stop })}
+            min={0}
+          />
+          <NumberField
+            label={x("Frais|Fees")}
+            value={draft.fees}
+            onChange={(fees) => set({ fees })}
+            min={0}
+          />
+          <label className="entry">
+            <span>{x("Configuration|Setup")}</span>
+            <input value={draft.setup} onChange={(e) => set({ setup: e.target.value })} />
+          </label>
+          <label className="entry wide">
+            <span>Note</span>
+            <input value={draft.note} onChange={(e) => set({ note: e.target.value })} />
+          </label>
+          <button disabled={!ready}>{x("Ajouter le trade|Add trade")}</button>
+        </form>
+      )}
       <Result
         items={[
           ["Trades", s.count],
@@ -148,7 +191,7 @@ function Panel() {
               />
             </section>
             <section>
-              <h3>{x("Par configuration|By setup")}</h3>
+              <h3>{x(closed ? "Par marché|By market" : "Par configuration|By setup")}</h3>
               <div className="scroll">
                 <table className="data">
                   <tbody>
@@ -175,7 +218,7 @@ function Panel() {
               <thead>
                 <tr>
                   {[
-                    "Saisi le|Entered",
+                    closed ? "Fermé le|Closed" : "Saisi le|Entered",
                     "Symbole|Symbol",
                     "Sens|Side",
                     "Entrée|Entry",
@@ -211,9 +254,11 @@ function Panel() {
                     <td>{e.setup}</td>
                     <td>{e.note}</td>
                     <td>
-                      <button onClick={() => save(entries.filter((o) => o !== e))}>
-                        {x("Supprimer|Delete")}
-                      </button>
+                      {!closed && (
+                        <button onClick={() => save(entries.filter((o) => o !== e))}>
+                          {x("Supprimer|Delete")}
+                        </button>
+                      )}
                     </td>
                   </tr>
                 ))}

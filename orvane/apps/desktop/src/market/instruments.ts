@@ -82,6 +82,8 @@ export interface MarketParams {
   wall: (typeof WALLS)[number];
   /** Cumul du carnet à partir du meilleur prix. */
   cumulative: boolean;
+  /** Un clic dans le carnet y pose un ordre du compte simulé. */
+  clicks: boolean;
   /** Côté gardé dans les transactions. */
   side: (typeof SIDES)[number];
   /** Signaux listés. */
@@ -173,6 +175,7 @@ export const DEFAULTS: MarketParams = {
   visible: true,
   wall: 5,
   cumulative: true,
+  clicks: false,
   side: "both",
   kinds: SIGNAL_KINDS,
   grouped: false,
@@ -220,6 +223,7 @@ const CHOICES: { [K in keyof MarketParams]?: readonly MarketParams[K][] } = {
   visible: [true, false],
   wall: WALLS,
   cumulative: [true, false],
+  clicks: [true, false],
   side: SIDES,
   bubbles: BUBBLES,
   absorption: ABSORPTIONS,

@@ -2,6 +2,7 @@ import { heatColor, heatLevel, type Color } from "@orvane/renderer";
 import { formatNumber, formatTime } from "../format";
 import { unitOf } from "../pairs/registry";
 import { app, dictionary } from "../state";
+import { OrderLines } from "../trading/OrderLines";
 import { short } from "./FlowView";
 import {
   absorptionRadius,
@@ -66,6 +67,7 @@ export interface HeatEvents extends GpuEvents {
 }
 
 export class HeatView extends GpuSurface {
+  private readonly own = new OrderLines(this.host, () => this.params.symbol, "chart");
   private front = new HeatStore();
   /** Carte en préparation après un zoom ou un déplacement : elle remplace l'autre une fois pleine. */
   private back = new HeatStore();
@@ -180,6 +182,7 @@ export class HeatView extends GpuSurface {
   }
 
   override dispose(): void {
+    this.own.dispose();
     this.history.dispose();
     this.exchanged.dispose();
     super.dispose();
@@ -518,6 +521,13 @@ export class HeatView extends GpuSurface {
       else under = `   ${this.price(price, info)} : ${this.sideValue(cursor.x, price, quantity)}`;
     }
     this.share(params.symbol, aim, { x, y, bottom }, info);
+    this.own.last = () => middle * info.priceStep;
+    this.own.place({
+      y,
+      price: (at) => f.high - (at / bottom) * (f.high - f.low),
+      bottom,
+      right: plot,
+    });
     const { bid, ask, changes } = this.info;
     this.events.onReadout(
       `${this.price(bid, info)} / ${this.price(ask, info)}   ` +

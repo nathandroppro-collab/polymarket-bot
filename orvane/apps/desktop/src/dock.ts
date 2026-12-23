@@ -180,12 +180,17 @@ export const TEMPLATES = {
     { code: "ACTIONNAIRES", by: ["INITIES"] },
   ],
   desk: [
-    { code: "PORTEF" },
-    { code: "RISQUE", by: ["PORTEF", "right"] },
-    { code: "JOURNAL", by: ["PORTEF", "below"] },
-    { code: "TICKET", by: ["RISQUE", "below"] },
-    { code: "ALERTES", by: ["TICKET"] },
-    { code: "NOTES", by: ["TICKET"] },
+    { code: "TICKET", params: { link: 1 } },
+    { code: "EXECUTION", by: ["TICKET"] },
+    { code: "ALGOS", by: ["TICKET"] },
+    { code: "JOURNAL", by: ["TICKET"] },
+    { code: "GRAPH", by: ["TICKET", "right"], params: { link: 1 } },
+    { code: "DOM", by: ["GRAPH", "right"], params: { link: 1 } },
+    { code: "HEAT", by: ["GRAPH", "below"], params: { link: 1 } },
+    { code: "ALERTES", by: ["HEAT"] },
+    { code: "RISQUE", by: ["HEAT"] },
+    { code: "PORTEF", by: ["HEAT"] },
+    { code: "NOTES", by: ["HEAT"] },
   ],
 } satisfies Record<string, Placed[]>;
 export type Template = keyof typeof TEMPLATES;
@@ -199,6 +204,7 @@ const OFFERED: readonly Template[] = [
   "fx",
   "perps",
   "goods",
+  "desk",
 ];
 /** Celles des premières versions, qui notaient seulement que l'offre était faite. */
 const FIRST: readonly Template[] = ["flow", "options", "macro", "fx"];

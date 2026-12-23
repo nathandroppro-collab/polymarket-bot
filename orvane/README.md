@@ -2,7 +2,7 @@
 
 Terminal de marché de bureau, mono-utilisateur. Le cahier des charges est dans [SPEC.md](SPEC.md), l'état réel dans [PROGRESS.md](PROGRESS.md), la suite dans [ROADMAP.md](ROADMAP.md).
 
-La version actuelle montre l'interface complète. Les données réelles couvrent, en direct, toutes les paires au comptant de Binance (cryptomonnaies, or, et jetons de 128 actions et fonds), près de 900 contrats perpétuels d'OKX et d'Hyperliquid (cryptomonnaies, or, pétrole, indices, actions, devises) et les options de Deribit sur Bitcoin et Ether ; et l'économie : taux, inflation, emploi, devises, positions, liquidité, dette et agenda (statistiques officielles). Les autres écrans attendent leur source et l'annoncent. Les données sont publiques et gratuites, sans clé ni compte. **Aucun ordre ne peut être passé.**
+La version actuelle montre l'interface complète. Les données réelles couvrent, en direct, toutes les paires au comptant de Binance (cryptomonnaies, or, et jetons de 128 actions et fonds), près de 900 contrats perpétuels d'OKX et d'Hyperliquid (cryptomonnaies, or, pétrole, indices, actions, devises) et les options de Deribit sur Bitcoin et Ether ; et l'économie : taux, inflation, emploi, devises, positions, liquidité, dette et agenda (statistiques officielles). Les autres écrans attendent leur source et l'annoncent. Les données sont publiques et gratuites, sans clé ni compte. **Aucun ordre réel ne peut être passé** : seul un compte simulé existe.
 
 ## Utiliser
 
@@ -38,6 +38,8 @@ Choisis une fonction dans le menu de gauche ou sur le globe, tape une commande n
 | `CAL`, `DISCOURS`         | Agenda économique, avis des parieurs, discours de la Fed            |
 | `EMPLOI`, `RECESSION`     | Emploi américain, signaux de récession et leur bilan depuis 1962    |
 | `ALERTES`                 | Alertes à plusieurs conditions, essayées d'abord sur le passé       |
+| `BTC TICKET`              | Compte simulé : ordres, positions, risque, historique               |
+| `EXECUTION`, `ALGOS`      | Coût d'un ordre avant et après l'envoi, ordres découpés             |
 | `FX`, `COT`               | Devises et leur force, positions des fonds sur 42 marchés           |
 | `LIQUIDITE`, `SAISON`     | Bilans des banques centrales, saisonnalité de 38 marchés            |
 | `PREVISIONS`              | Marchés prédictifs, en lecture seule                                |
@@ -63,6 +65,13 @@ Les panneaux d'un même groupe de couleur changent de symbole ensemble. L'interf
 - « Réglages », dans `FLOW` et `HEAT`, ouvre tous les réglages. `HEAT` y propose cinq modèles prêts, puis couleurs, seuils, lissage, bulles et colonnes.
 - Les signaux (extrêmes fragiles, épuisements, absorptions…) se choisissent dans les réglages de `FLOW`. Leurs définitions sont dans la [décision 0006](docs/decisions/0006-order-flow.md).
 - « 24 h », dans `HEAT`, montre toute la journée enregistrée.
+
+### Ordres simulés
+
+- Clic droit sur `GRAPH`, `FLOW`, `HEAT` ou `DOM` : acheter, vendre, sortir ou poser une alerte à ce prix. La taille est celle du `TICKET`.
+- L'étiquette d'un ordre se glisse pour changer son prix ; sa croix l'annule. Celle de la position la ferme.
+- « Ordres au clic », dans `DOM` : un clic dans les achats ou les ventes pose un ordre limite.
+- Tout se passe sur un compte simulé, contre le vrai carnet. Ses règles sont dans la [décision 0016](docs/decisions/0016-compte-simule.md).
 
 ## Installer
 

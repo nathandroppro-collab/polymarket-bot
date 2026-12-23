@@ -74,7 +74,9 @@ function clock(from: number, to: number, most: number, settings: Settings) {
   for (let k = Math.ceil((from + shift) / step - 1e-6); k * step - shift <= to; k++) {
     const day = k * step - shift;
     const isMidnight = Math.abs(k * step - Math.round(k * step)) < 1e-6;
-    out.push({ day, label: formatTime(day * DAY_MS, settings, isMidnight ? "day" : "minute") });
+    // Une seconde de trop peu, en virgule flottante, écrirait 9:59 pour 10:00.
+    const ms = Math.round((day * DAY_MS) / 1000) * 1000;
+    out.push({ day, label: formatTime(ms, settings, isMidnight ? "day" : "minute") });
   }
   return out;
 }

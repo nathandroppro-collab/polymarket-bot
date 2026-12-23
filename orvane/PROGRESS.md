@@ -1,5 +1,41 @@
 # État réel du projet
 
+## Compte simulé, coût d'exécution et algorithmes — 23 décembre 2026
+
+Deuxième bloc de la phase 3. Le menu compte **162 fonctions** : 100 utilisables et 62 qui attendent une source. **Aucun ordre réel ne peut partir.**
+
+### Ce qui fonctionne
+
+- **`TICKET`** : ordres marché, limite, stop, stop-limite, suiveur et OCO ; stop de protection, jusqu'à trois objectifs, passage au prix d'entrée. Taille en quantité, en montant ou en part du capital risquée. Positions, ordres, trades finis, journal d'audit et réglages.
+- **Sur les graphiques** : clic droit pour acheter, vendre, sortir ou poser une alerte ; les ordres et la position sont tracés sur `GRAPH`, `FLOW`, `HEAT` et `DOM`, et se glissent.
+- **Exécution contre le vrai carnet**, avec délai, file d'attente, exécutions partielles, frais et financement. Après une coupure, ce qui a été manqué est reconstitué d'après les barres, `ESTIMÉ`.
+- **Limites vérifiées avant chaque envoi** : perte du jour, montant, exposition, cadence, blocage. Arrêt d'urgence.
+- **`EXECUTION`** : ce que chaque ordre a coûté, et ce qu'il coûterait sur plusieurs plateformes avant de l'envoyer.
+- **`ALGOS`** : TWAP, VWAP, part du volume et iceberg, avec pause et reprise.
+- **`JOURNAL`** analyse aussi les trades du compte simulé.
+
+### Défauts trouvés et corrigés
+
+- La lecture des nombres sur le disque pouvait changer leur dernier chiffre : un compte relu n'était pas tout à fait celui enregistré.
+- « Tout annuler » rattrapait un ordre au marché déjà parti, ce qu'aucune bourse ne permet.
+- Un axe horaire écrivait « 09:59 » pour 10:00.
+
+### Tests
+
+| Suite                         | Résultat                                                                                                                                                                                 |
+| ----------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Rust                          | 234 réussis, clippy sans avertissement, dont 34 pour le compte simulé                                                                                                                    |
+| Unitaires TypeScript          | 308 réussis                                                                                                                                                                              |
+| Interface dans Chromium       | 101 réussis                                                                                                                                                                              |
+| Navigateur sur le vrai marché | réussi : alerte affichée en 1 s, achat simulé exécuté et retrouvé après redémarrage. `ENDETTEMENT` a été mis de côté : la Banque des règlements internationaux est en panne (erreur 503) |
+| Débit du moteur               | 912 000 événements par seconde, écriture comprise (objectif : 200 000)                                                                                                                   |
+
+### Limites
+
+- Un gros ordre simulé ne fait pas bouger le marché.
+- L'intérêt d'une vente à découvert au comptant est une hypothèse, réglable.
+- Le carnet d'Hyperliquid n'a que vingt niveaux par côté.
+
 ## Alertes — 23 décembre 2026
 
 Premier bloc de la phase 3. Le menu compte **162 fonctions** : 97 utilisables et 65 qui attendent une source.
