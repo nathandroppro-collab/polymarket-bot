@@ -97,8 +97,9 @@ async fn main() -> Result<(), AnyError> {
     let _lock = lock(&o.data)?;
     let key = key(&o.data)?;
     let opened = Store::open_or_recover(&o.data.join("orvane.db"))?;
-    let recording = opened.store.state()?.settings;
-    let engine = Engine::start(o.data.join("marche"), api::recording(&recording))?;
+    let settings = opened.store.state()?.settings;
+    let engine = Engine::start(o.data.join("marche"), api::recording(&settings))?;
+    engine.sign(api::contact(&settings));
     let app = Arc::new(api::App {
         engine,
         store: Mutex::new(opened.store),

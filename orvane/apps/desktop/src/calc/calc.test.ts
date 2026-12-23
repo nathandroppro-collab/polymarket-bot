@@ -5,6 +5,7 @@ import {
   bondYield,
   cumulative,
   dcf,
+  impliedGrowth,
   option,
   outcome,
   profit,
@@ -114,6 +115,18 @@ it("DCF : un an puis rente, à la main", () => {
   expect(
     dcf({ flow: 1, growth: 0, years: 5, terminal: 0.1, discount: 0.1, netDebt: 0, shares: 1 }),
   ).toBeNull();
+});
+
+it("croissance que suppose un cours : l'actualisation à l'envers", () => {
+  const d = {
+    ...{ flow: 100, growth: 0.07, years: 10, terminal: 0.02, discount: 0.09 },
+    ...{ netDebt: 50, shares: 10 },
+  };
+  expect(impliedGrowth(d, dcf(d)!.perShare)).toBeCloseTo(0.07, 8);
+  // Un flux négatif ou un cours hors de portée n'en suppose aucune.
+  expect(impliedGrowth({ ...d, flow: -1 }, 100)).toBeNull();
+  expect(impliedGrowth(d, 1e12)).toBeNull();
+  expect(impliedGrowth({ ...d, terminal: 0.1 }, 100)).toBeNull();
 });
 
 it("taille de position : arrondie sous le risque choisi", () => {

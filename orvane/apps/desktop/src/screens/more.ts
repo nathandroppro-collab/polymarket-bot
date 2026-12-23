@@ -296,35 +296,6 @@ export const MORE_SCREENS: readonly Screen[] = [
       ),
     ),
   ),
-  screen(
-    "DETTE",
-    "DDIS ECHEANCIER",
-    7,
-    EDGAR,
-    tab(
-      "Dette de l'entreprise|Company debt",
-      row(
-        1,
-        facts(
-          "Structure",
-          "Dette brute, Md|Gross debt, bn:n1@40;Trésorerie, Md|Cash, bn:n1@14;Dette nette / EBITDA|Net debt / EBITDA:n1@2;Couverture des intérêts|Interest cover:n1@9;Coupon moyen|Average coupon:r2@4;Maturité moyenne, ans|Average maturity, years:n1@7",
-        ),
-      ),
-      row(
-        3,
-        plot(
-          "Remboursements par année, Md|Repayments by year, bn",
-          "Obligations|Bonds;Prêts|Loans",
-          { style: "stack", x: "2026;2027;2028;2029;2030;2031;2032;2033+", around: 4 },
-        ),
-        table(
-          "Titres|Securities",
-          "Coupon:r2@4;Échéance|Maturity:date;Montant, M|Amount, M:n0@900;Rang|Rank:t@Senior,Subordonné",
-          10,
-        ),
-      ),
-    ),
-  ),
 
   // Devises
   screen(
@@ -382,33 +353,6 @@ export const MORE_SCREENS: readonly Screen[] = [
     ),
   ),
   // Entreprises
-  screen(
-    "RATIOS",
-    "MULTIPLES",
-    7,
-    EDGAR,
-    tab(
-      "Dix ans|Ten years",
-      row(
-        1,
-        matrix(
-          "Ratios",
-          "PER|P/E;VE / EBITDA|EV / EBITDA;Cours / ventes|Price / sales;Marge brute, %|Gross margin, %;Marge nette, %|Net margin, %;ROE, %;ROIC, %;Dette nette / EBITDA|Net debt / EBITDA",
-          YEARS,
-          { scale: "plain", around: 18, digits: 1 },
-        ),
-      ),
-      row(
-        1,
-        plot("PER et sa moyenne|P/E and its average", "PER|P/E;Moyenne|Average", { around: 22 }),
-        plot(
-          "Décomposition du ROE|ROE breakdown",
-          "Marge|Margin;Rotation|Turnover;Levier|Leverage",
-          { x: YEARS, style: "bars", around: 4 },
-        ),
-      ),
-    ),
-  ),
   screen(
     "SEGMENTS",
     "ACTIVITES",
@@ -564,95 +508,6 @@ export const MORE_SCREENS: readonly Screen[] = [
           "Achats et ventes par mois, M$|Monthly buys and sells, $M",
           "Achats|Buys;Ventes|Sells",
           { style: "bars", x: MONTHS, opposite: true, around: 14 },
-        ),
-      ),
-    ),
-  ),
-  screen(
-    "DIVIDENDES",
-    "DVD COUPONS",
-    7,
-    EDGAR,
-    tab(
-      "Dividendes|Dividends",
-      row(
-        1,
-        facts(
-          "Situation|Status",
-          "Rendement|Yield:r2@2;Dividende annuel|Annual dividend:n2@3;Taux de distribution|Payout ratio:part;Croissance 5 ans|5-year growth:p1@7;Années de hausse|Years of growth:n0@14;Prochain détachement|Next ex-date:date",
-        ),
-      ),
-      row(
-        3,
-        plot("Dividende par action|Dividend per share", "Dividende|Dividend", {
-          style: "bars",
-          x: YEARS,
-          around: 3,
-          digits: 2,
-        }),
-        table(
-          "Historique|History",
-          "Détachement|Ex-date:date;Paiement|Payment:date;Montant|Amount:n2@0.8;Type:t@Ordinaire,Exceptionnel",
-          12,
-        ),
-      ),
-    ),
-  ),
-  screen(
-    "RACHATS",
-    "BUYBACKS",
-    7,
-    EDGAR,
-    tab(
-      "Rachats d'actions|Buybacks",
-      row(
-        1,
-        plot("Rachats par trimestre, Md|Buybacks by quarter, bn", "Rachats|Buybacks", {
-          style: "bars",
-          x: YEARS,
-          around: 14,
-        }),
-        plot("Nombre d'actions, M|Share count, M", "Actions|Shares", {
-          style: "area",
-          around: 2400,
-          digits: 0,
-        }),
-      ),
-      row(
-        1,
-        table(
-          "Programmes|Programmes",
-          "Annonce|Announced:date;Société|Company:t@Société A,Société B;Montant, Md|Amount, bn:n1@20;Part du capital|Share of capital:r1@4;Exécuté|Completed:part",
-          12,
-        ),
-      ),
-    ),
-  ),
-  screen(
-    "DEFAUT",
-    "DRSK",
-    7,
-    "SEC EDGAR et cours d'actions|SEC EDGAR and equity prices",
-    tab(
-      "Risque de défaut|Default risk",
-      row(
-        1,
-        facts(
-          "Modèle|Model",
-          "Défaut à un an|One-year default:r2@0.4;Distance au défaut|Distance to default:n1@6;Altman Z:n1@4;Prime de CDS théorique, pb|Model CDS, bp:n0@60;Note équivalente|Equivalent rating:t@BBB,A",
-        ),
-      ),
-      row(
-        3,
-        plot("Probabilité de défaut|Default probability", "1 an|1 year;5 ans|5 years", {
-          around: 1,
-          digits: 2,
-          unit: "%",
-        }),
-        table(
-          "Facteurs|Drivers",
-          "Facteur|Driver;Valeur|Value:n2@2;Effet|Effect:c2@0.3",
-          "Dette / actifs|Debt / assets;Volatilité|Volatility;Couverture des intérêts|Interest cover;Liquidité|Liquidity",
         ),
       ),
     ),

@@ -187,6 +187,7 @@ try {
       AGRI: "USDA, PSD",
       CONSENSUS: "Fed, projections",
       ACTU: "Annonces officielles",
+      "FUND KO": "SEC, EDGAR",
     };
     // Un organisme en panne se met de côté à la main, et l'essai le dit.
     const aside = (process.env.ORVANE_E2E_SANS ?? "").split(",");
@@ -198,7 +199,7 @@ try {
       await page.keyboard.press("Control+k");
       await page.locator(".command input").fill(code);
       await page.keyboard.press("Enter");
-      const desk = page.locator(`[data-panel=${code}]`);
+      const desk = page.locator(`[data-panel=${code.split(" ")[0]}]`);
       // Une étiquette « estimé » peut citer la source sans donner d'heure de lecture.
       const named = desk.locator(".origins .quality").filter({ hasText: source });
       const origin = named.filter({ hasText: "lu à" }).first();

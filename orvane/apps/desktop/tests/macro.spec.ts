@@ -53,9 +53,19 @@ const SCREENS = {
   AGRI: "USDA, PSD",
   CONSENSUS: "Fed, projections",
   ACTU: "Annonces officielles",
+  FUND: "SEC, EDGAR",
+  RATIOS: "SEC, EDGAR",
+  PAIRS: "SEC, EDGAR",
+  RESULTATS: "SEC, EDGAR",
+  DIVIDENDES: "SEC, EDGAR",
+  RACHATS: "SEC, EDGAR",
+  DETTE: "SEC, EDGAR",
+  DEFAUT: "SEC, EDGAR",
+  DOCS: "SEC, EDGAR",
+  EVENTS: "SEC, EDGAR",
 };
 /** Les écrans se partagent entre plusieurs tests, qui avancent en même temps. */
-const PARTS = 7;
+const PARTS = 9;
 
 test("les écrans macro, sans moteur, nomment la source et ne montrent aucune valeur", async ({
   page,

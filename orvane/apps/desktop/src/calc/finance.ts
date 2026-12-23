@@ -234,6 +234,21 @@ export function dcf(d: Dcf) {
   return { flows, near, terminal, enterprise, equity, perShare: equity / d.shares };
 }
 
+/** Croissance qui donne ce cours, toutes les autres hypothèses gardées ; `null` : aucune. */
+export function impliedGrowth(d: Dcf, price: number): number | null {
+  const at = (growth: number) => dcf({ ...d, growth })?.perShare ?? null;
+  let [low, high] = [-0.9, 2];
+  const ends = [at(low), at(high)];
+  if (ends[0] == null || ends[1] == null || d.flow <= 0) return null;
+  if (price < ends[0] || price > ends[1]) return null;
+  for (let i = 0; i < 60; i++) {
+    const middle = (low + high) / 2;
+    if (at(middle)! < price) low = middle;
+    else high = middle;
+  }
+  return (low + high) / 2;
+}
+
 export interface Risk {
   capital: number;
   /** Part du capital risquée, en proportion. */

@@ -43,7 +43,16 @@ pub fn load_state(app: State<'_, App>) -> Reply<Loaded> {
 pub fn save_settings(app: State<'_, App>, settings: Value) -> Reply<()> {
     store(&app).save_settings(&settings).map_err(text)?;
     app.engine.configure(recording(&settings));
+    app.engine.sign(contact(&settings));
     Ok(())
+}
+
+/// Adresse de contact que l'utilisateur donne à la SEC ; vide : aucune.
+pub fn contact(settings: &Value) -> &str {
+    settings
+        .get("contact")
+        .and_then(Value::as_str)
+        .unwrap_or_default()
 }
 
 /// Réglages d'enregistrement ; absents ou illisibles, ceux d'origine.

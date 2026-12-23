@@ -3,6 +3,7 @@ import { commands, execute } from "./commands/run";
 import { fold, score } from "./commands/search";
 import { focusActivePanel } from "./dock";
 import type { Dictionary } from "./i18n";
+import { searchCompanies, useCompanies, type Listed } from "./companies/list";
 import { COUNTRIES } from "./globe/countries";
 import { areaName } from "./macro/areas";
 import { parseMarketArgs } from "./market/instruments";
@@ -22,6 +23,7 @@ function suggest(
   language: "fr" | "en",
   workspaces: string[],
   history: string[],
+  companies: readonly Listed[],
 ) {
   const query = text.trim();
   if (!query) {
@@ -37,6 +39,19 @@ function suggest(
   const isCommand = commands().some((c) => isNamed(c.code, words[0]!));
   const isMarket = (word: string) =>
     commands().some((c) => c.market && score(word, [c.code, ...c.aliases], "") >= 80);
+  // « MSFT FU » propose les écrans d'entreprise de Microsoft.
+  if (words.length === 2 && !isCommand) {
+    const [subject] = searchCompanies(companies, words[0]!, 1);
+    const wanted = commands().filter(
+      (c) => c.company && score(words[1]!, [c.code, ...c.aliases], t.title[c.code]) >= 60,
+    );
+    if (subject && fold(subject.ticker) === fold(words[0]!) && wanted.length)
+      return wanted.map((c) => ({
+        line: `${subject.ticker} ${c.code}`,
+        label: `${t.title[c.code]}, ${subject.name}`,
+        ready: true,
+      }));
+  }
   // « BTC GRAPH 5m » se cherche comme « GRAPH BTC 5m », et garde sa forme. « FLOW 5m » reste le
   // footprint, bien qu'une cryptomonnaie porte ce nom.
   const isSymbol =
@@ -74,6 +89,16 @@ function suggest(
       }
       continue;
     }
+    if (args && c.company && rank === 100) {
+      for (const found of searchCompanies(companies, args, 8))
+        ranked.push({
+          line: `${c.code} ${found.ticker}`,
+          label: found.name,
+          ready: true,
+          rank: fold(found.ticker) === fold(args) ? 100 : 60,
+        });
+      continue;
+    }
     if (args && !(c.takesArgs && rank === 100)) continue;
     ranked.push({
       line: args ? `${c.code} ${args}` : c.code,
@@ -98,6 +123,15 @@ function suggest(
         ready: true,
         rank: c.code === "GRAPH" ? 102 : 101,
       });
+  // Une société sans marché dans Orvane a quand même des comptes : « KO », « coca ».
+  if (!symbol && !args && head.length > 1)
+    for (const found of searchCompanies(companies, head, 4))
+      ranked.push({
+        line: `FUND ${found.ticker}`,
+        label: found.name,
+        ready: true,
+        rank: fold(found.ticker) === fold(head) ? 99 : 30,
+      });
   return ranked.sort((a, b) => b.rank - a.rank);
 }
 
@@ -115,12 +149,15 @@ export function CommandBar({ initial }: { initial: string }) {
   const [, relearn] = useReducer((n: number) => n + 1, 0);
   useEffect(() => onLearned(relearn), []);
 
+  const companies = useCompanies();
+
   const items: Suggestion[] = suggest(
     text,
     t,
     language,
     workspaces.map((w) => w.name),
     history,
+    companies,
   );
   const current = items[index];
 

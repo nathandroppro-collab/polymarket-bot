@@ -49,6 +49,11 @@ async fn main() -> Result<(), Failure> {
             page.error
         );
         if let Some(data) = page.data {
+            // ORVANE_REPONSES : dossier où garder les réponses entières.
+            if let Ok(folder) = std::env::var("ORVANE_REPONSES") {
+                let name: String = text.chars().filter(|c| c.is_alphanumeric()).collect();
+                std::fs::write(format!("{folder}/{name}.json"), data.get())?;
+            }
             println!("   {}", shape(&serde_json::from_str(data.get())?, 4));
         }
     }

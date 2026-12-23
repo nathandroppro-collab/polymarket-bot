@@ -282,7 +282,46 @@ export interface Contents {
   generation: Generation;
   crops: Crop[];
   weather: Weather;
+  company: Company;
 }
+/** Une société cotée aux États-Unis : voir `official/filings.rs`. */
+export interface Company {
+  cik: number;
+  name: string;
+  tickers: string[];
+  exchanges: string[];
+  activity: string;
+  sic: string;
+  /** « 0925 » : exercice clos vers le 25 septembre. */
+  yearEnd: string;
+  state: string;
+  category: string;
+  former: [string, number | null][];
+  currency: string;
+  /** Fins d'exercice et de trimestre. */
+  years: number[];
+  quarters: number[];
+  lines: Record<string, Line>;
+  /** Jour et nombre d'actions nouvelles pour une ancienne. */
+  splits: [number, number][];
+  /** Jour et nombre d'actions. */
+  shares: [number, number] | null;
+  filings: Filing[];
+}
+export interface Line {
+  years: (number | null)[];
+  quarters: (number | null)[];
+}
+/** Formulaire, dépôt en ms, période décrite, rubriques, numéro, document, intitulé. */
+export type Filing = [
+  form: string,
+  ms: number,
+  period: number | null,
+  items: string,
+  accession: string,
+  doc: string,
+  about: string,
+];
 /** Textes de la Fed. */
 export type Speech = "speech" | "testimony" | "release";
 /** Qui publie une annonce. */
@@ -448,6 +487,7 @@ export type Query =
   | { kind: "network"; chain: Network }
   | { kind: "electricity"; zone: string }
   | { kind: "generation"; country: string }
+  | { kind: "company"; cik: number }
   | { kind: "questions"; topic: Topic };
 type Kind = Query["kind"];
 
@@ -515,6 +555,7 @@ const ORIGINS: Record<Kind, readonly [Text, "live" | "endOfDay" | "delayed"]> = 
   generation: ["Energy-Charts.info, production|Energy-Charts.info, generation", "delayed"],
   crops: ["USDA, PSD", "delayed"],
   weather: ["NOAA, Open-Meteo", "delayed"],
+  company: ["SEC, EDGAR", "delayed"],
 };
 
 export const PLACE_NAMES: Record<Place, string> = {
@@ -561,6 +602,7 @@ const PERIODS: Partial<Record<Kind, number>> = {
 function made(kind: Kind, data: Partial<Contents>): number | undefined {
   if (data.rounds) return data.rounds.at(-1)?.day;
   if (data.shorts) return data.shorts.days.at(-1);
+  if (data.company) return data.company.quarters.at(-1) ?? data.company.years.at(-1);
   if (kind === "prospects") return data.series?.find((s) => s.key === "updated")?.days[0];
   if (kind !== "projections") return undefined;
   const codes = (data.series ?? []).flatMap((s) =>

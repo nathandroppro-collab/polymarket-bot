@@ -25,7 +25,12 @@ export interface Settings {
   /** Rubriques du menu repliées. */
   folded: string[];
   motion: boolean;
+  /** Adresse donnée à la SEC, et à elle seule ; vide : un nom sans adresse. Lue par le moteur. */
+  contact: string;
 }
+/** Une adresse complète, ou rien. */
+export const isContact = (text: string) =>
+  text === "" || (text.length <= 100 && /^[\x21-\x7e]+@[\x21-\x7e]+\.[a-z]{2,}$/i.test(text));
 
 export const DEFAULT_SETTINGS: Settings = {
   language: "fr",
@@ -39,6 +44,7 @@ export const DEFAULT_SETTINGS: Settings = {
   history: [],
   folded: [],
   motion: true,
+  contact: "",
 };
 
 export function isTimeZone(zone: string): boolean {
@@ -74,6 +80,7 @@ export function parseSettings(raw: unknown): Settings {
       ? r["folded"].filter((g): g is string => typeof g === "string")
       : DEFAULT_SETTINGS.folded,
     motion: r["motion"] !== false,
+    contact: typeof r["contact"] === "string" && isContact(r["contact"]) ? r["contact"] : "",
     language: oneOf(LANGUAGES, r["language"], DEFAULT_SETTINGS.language),
     theme: oneOf(THEMES, r["theme"], DEFAULT_SETTINGS.theme),
     density: oneOf(DENSITIES, r["density"], DEFAULT_SETTINGS.density),

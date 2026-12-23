@@ -52,6 +52,14 @@ fn reply(v: impl Serialize) -> Reply {
     Ok(Json(serde_json::to_value(v)?))
 }
 
+/// Adresse de contact que l'utilisateur donne à la SEC ; vide : aucune.
+pub fn contact(settings: &Value) -> &str {
+    settings
+        .get("contact")
+        .and_then(Value::as_str)
+        .unwrap_or_default()
+}
+
 /// Réglages d'enregistrement ; absents ou illisibles, ceux d'origine.
 pub fn recording(settings: &Value) -> Recording {
     settings
@@ -162,6 +170,7 @@ async fn command(State(app): Shared, Path(name): Path<String>, Json(a): Json<Nam
         "save_settings" => {
             db.save_settings(&a.value)?;
             app.engine.configure(recording(&a.value));
+            app.engine.sign(contact(&a.value));
             reply(())
         }
         "load_document" => reply(db.document(&a.key)?),

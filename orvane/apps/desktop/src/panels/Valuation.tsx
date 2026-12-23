@@ -1,6 +1,11 @@
-import { dcf, type Dcf } from "../calc/finance";
-import { NumberField, Result, useNumber } from "../calc/Fields";
+import { dcf, impliedGrowth, type Dcf } from "../calc/finance";
+import { NumberField, Result, Signed, useNumber } from "../calc/Fields";
 import { useDocument } from "../calc/useDocument";
+import { AccountsFill } from "../companies/AccountsFill";
+import { pace, recent } from "../companies/book";
+import { usePrice } from "../companies/chosen";
+import { findCompany, useCompanies } from "../companies/list";
+import type { Company } from "../macro/source";
 import type { PanelModule } from "../modules";
 import { Matrix, Plot } from "../screens/charts";
 import { matrix, plot } from "../screens/model";
@@ -16,7 +21,35 @@ const START: Dcf = {
   netDebt: 500,
   shares: 100,
 };
-const parse = numbers(START);
+const figures = numbers(START);
+/** `from` : société dont viennent les chiffres ; vide, ils ont été saisis. */
+const parse = (raw: unknown): Dcf & { from: string } => {
+  const from = (raw as { from?: unknown } | null)?.from;
+  return { ...figures(raw), from: typeof from === "string" ? from : "" };
+};
+const million = (v: number | null) => (v === null ? null : Number((v / 1e6).toPrecision(8)));
+const accounts = (c: Company) => {
+  const past = pace(c, "revenue", 5) ?? pace(c, "revenue", 3);
+  return {
+    flow: million(recent(c, "free")),
+    // Aucune société ne garde dix ans une croissance de crise ou de fusée.
+    growth: past === null ? null : Number((Math.min(20, Math.max(-5, past)) / 100).toFixed(3)),
+    netDebt: million(recent(c, "netDebt")),
+    shares: million(c.shares?.[1] ?? null),
+  };
+};
+const NAMES = {
+  flow: "Flux disponible|Free cash flow",
+  growth: "Croissance|Growth",
+  netDebt: "Dette nette|Net debt",
+  shares: "Actions|Shares",
+};
+/** Écart de croissance et de taux de chaque scénario, en proportion. */
+const SCENARIOS = [
+  ["Prudent|Cautious", -0.03, 0.01],
+  ["Central", 0, 0],
+  ["Favorable|Favourable", 0.03, -0.01],
+] as const;
 const FLOWS = plot(
   "Flux actualisés|Discounted cash flows",
   "Flux|Cash flow;Valeur actuelle|Present value",
@@ -27,6 +60,9 @@ function Panel() {
   const x = useTr();
   const n = useNumber();
   const [d, save] = useDocument("valo", parse);
+  const from = d?.from ?? "";
+  const listed = findCompany(useCompanies(), from);
+  const { price } = usePrice(listed);
   if (!d) return null;
   const set = (key: keyof Dcf) => (value: number) => save({ ...d, [key]: value });
   const r = dcf(d);
@@ -39,8 +75,16 @@ function Panel() {
     ends.map(percent).join(";"),
     { scale: "plain" },
   );
+  const implied = price && impliedGrowth(d, price.value);
+  const gap = (value: number | undefined) =>
+    price && value !== undefined ? (value / price.value - 1) * 100 : null;
   return (
     <div className="calc">
+      <AccountsFill
+        fill={accounts}
+        names={NAMES}
+        onFill={(values, ticker) => save({ ...d, ...values, from: ticker })}
+      />
       <div className="form">
         <NumberField
           label={x("Flux disponible, dernière année|Free cash flow, last year")}
@@ -97,8 +141,62 @@ function Panel() {
                 x("Part de la valeur finale|Terminal value share"),
                 percent(r.terminal / r.enterprise),
               ],
+              ...(price
+                ? ([
+                    [
+                      `${x("Cours de|Price of")} ${from}, $`,
+                      <span key="p" title={price.venue ?? undefined}>
+                        {n(price.value)}
+                      </span>,
+                    ],
+                    [
+                      x("Valeur face au cours, %|Value against price, %"),
+                      <Signed key="g" value={gap(r.perShare)} digits={1} />,
+                    ],
+                    [
+                      x("Croissance que ce cours suppose|Growth this price assumes"),
+                      implied === null ? "–" : percent(implied),
+                    ],
+                  ] as const)
+                : []),
             ]}
           />
+          <table className="data">
+            <thead>
+              <tr>
+                {[
+                  "Scénario|Scenario",
+                  "Croissance|Growth",
+                  "Taux|Rate",
+                  "Valeur par action|Value per share",
+                  ...(price ? ["Face au cours, %|Against price, %"] : []),
+                ].map((h, i) => (
+                  <th key={h} className={i ? "num head" : "head"}>
+                    {x(h)}
+                  </th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {SCENARIOS.map(([name, growth, rate]) => {
+                const own = { ...d, growth: d.growth + growth, discount: d.discount + rate };
+                const value = dcf(own)?.perShare;
+                return (
+                  <tr key={name}>
+                    <td>{x(name)}</td>
+                    <td className="num">{percent(own.growth)}</td>
+                    <td className="num">{percent(own.discount)}</td>
+                    <td className="num">{n(value)}</td>
+                    {price && (
+                      <td className="num">
+                        <Signed value={gap(value)} digits={1} />
+                      </td>
+                    )}
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
           <div className="line">
             <section>
               <h3>{x(FLOWS.title)}</h3>
@@ -136,4 +234,4 @@ function Panel() {
     </div>
   );
 }
-export const module: PanelModule = { code: "VALO", aliases: ["DCF"], Panel };
+export const module: PanelModule = { code: "VALO", aliases: ["DCF"], Panel, company: true };

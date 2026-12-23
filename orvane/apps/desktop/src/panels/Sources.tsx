@@ -375,6 +375,20 @@ const ASKED: Asked[] = [
     },
   },
   {
+    source: same("SEC, EDGAR"),
+    gives: {
+      fr: "Comptes, dépôts et événements de 5 944 sociétés cotées aux États-Unis, sur vingt ans",
+      en: "Accounts, filings and events of 5,944 companies listed in the United States, over twenty years",
+    },
+    screens:
+      "FUND, RATIOS, PAIRS, RESULTATS, DIVIDENDES, RACHATS, DETTE, DEFAUT, DOCS, EVENTS, VALO, CMPC, SANTE",
+    rhythm: { fr: "Relu toutes les 6 h", en: "Read every 6 h" },
+    terms: {
+      fr: "Domaine public ; adresse de contact demandée, à saisir dans REGLAGES",
+      en: "Public domain; contact address requested, to type in REGLAGES",
+    },
+  },
+  {
     source: same("Polymarket"),
     gives: {
       fr: "Paris sur les taux, l'économie, la finance et la politique : l'avis de ses utilisateurs, pas une prévision officielle",

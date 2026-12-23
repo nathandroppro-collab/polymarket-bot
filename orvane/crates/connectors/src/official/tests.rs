@@ -73,6 +73,7 @@ fn every_query() -> Vec<Query> {
         },
         Query::Crops,
         Query::Weather,
+        Query::Company { cik: 320_193 },
         Query::Protocols,
         Query::Exchanges,
         Query::Stables,
@@ -288,4 +289,22 @@ async fn files_added_by_hand_are_read_and_never_asked() {
     let again = Official::new(root.clone());
     assert_eq!(days(&again.ask(Query::Shorts, 0.0).await), 2);
     std::fs::remove_dir_all(root).unwrap();
+}
+#[test]
+fn the_contact_goes_to_the_sec_and_nowhere_else() {
+    let official = Official::new(std::env::temp_dir().join("orvane-contact"));
+    let agent = |url: &str| official.0.agent(url);
+    assert_eq!(agent("https://data.sec.gov/submissions/x.json"), None);
+    official.sign("  Essai\nadresse d'essai \u{e9}");
+    let named = Some("Orvane Essaiadresse d'essai ".to_owned());
+    assert_eq!(agent("https://data.sec.gov/submissions/x.json"), named);
+    assert_eq!(agent("https://www.sec.gov/files/x.json"), named);
+    for other in [
+        "https://api.worldbank.org/v2/x",
+        "https://sec.gov.exemple.org/x",
+        "https://exemple.org/www.sec.gov/x",
+        "http://www.sec.gov/x",
+    ] {
+        assert_eq!(agent(other), None, "{other}");
+    }
 }

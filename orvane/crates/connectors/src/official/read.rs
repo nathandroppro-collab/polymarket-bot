@@ -11,6 +11,7 @@ use super::Error;
 use super::chain::{Chains, Mempool, Mining, Placement, Protocols, Ranking, Stables};
 use super::coins::{Coins, Pair, Track};
 use super::crypto::{Curve, Depth, Spot};
+use super::filings::Company;
 use super::goods::{Crop, Generation, Weather, Zone};
 use super::outlook::Round;
 use super::street::Shorts;
@@ -64,6 +65,7 @@ pub enum Content {
     Generation(Generation),
     Crops(Vec<Crop>),
     Weather(Weather),
+    Company(Box<Company>),
 }
 
 /// Une adjudication du Trésor américain. Parts en fraction de ce que les offres

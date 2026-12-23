@@ -7,6 +7,8 @@ export interface CommandName {
   aliases: readonly string[];
   /** La commande accepte un symbole et une période. */
   market?: boolean;
+  /** La commande accepte une société cotée. */
+  company?: boolean;
 }
 export type Parsed =
   | { kind: "empty" }
@@ -37,6 +39,9 @@ export function parseCommand(
     return { kind: "command", code: market.code, args: [head, ...others].join(" ") };
   const command = named(head);
   if (command) return { kind: "command", code: command.code, args: rest.join(" ") };
+  // « MSFT FUND » vaut « FUND MSFT », que la société soit cotée ici ou non.
+  if (market?.company)
+    return { kind: "command", code: market.code, args: [head, ...others].join(" ") };
   if (isSymbol && (!next || INTERVALS.some((i) => i === next.toLowerCase())))
     return { kind: "command", code: "GRAPH", args: [head, ...rest].join(" ") };
   for (const token of [head, rest[0] ?? ""]) {

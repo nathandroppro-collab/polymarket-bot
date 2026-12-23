@@ -448,6 +448,11 @@ impl Engine {
         self.official.ask(query, known).await
     }
 
+    /// Adresse de contact à donner à la SEC, et à elle seule.
+    pub fn sign(&self, contact: &str) {
+        self.official.sign(contact);
+    }
+
     /// Ajoute un fichier que l'utilisateur a téléchargé lui-même, là où la source interdit qu'un
     /// programme le demande. Renvoie le jour qu'il décrit.
     pub async fn give(&self, text: String) -> Result<i32, String> {

@@ -1,7 +1,7 @@
 import { DENSITIES, PALETTES, THEMES } from "@orvane/ui";
 import { useState } from "react";
 import type { PanelModule } from "../modules";
-import { FORMATS, LANGUAGES, RECORDING_LIMITS } from "../settings";
+import { FORMATS, isContact, LANGUAGES, RECORDING_LIMITS } from "../settings";
 import { ACTIONS, actionFor, comboFor, comboOf, displayCombo, isAssignable } from "../shortcuts";
 import type { ActionId } from "../shortcuts";
 import { updateSettings, useApp, useT } from "../state";
@@ -25,6 +25,44 @@ function Choice<T extends string>(props: {
         ))}
       </select>
     </label>
+  );
+}
+
+/** Adresse pour la SEC : enregistrée une fois complète, jamais lettre par lettre. */
+function Contact() {
+  const l = useT().settings;
+  const saved = useApp((s) => s.settings.contact);
+  const [text, setText] = useState<string | null>(null);
+  const shown = text ?? saved;
+  const isValid = isContact(shown.trim());
+  const save = () => {
+    if (text === null || !isValid) return;
+    updateSettings({ contact: text.trim() });
+    setText(null);
+  };
+  return (
+    <>
+      <label className="field">
+        <span>{l.contact}</span>
+        <input
+          type="email"
+          autoComplete="off"
+          spellCheck={false}
+          value={shown}
+          placeholder={l.contactNone}
+          aria-invalid={!isValid}
+          onChange={(e) => setText(e.target.value)}
+          onBlur={save}
+          onKeyDown={(e) => e.key === "Enter" && save()}
+        />
+      </label>
+      {!isValid && (
+        <p className="bad" role="status">
+          {l.contactInvalid}
+        </p>
+      )}
+      <p className="dim">{l.contactNote}</p>
+    </>
   );
 }
 
@@ -186,6 +224,10 @@ function Panel() {
           }
         />
         <p className="dim">{l.recordingNote}</p>
+      </fieldset>
+      <fieldset>
+        <legend>{l.sources}</legend>
+        <Contact />
       </fieldset>
       <Shortcuts />
     </>

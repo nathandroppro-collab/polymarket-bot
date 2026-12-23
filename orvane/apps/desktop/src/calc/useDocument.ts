@@ -4,9 +4,38 @@ import { errorText } from "../i18n";
 import { dictionary, dismiss, notify } from "../state";
 
 /** Tous les panneaux ouverts sur un document partagent la même copie. */
-const open = new Map<string, { value: unknown; listeners: Set<(v: unknown) => void> }>();
+interface Entry {
+  value: unknown;
+  listeners: Set<(v: unknown) => void>;
+}
+const open = new Map<string, Entry>();
 let queue: Promise<void> = Promise.resolve();
 export const documentsSaved = () => queue;
+
+/** Change un document hors d'un panneau : une commande, par exemple. */
+export async function changeDocument<T>(
+  key: string,
+  parse: (raw: unknown) => T,
+  change: (value: T) => T,
+): Promise<void> {
+  const entry = open.get(key) ?? {
+    value: parse(await backend.loadDocument(key)),
+    listeners: new Set<(v: unknown) => void>(),
+  };
+  open.set(key, entry);
+  keep(key, entry, change(entry.value as T));
+}
+function keep(key: string, entry: Entry, next: unknown): void {
+  entry.value = next;
+  for (const tell of entry.listeners) tell(next);
+  queue = queue
+    .then(() => backend.saveDocument(key, next))
+    .then(() => dismiss(`doc-${key}`))
+    .catch((e: unknown) => {
+      const t = dictionary();
+      notify(`doc-${key}`, t.settingsFailed(errorText(t, e)));
+    });
+}
 
 /**
  * Document de l'utilisateur, enregistré à chaque modification dans la base locale.
@@ -41,16 +70,7 @@ export function useDocument<T>(
   const save = useCallback(
     (next: T) => {
       const entry = open.get(key);
-      if (!entry) return;
-      entry.value = next;
-      for (const tell of entry.listeners) tell(next);
-      queue = queue
-        .then(() => backend.saveDocument(key, next))
-        .then(() => dismiss(`doc-${key}`))
-        .catch((e: unknown) => {
-          const t = dictionary();
-          notify(`doc-${key}`, t.settingsFailed(errorText(t, e)));
-        });
+      if (entry) keep(key, entry, next);
     },
     [key],
   );

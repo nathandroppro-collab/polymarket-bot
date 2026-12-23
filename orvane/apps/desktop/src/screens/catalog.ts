@@ -1,6 +1,5 @@
 import { facts, matrix, plot, row, tab, table, type Screen } from "./model";
 
-const YEARS = "2019;2020;2021;2022;2023;2024;2025";
 const MONTHS = "Jan;Fév|Feb;Mar;Avr|Apr;Mai|May;Juin|Jun;Juil|Jul;Août|Aug;Sep;Oct;Nov;Déc|Dec";
 const EDGAR = "SEC EDGAR (public)";
 
@@ -8,135 +7,6 @@ export const SCREENS: readonly Screen[] = [
   // Marchés
   // Macro
   // Entreprises
-  {
-    code: "FUND",
-    aliases: ["FA", "FONDAMENTAUX"],
-    needs: EDGAR,
-    phase: 7,
-    tabs: [
-      tab(
-        "Résumé|Summary",
-        row(
-          1,
-          facts(
-            "Ratios",
-            "PER|P/E:n1@24;EV / EBITDA:n1@16;Prix / ventes|P/S:n1@6;Rendement FCF|FCF yield:r1@4;ROE:r1@28;Marge nette|Net margin:r1@21;Dette nette / EBITDA|Net debt / EBITDA:n1@1;Croissance 5 ans|5-year growth:p1@11",
-          ),
-        ),
-        row(
-          3,
-          plot(
-            "Chiffre d'affaires et résultat net, G$|Revenue and net income, $B",
-            "Chiffre d'affaires|Revenue;Résultat net|Net income",
-            { style: "bars", x: YEARS, around: 80 },
-          ),
-          plot("Marges|Margins", "Brute|Gross;Opérationnelle|Operating;Nette|Net", {
-            x: YEARS,
-            around: 35,
-            unit: "%",
-          }),
-          plot("Revenus par segment, G$|Revenue by segment, $B", "Segment A;Segment B;Segment C", {
-            style: "stack",
-            x: YEARS,
-            around: 30,
-          }),
-        ),
-      ),
-      tab(
-        "Résultat|Income",
-        row(
-          1,
-          table(
-            "Compte de résultat, M$|Income statement, $M",
-            "Poste|Item;2021:n0@60000;2022:n0@66000;2023:n0@71000;2024:n0@78000;2025:n0@86000;Croissance|Growth:p1@9;Tendance|Trend:spark",
-            "Chiffre d'affaires|Revenue;Coût des ventes|Cost of sales;Marge brute|Gross profit;Recherche|R&D;Frais généraux|SG&A;Résultat opérationnel|Operating income;Intérêts|Interest;Impôts|Tax;Résultat net|Net income;BPA dilué|Diluted EPS",
-          ),
-        ),
-      ),
-      tab(
-        "Bilan|Balance sheet",
-        row(
-          1,
-          table(
-            "Bilan, M$|Balance sheet, $M",
-            "Poste|Item;2021:n0@60000;2022:n0@66000;2023:n0@71000;2024:n0@78000;2025:n0@86000;Tendance|Trend:spark",
-            "Trésorerie|Cash;Créances|Receivables;Stocks|Inventory;Immobilisations|Fixed assets;Total actif|Total assets;Fournisseurs|Payables;Dette|Debt;Capitaux propres|Equity",
-          ),
-        ),
-      ),
-      tab(
-        "Trésorerie|Cash flow",
-        row(
-          1,
-          table(
-            "Flux de trésorerie, M$|Cash flow, $M",
-            "Poste|Item;2021:c0@20000;2022:c0@20000;2023:c0@20000;2024:c0@20000;2025:c0@20000;Tendance|Trend:spark",
-            "Exploitation|Operating;Investissement|Investing;Financement|Financing;Rachats d'actions|Buybacks;Dividendes|Dividends;Flux disponible|Free cash flow",
-          ),
-        ),
-      ),
-    ],
-  },
-  {
-    code: "PAIRS",
-    aliases: ["COMPS", "COMPARABLES"],
-    needs: `${EDGAR} + cours d'actions|${EDGAR} + equity prices`,
-    phase: 7,
-    tabs: [
-      tab(
-        "Comparables|Peers",
-        row(
-          3,
-          table(
-            "Multiples et croissance|Multiples and growth",
-            "Société|Company;Capitalisation G$|Market cap $B:n0@400;PER|P/E:n1@24;EV / EBITDA:n1@15;Prix / ventes|P/S:n1@6;Croissance|Growth:p1@11;Marge nette|Net margin:r1@19;ROE:r1@24;Rang de valeur|Value rank:part;1 an|1 year:spark",
-            "Société A|Company A;Société B|Company B;Société C|Company C;Société D|Company D;Société E|Company E;Médiane|Median",
-          ),
-        ),
-        row(
-          2,
-          plot(
-            "Performance relative, base 100|Relative performance, base 100",
-            "Société A|Company A;Société B|Company B;Société C|Company C;Secteur|Sector",
-            { around: 100 },
-          ),
-        ),
-      ),
-    ],
-  },
-  {
-    code: "RESULTATS",
-    aliases: ["EARNINGS"],
-    needs:
-      "Dates et estimations : fournisseur de consensus|Dates and estimates: consensus provider",
-    phase: 7,
-    tabs: [
-      tab(
-        "Calendrier|Calendar",
-        row(
-          3,
-          table(
-            "Publications|Reports",
-            "Date:date;Société|Company:t@Société A,Société B,Société C;Moment|When:t@Avant ouverture,Après clôture;BPA attendu|EPS est.:n2@2;BPA publié|EPS actual:n2@2;Surprise:p1@5;CA attendu M$|Rev. est. $M:n0@9000;Mouvement attendu|Expected move:r1@5;Réaction|Reaction:p1@5",
-            16,
-          ),
-        ),
-        row(
-          2,
-          plot(
-            "Surprises des huit derniers trimestres|Last eight quarterly surprises",
-            "Surprise",
-            { style: "bars", x: "T1;T2;T3;T4;T5;T6;T7;T8", around: 6, unit: "%" },
-          ),
-          plot(
-            "Dérive moyenne après publication|Average drift after report",
-            "Surprise positive|Positive surprise;Surprise négative|Negative surprise",
-            { x: "J-5|D-5;J-1|D-1;J|D;J+1|D+1;J+5|D+5;J+10|D+10;J+20|D+20", around: 3, unit: "%" },
-          ),
-        ),
-      ),
-    ],
-  },
   {
     code: "ANALYSTES",
     aliases: ["ANR"],
@@ -194,44 +64,6 @@ export const SCREENS: readonly Screen[] = [
             "Transactions d'initiés|Insider trades",
             "Date:date;Fonction|Role:t@Directeur général,Directrice financière,Administrateur;Opération|Trade:t@Achat,Vente,Exercice;Actions|Shares:n0@12000;Prix|Price:n2@200;Valeur k$|Value $k:n0@2400;Déposé le|Filed:date",
             16,
-          ),
-        ),
-      ),
-    ],
-  },
-  {
-    code: "DOCS",
-    aliases: ["FILINGS"],
-    needs: EDGAR,
-    phase: 7,
-    tabs: [
-      tab(
-        "Dépôts|Filings",
-        row(
-          1,
-          table(
-            "Documents réglementaires|Regulatory filings",
-            "Déposé le|Filed:date;Formulaire|Form:t@10-K,10-Q,8-K,DEF 14A;Société|Company:t@Société A,Société B;Période|Period:date;Pages:n0@90;Changements depuis le précédent|Changes since previous:part",
-            20,
-          ),
-        ),
-      ),
-    ],
-  },
-  {
-    code: "EVENTS",
-    aliases: [],
-    needs: `${EDGAR}, bourses|${EDGAR}, exchanges`,
-    phase: 7,
-    tabs: [
-      tab(
-        "Opérations|Events",
-        row(
-          1,
-          table(
-            "Dividendes, splits, introductions et fusions|Dividends, splits, listings and mergers",
-            "Date:date;Société|Company:t@Société A,Société B,Société C;Opération|Event:t@Dividende,Split,Introduction,Fusion;Montant|Amount:n2@1;Rendement|Yield:r2@2;Détachement|Ex-date:date;Paiement|Payment:date",
-            18,
           ),
         ),
       ),

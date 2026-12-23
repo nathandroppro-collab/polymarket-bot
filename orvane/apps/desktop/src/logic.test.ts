@@ -10,7 +10,7 @@ import type { Pair } from "./macro/source";
 import { crosses, niceStep, timeStep, Viewport } from "./market/scale";
 import { percentile } from "./measure";
 import { learn } from "./pairs/registry";
-import { DEFAULT_SETTINGS, parseSettings } from "./settings";
+import { DEFAULT_SETTINGS, isContact, parseSettings } from "./settings";
 import { ACTIONS, actionFor, comboFor, comboOf, isAssignable, type KeyInput } from "./shortcuts";
 
 const key = (k: string, mods: Partial<KeyInput> = {}): KeyInput => ({
@@ -97,6 +97,16 @@ describe("lecture des commandes", () => {
     expect(read("FLOW FLOW")).toEqual(command("FLOW", "FLOW"));
     expect(read("FLOW FLUX")).toEqual(command("FLOW", "FLUX"));
   });
+  test("une société avant ou après l'écran qui la montre", () => {
+    const own = [...commands, { code: "FUND", aliases: ["FA"], company: true }];
+    const read = (s: string) => parseCommand(s, own, PLANNED);
+    const fund = (args: string) => ({ kind: "command", code: "FUND", args });
+    expect(read("msft fund")).toEqual(fund("msft"));
+    expect(read("FA MSFT")).toEqual(fund("MSFT"));
+    expect(read("fund coca cola")).toEqual(fund("coca cola"));
+    // Une commande qui n'est pas de société ne prend rien devant elle.
+    expect(read("msft reglages")).toEqual({ kind: "unknown", text: "msft reglages" });
+  });
   test("symbole et période", () => {
     expect(parseMarketArgs("eth 5M")).toEqual({ symbol: "ETHUSDT", interval: "5m" });
     expect(parseMarketArgs("")).toEqual({});
@@ -141,6 +151,13 @@ describe("réglages stockés", () => {
     for (const raw of [null, undefined, 3, "x", [], {}, { theme: 4, shortcuts: null }])
       expect(parseSettings(raw)).toEqual(DEFAULT_SETTINGS);
     expect(parseSettings({ timeZone: "Mars/Olympus" }).timeZone).toBe("local");
+  });
+  test("adresse pour la SEC : complète, ou aucune", () => {
+    expect(["", "nom@exemple.fr", "a.b+c@sous.exemple.com"].every(isContact)).toBe(true);
+    const wrong = ["nom", "nom@", "nom@exemple", "deux mots@exemple.fr", "a@b.fr\r\nHost: x"];
+    expect(wrong.filter(isContact)).toEqual([]);
+    expect(parseSettings({ contact: "nom@exemple.fr" }).contact).toBe("nom@exemple.fr");
+    for (const contact of [...wrong, 3, null]) expect(parseSettings({ contact }).contact).toBe("");
   });
   test("aller-retour", () => {
     const s = {

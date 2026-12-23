@@ -20,6 +20,8 @@ export interface PanelModule {
   flush?: true;
   /** La mise en page existe, la source n'est pas encore branchée. */
   waiting?: true;
+  /** L'écran montre une société cotée : « FUND MSFT » ou « MSFT FUND ». */
+  company?: true;
   /** Réglages qui ouvrent l'écran sur un pays : « PAYS Japon », ou un clic sur le globe. */
   country?: (code: string) => object;
 }

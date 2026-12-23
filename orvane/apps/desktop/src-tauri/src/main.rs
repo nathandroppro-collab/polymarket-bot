@@ -49,6 +49,7 @@ fn main() {
             let opened = Store::open_or_recover(&dir.join("orvane.db"))?;
             let settings = opened.store.state()?.settings;
             let engine = Engine::start(dir.join("marche"), commands::recording(&settings))?;
+            engine.sign(commands::contact(&settings));
             app.manage(App {
                 engine,
                 store: Mutex::new(opened.store),

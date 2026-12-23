@@ -21,7 +21,10 @@ import {
   VENUES,
 } from "../calc/tools";
 import { useDocument } from "../calc/useDocument";
+import { AccountsFill, type Filled } from "../companies/AccountsFill";
+import { recent, recentTax, share } from "../companies/book";
 import { formatTime } from "../format";
+import type { Company } from "../macro/source";
 import { Pick } from "../market/MarketPanel";
 import type { ModuleCode, PanelModule } from "../modules";
 import { Matrix, Plot } from "../screens/charts";
@@ -52,6 +55,8 @@ interface Tool<T extends Record<string, number>> {
   start: T;
   fields: Field<keyof T & string>[];
   note: Text;
+  /** Champs repris des comptes d'une société, en millions ; `null` : absent des comptes. */
+  accounts?(c: Company, price: number | null): Partial<Record<keyof T & string, number | null>>;
   view(v: T, n: Write, x: (t: Text) => string): View;
 }
 
@@ -118,6 +123,13 @@ function tool<T extends Record<string, number>>(spec: Tool<T>): PanelModule {
     if (!v || !view) return null;
     return (
       <div className="calc">
+        {spec.accounts && (
+          <AccountsFill
+            fill={(c, price) => spec.accounts!(c, price) as Filled}
+            names={Object.fromEntries(spec.fields.map((f) => [f.key, f.label]))}
+            onFill={(values) => save({ ...v, ...values })}
+          />
+        )}
         <div className="form">
           {spec.fields.map(({ key, label, choices, min, max, percent }) => {
             const set = (value: number) => save({ ...v, [key]: Math.min(max ?? Infinity, value) });
@@ -155,8 +167,16 @@ function tool<T extends Record<string, number>>(spec: Tool<T>): PanelModule {
       </div>
     );
   }
-  return { code: spec.code, aliases: spec.aliases, Panel };
+  return {
+    ...{ code: spec.code, aliases: spec.aliases, Panel },
+    ...(spec.accounts && { company: true as const }),
+  };
 }
+/** Montant des comptes, en millions. */
+const million = (v: number | null) => (v === null ? null : Number((v / 1e6).toPrecision(8)));
+const marketValue = (c: Company, price: number | null) =>
+  // Un cours en dollars ne se compare qu'à des comptes en dollars.
+  price === null || !c.shares || c.currency !== "USD" ? null : million(price * c.shares[1]);
 const Keyed = ({ children }: { children: ReactNode }) => children;
 
 const YEAR = 365;
@@ -362,7 +382,16 @@ const tools = [
       { key: "debtRate", label: "Taux de la dette|Cost of debt", percent: true },
       { key: "tax", label: "Impôt|Tax", percent: true, min: 0 },
     ],
-    note: "Coût des fonds propres par le MEDAF. Le résultat sert de taux d'actualisation dans VALO.|Cost of equity from CAPM. Use the result as the discount rate in VALO.",
+    note: "Coût des fonds propres par le MEDAF. Le résultat sert de taux d'actualisation dans VALO. Le bêta, la prime et le taux sans risque restent tes hypothèses.|Cost of equity from CAPM. Use the result as the discount rate in VALO. Beta, premium and risk-free rate remain your assumptions.",
+    accounts(c, price) {
+      const [debt, interest] = [recent(c, "debt"), recent(c, "interest")];
+      return {
+        equity: marketValue(c, price),
+        debt: million(debt),
+        debtRate: share(interest, debt),
+        tax: recentTax(c),
+      };
+    },
     view(v, n) {
       const c = capitalCost(v);
       const [betas, shares] = [range(-0.4, 0.4, 5).map((d) => v.beta + d), range(0, 0.6, 7)];
@@ -412,6 +441,15 @@ const tools = [
       { key: "sales", label: "Ventes|Sales", min: 0 },
     ],
     note: "Z d'Altman (1968), prévu pour des sociétés industrielles cotées. Au-dessus de 2,99 : solide. Sous 1,81 : fragile.|Altman Z (1968), designed for listed manufacturers. Above 2.99: sound. Below 1.81: distressed.",
+    accounts: (c, price) => ({
+      assets: million(recent(c, "assets")),
+      workingCapital: million(recent(c, "working")),
+      retained: million(recent(c, "retained")),
+      ebit: million(recent(c, "operating")),
+      marketCap: marketValue(c, price),
+      liabilities: million(recent(c, "liabilities")),
+      sales: million(recent(c, "revenue")),
+    }),
     view(v, n, x) {
       const { z, parts } = altman(v);
       const names =

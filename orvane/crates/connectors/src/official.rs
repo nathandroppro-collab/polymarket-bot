@@ -50,6 +50,7 @@ use crate::quotes::Venue;
 mod chain;
 mod coins;
 mod crypto;
+mod filings;
 mod goods;
 mod outlook;
 mod read;
@@ -284,6 +285,10 @@ pub enum Query {
     Crops,
     /// Degrés-jours américains (NOAA), et prévisions pour douze lieux.
     Weather,
+    /// Comptes et publications d'une société, d'après son numéro à la SEC.
+    Company {
+        cik: u32,
+    },
 }
 
 struct Call {
@@ -879,6 +884,19 @@ impl Query {
                     Ok(Content::Weather(goods::weather(b, today())?))
                 })?
             }),
+            Self::Company { cik } if *cik > 0 => {
+                Some(Plan {
+                    // Une société sans comptes au format XBRL a quand même une fiche.
+                    partial: true,
+                    ..plan(
+                        &format!("sec-{cik}"),
+                        6 * HOUR,
+                        filings::company_calls(*cik),
+                        |b| Ok(Content::Company(Box::new(filings::company(b)?))),
+                    )?
+                })
+            }
+            Self::Company { .. } => None,
             Self::Closes { symbol } => {
                 let safe = |c: char| c.is_ascii_uppercase() || c.is_ascii_digit();
                 if symbol.is_empty() || symbol.len() > 20 || !symbol.chars().all(safe) {
@@ -1163,7 +1181,13 @@ struct Hub {
     /// Une série à la fois, dans l'ordre de [`Paced`].
     lanes: [tokio::sync::Mutex<()>; Paced::Energy as usize + 1],
     desks: Mutex<HashMap<Query, Desk>>,
+    /// Adresse de contact que l'utilisateur donne à la SEC ; elle n'est envoyée qu'à elle.
+    contact: Mutex<String>,
+    /// Départ de la dernière demande à la SEC, qui en accepte dix par seconde.
+    asked_sec: tokio::sync::Mutex<Option<tokio::time::Instant>>,
 }
+/// Écart entre deux demandes à la SEC.
+const SEC_PAUSE: Duration = Duration::from_millis(125);
 #[derive(Clone)]
 pub struct Official(Arc<Hub>);
 
@@ -1182,7 +1206,19 @@ impl Official {
             slots: Semaphore::new(AT_ONCE),
             lanes: Default::default(),
             desks: Mutex::default(),
+            contact: Mutex::default(),
+            asked_sec: tokio::sync::Mutex::default(),
         }))
+    }
+    /// La SEC demande aux programmes de dire qui les utilise.
+    pub fn sign(&self, contact: &str) {
+        // Un en-tête n'accepte que des caractères imprimables simples.
+        let clean = contact.trim().chars().filter(|c| (' '..='~').contains(c));
+        *self
+            .0
+            .contact
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner) = clean.take(120).collect();
     }
 
     /// Ce qui est connu, tout de suite. La première lecture seule fait attendre. `known` :
@@ -1255,7 +1291,20 @@ impl Official {
     }
 }
 
+/// Vrai pour une adresse de la SEC, et d'elle seule.
+fn is_sec(url: &str) -> bool {
+    let host = url
+        .strip_prefix("https://")
+        .and_then(|rest| rest.split('/').next());
+    host.is_some_and(|h| h == "sec.gov" || h.ends_with(".sec.gov"))
+}
+
 impl Hub {
+    /// Nom sous lequel se présenter : le contact de l'utilisateur, pour la SEC seulement.
+    fn agent(&self, url: &str) -> Option<String> {
+        let contact = self.contact.lock().unwrap_or_else(PoisonError::into_inner);
+        (is_sec(url) && !contact.is_empty()).then(|| format!("Orvane {contact}"))
+    }
     fn file(&self, name: &str) -> PathBuf {
         self.root.join(format!("{name}.json"))
     }
@@ -1437,10 +1486,20 @@ impl Hub {
         }
     }
     async fn once(&self, url: &str, body: Option<&Value>) -> Result<Vec<u8>, Error> {
-        let request = match body {
+        let mut request = match body {
             Some(b) => self.http.post(url).json(b),
             None => self.http.get(url),
         };
+        if is_sec(url) {
+            let mut last = self.asked_sec.lock().await;
+            if let Some(last) = *last {
+                tokio::time::sleep_until(last + SEC_PAUSE).await;
+            }
+            *last = Some(tokio::time::Instant::now());
+            if let Some(agent) = self.agent(url) {
+                request = request.header(reqwest::header::USER_AGENT, agent);
+            }
+        }
         let response = request.send().await?;
         let status = response.status();
         if status == reqwest::StatusCode::TOO_MANY_REQUESTS {

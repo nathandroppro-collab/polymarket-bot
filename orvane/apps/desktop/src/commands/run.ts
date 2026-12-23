@@ -1,5 +1,6 @@
 import { errorText, type Dictionary } from "../i18n";
 import { activate, closePanel, createWorkspace, openPanel } from "../dock";
+import { showCompany } from "../companies/show";
 import { findArea } from "../macro/areas";
 import { parseMarketArgs } from "../market/instruments";
 import { MODULES } from "../modules";
@@ -15,6 +16,8 @@ export interface Command extends CommandName {
   market: boolean;
   /** Un nom de pays peut suivre le code. */
   country?: boolean;
+  /** Une société cotée peut suivre le code, ou le précéder. */
+  company?: boolean;
   run(args: string): void | Promise<void>;
 }
 
@@ -33,7 +36,13 @@ const build = (): readonly Command[] => [
     takesArgs: false,
     market: m.market === true,
     country: m.country !== undefined,
-    run(args: string) {
+    company: m.company === true,
+    async run(args: string) {
+      if (m.company && args) {
+        await showCompany(args);
+        openPanel(m.code, { own: "" });
+        return;
+      }
       if (m.country && args) {
         const area = findArea(args);
         if (!area) throw new Error("COUNTRY_ARGS");
@@ -78,7 +87,13 @@ export async function execute(line: string): Promise<string | null> {
       return t.noMatch(parsed.text);
     case "command": {
       const command = commands().find((c) => c.code === parsed.code)!;
-      if (parsed.args && !command.takesArgs && !command.market && !command.country)
+      if (
+        parsed.args &&
+        !command.takesArgs &&
+        !command.market &&
+        !command.country &&
+        !command.company
+      )
         return t.noMatch(line.trim());
       try {
         await command.run(parsed.args);
