@@ -71,7 +71,7 @@ export function Plot({
     let down = false;
     s.forEach((v, i) => {
       if (v !== null) path += `${down ? "L" : "M"}${px(i).toFixed(1)} ${y(v).toFixed(1)}`;
-      down = v !== null;
+      down = v !== null || (down && !!block.bridge);
     });
     return path;
   };

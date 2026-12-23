@@ -237,7 +237,8 @@ function display(type: "region" | "currency", language: string): Intl.DisplayNam
   if (!d) names.set(key, (d = new Intl.DisplayNames(language, { type })));
   return d;
 }
+/** Un code qui n'a pas la forme d'un pays s'affiche tel quel : le navigateur, lui, le refuse. */
 export const countryName = (code: string, language: string) =>
-  display("region", language).of(code) ?? code;
+  /^[A-Z]{2}$/.test(code) ? (display("region", language).of(code) ?? code) : code;
 export const currencyName = (code: string, language: string) =>
   display("currency", language).of(code) ?? code;

@@ -1,4 +1,4 @@
-import { facts, matrix, news, plot, row, tab, table, type Screen } from "./model";
+import { facts, matrix, plot, row, tab, table, type Screen } from "./model";
 
 const YEARS = "2019;2020;2021;2022;2023;2024;2025";
 const MONTHS = "Jan;Fév|Feb;Mar;Avr|Apr;Mai|May;Juin|Jun;Juil|Jul;Août|Aug;Sep;Oct;Nov;Déc|Dec";
@@ -7,14 +7,6 @@ const EDGAR = "SEC EDGAR (public)";
 export const SCREENS: readonly Screen[] = [
   // Marchés
   // Macro
-  {
-    code: "ACTU",
-    aliases: ["NEWS"],
-    needs:
-      "Flux RSS officiels des banques centrales et des bourses ; fil sous licence en option|Official central bank and exchange RSS feeds; licensed wire optional",
-    phase: 7,
-    tabs: [tab("Fil|Feed", row(1, news("Actualités|News")))],
-  },
   // Entreprises
   {
     code: "FUND",

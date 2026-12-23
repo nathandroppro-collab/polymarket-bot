@@ -1,6 +1,7 @@
 import { useMemo, useSyncExternalStore } from "react";
 import { backend } from "../backend";
 import type { Text } from "../screens/model";
+import { exerciseDay } from "../street/outlook";
 import type { Track } from "../pairs/stats";
 import { VENUE_NAMES, type Venue } from "../pairs/venue";
 
@@ -59,7 +60,7 @@ export interface Agenda {
 }
 export interface News {
   date: string;
-  kind: "speech" | "testimony" | "release";
+  kind: Speech | Announcer;
   title: string;
   detail: string;
   link: string;
@@ -275,6 +276,103 @@ export interface Contents {
   exchanges: Ranking;
   stables: Stables;
   placements: Placement[];
+  rounds: Round[];
+  shorts: Shorts;
+  zone: Zone;
+  generation: Generation;
+  crops: Crop[];
+  weather: Weather;
+}
+/** Textes de la Fed. */
+export type Speech = "speech" | "testimony" | "release";
+/** Qui publie une annonce. */
+export type Announcer = "fed" | "ecb" | "boe" | "boc" | "okx" | "deribit";
+/** Positions vendeuses de la FINRA : voir `crates/connectors/src/official/street.rs`. */
+export interface Shorts {
+  days: number[];
+  session: number | null;
+  rows: Shorted[];
+}
+export interface Shorted {
+  symbol: string;
+  name: string;
+  market: string;
+  /** Une par date, en actions. */
+  positions: (number | null)[];
+  /** Rangs des relevés qui suivent une division d'actions. */
+  splits?: number[];
+  volume: number;
+  dayShare: number | null;
+  monthShare: number | null;
+}
+/** Projections des membres du comité de la Fed : voir `official/outlook.rs`. */
+export interface Round {
+  day: number;
+  /** « 2026 », « 2027 »… puis « longer ». */
+  horizons: string[];
+  lines: Projected[];
+  /** Taux jugé approprié, et nombre de membres par horizon. */
+  dots: [number, number[]][];
+}
+export interface Projected {
+  key: "growth" | "jobless" | "inflation" | "core" | "rate";
+  median: (number | null)[];
+  central: ([number, number] | null)[];
+  range: ([number, number] | null)[];
+}
+/** Prix de l'électricité d'une zone, en euros par mégawattheure. */
+export interface Zone {
+  days: number[];
+  means: number[];
+  lows: number[];
+  highs: number[];
+  /** Trois derniers jours connus, heure par heure. */
+  hours: number[];
+  prices: number[];
+}
+/** Production d'un pays, heure par heure, en gigawatts. */
+export interface Generation {
+  hours: number[];
+  sources: [string, (number | null)[]][];
+  load: (number | null)[];
+}
+/** Bilan mondial d'une récolte par campagne, en millions de tonnes. */
+export interface Crop {
+  key: string;
+  years: number[];
+  made: number[];
+  used: number[];
+  stocks: number[];
+  exports: number[];
+  leaders: Grower[];
+}
+export interface Grower {
+  code: string;
+  name: string;
+  made: number;
+  before: number;
+  used: number;
+  exports: number;
+  stocks: number;
+}
+export interface Weather {
+  degrees: Degrees[];
+  places: Forecast[];
+}
+/** Degrés-jours : valeur, écart à la normale, écart à l'an dernier. */
+export interface Degrees {
+  isHeating: boolean;
+  weight: "people" | "gas" | "oil" | "electric";
+  area: string;
+  ends: number;
+  week: (number | null)[];
+  season: (number | null)[];
+}
+export interface Forecast {
+  place: string;
+  days: number[];
+  warmth: (number | null)[];
+  rain: (number | null)[];
 }
 export interface Page {
   /** 0 : rien n'a encore été reçu. */
@@ -318,7 +416,18 @@ type Whole =
   | "protocols"
   | "exchanges"
   | "stables"
-  | "placements";
+  | "placements"
+  | "volatility"
+  | "shorts"
+  | "sovereigns"
+  | "prospects"
+  | "rounds"
+  | "projections"
+  | "headlines"
+  | "oil"
+  | "gas"
+  | "crops"
+  | "weather";
 /** Demandes sur une cryptomonnaie. */
 type OfCoin = "interest" | "ratio" | "fundings" | "flows" | "basis" | "depths";
 /** Bourses de contrats à terme. */
@@ -337,6 +446,8 @@ export type Query =
   | { kind: "derivatives"; venue: Place }
   | { kind: OfCoin; coin: string }
   | { kind: "network"; chain: Network }
+  | { kind: "electricity"; zone: string }
+  | { kind: "generation"; country: string }
   | { kind: "questions"; topic: Topic };
 type Kind = Query["kind"];
 
@@ -391,6 +502,19 @@ const ORIGINS: Record<Kind, readonly [Text, "live" | "endOfDay" | "delayed"]> = 
   placements: ["DefiLlama, placements|DefiLlama, yields", "delayed"],
   // La mention est demandée par ses conditions.
   coins: ["Powered by CoinGecko", "delayed"],
+  volatility: ["Cboe", "endOfDay"],
+  shorts: ["FINRA, fichiers ajoutés|FINRA, files added", "delayed"],
+  sovereigns: ["Banques centrales et ministères|Central banks and ministries", "endOfDay"],
+  prospects: ["Banque mondiale, prévisions|World Bank, forecasts", "delayed"],
+  rounds: ["Fed, projections", "delayed"],
+  projections: ["BCE, projections|ECB, projections", "delayed"],
+  headlines: ["Annonces officielles|Official announcements", "delayed"],
+  oil: ["EIA, pétrole|EIA, petroleum", "delayed"],
+  gas: ["EIA, gaz|EIA, natural gas", "delayed"],
+  electricity: ["Energy-Charts.info, prix|Energy-Charts.info, prices", "endOfDay"],
+  generation: ["Energy-Charts.info, production|Energy-Charts.info, generation", "delayed"],
+  crops: ["USDA, PSD", "delayed"],
+  weather: ["NOAA, Open-Meteo", "delayed"],
 };
 
 export const PLACE_NAMES: Record<Place, string> = {
@@ -433,6 +557,18 @@ const PERIODS: Partial<Record<Kind, number>> = {
   mempool: 60_000,
 };
 
+/** Jour d'une publication que ses chiffres ne disent pas : une prévision date de sa parution. */
+function made(kind: Kind, data: Partial<Contents>): number | undefined {
+  if (data.rounds) return data.rounds.at(-1)?.day;
+  if (data.shorts) return data.shorts.days.at(-1);
+  if (kind === "prospects") return data.series?.find((s) => s.key === "updated")?.days[0];
+  if (kind !== "projections") return undefined;
+  const codes = (data.series ?? []).flatMap((s) =>
+    s.key.startsWith("P|") ? [s.key.slice(2, 5)] : [],
+  );
+  return codes.length ? Math.max(...codes.map(exerciseDay)) : undefined;
+}
+
 /** Une source partagée par tous les panneaux, demandée tant qu'un seul l'affiche. */
 class Feed {
   value: Source;
@@ -452,6 +588,11 @@ class Feed {
       if (!this.readers.size) clearTimeout(this.timer);
     };
   };
+
+  /** Redemande tout de suite, si un panneau l'affiche. */
+  refresh(): void {
+    if (this.readers.size) void this.ask();
+  }
 
   private async ask(): Promise<void> {
     if (this.asking) return;
@@ -482,7 +623,8 @@ class Feed {
     );
     this.value.contents = data;
     this.value.series = new Map(all.map((s) => [s.key, s]));
-    this.value.last = Number.isFinite(last) ? last : null;
+    const day = made(this.value.query.kind, data);
+    this.value.last = day ?? (Number.isFinite(last) ? last : null);
   }
 }
 
@@ -493,6 +635,7 @@ function feed(query: Query): Feed {
   if (!f) feeds.set(key, (f = new Feed(query)));
   return f;
 }
+export const refresh = (query: Query): void => feed(query).refresh();
 /** Plusieurs sources lues ensemble ; la liste ne change d'identité que si l'une change. */
 class Group {
   private readonly feeds: Feed[];

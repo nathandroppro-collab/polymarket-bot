@@ -1,5 +1,48 @@
 # État réel du projet
 
+## Neuf écrans de données publiques — 23 décembre 2026
+
+Premier bloc de la phase 7, avancé à ta demande : les sources gratuites d'abord. Le menu compte **162 fonctions** : 111 utilisables et 51 qui attendent une source.
+
+### Ce qui fonctionne
+
+- **`VIX`** : neuf indices de volatilité depuis 1990, courbe du VIX, prime des options, et ce que le S&P 500 a fait ensuite selon le niveau du VIX.
+- **`SOUVERAINS`** : rendements d'État de quinze pays, courbes, écarts avec un pays de référence.
+- **`CONSENSUS`** : taux jugé approprié par chaque membre de la Fed, réunion par réunion depuis 2021 ; projections de la BCE et leurs révisions ; croissance prévue de 153 pays.
+- **`STOCKS`** : pétrole et gaz américains, semaine par semaine, devant l'habitude des cinq dernières années.
+- **`ELECTRICITE`** : prix de gros heure par heure dans treize zones européennes, demain compris, et production par filière.
+- **`AGRI`** : bilan mondial de neuf récoltes depuis 2000 et leurs premiers producteurs.
+- **`METEO`** : besoin de chauffage aux États-Unis, contre la normale et l'an dernier ; prévisions pour douze lieux.
+- **`ACTU`** : annonces de quatre banques centrales, d'OKX et de Deribit, à la source.
+- **`DECOUVERT`** : ventes à découvert de chaque titre américain, à partir des relevés que tu télécharges et ajoutes.
+
+### Défauts trouvés et corrigés
+
+- Orvane prenait seul les fichiers de la FINRA, ce que ses conditions interdisent aux programmes. Il ne le fait plus ([décision 0019](docs/decisions/0019-organismes-publics.md)).
+- `CONSENSUS` s'arrêtait sur les vrais chiffres : la Banque mondiale donne aux régions des codes qui ne sont pas des pays. Aucun code inconnu ne peut plus arrêter un écran.
+- Une division d'actions passait pour une chute de moitié des ventes à découvert. Rien ne se compare plus au travers, et le graphique la marque.
+- Une prévision affichait comme date l'année prévue, et non celle de sa parution.
+- La Banque du Canada publie ses annonces dans un format plus ancien, qui n'était pas lu.
+- Les treize zones de `ELECTRICITE`, demandées ensemble, faisaient attendre toute l'interface dans un navigateur. Elles arrivent maintenant l'une après l'autre, en arrière-plan.
+
+### Tests
+
+| Suite                         | Résultat                                                                                                                                                   |
+| ----------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Rust                          | 270 réussis, clippy sans avertissement                                                                                                                     |
+| Unitaires TypeScript          | 335 réussis                                                                                                                                                |
+| Interface dans Chromium       | 124 réussis                                                                                                                                                |
+| Navigateur sur le vrai marché | réussi : chaque nouvel organisme a répondu, et un relevé ajouté à la main s'affiche. `ENDETTEMENT` mis de côté : la BRI est toujours en panne (erreur 503) |
+| Application de bureau         | réussi sous Linux                                                                                                                                          |
+
+### Limites
+
+- Les prévisions d'Open-Meteo n'ont pas encore été vues avec de vrais chiffres : la limite quotidienne de l'adresse d'essai était épuisée. L'écran l'annonce et réessaie.
+- `ELECTRICITE` demande jusqu'à sept minutes pour remplir ses treize zones la première fois : la source accepte deux demandes par minute.
+- Pas de rendement quotidien pour la France, l'Italie ou l'Espagne : seulement la moyenne du mois.
+- Pas d'attente du marché avant une publication de l'EIA ou de l'USDA : elle est payante.
+- L'historique de `DECOUVERT` commence avec le premier fichier ajouté.
+
 ## Replay synchronisé et ordres cachés — 23 décembre 2026
 
 Troisième et dernier bloc de la phase 3. Le menu compte **162 fonctions** : 102 utilisables et 60 qui attendent une source.

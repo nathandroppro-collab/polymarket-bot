@@ -32,6 +32,7 @@ function cell(kind: Kind, r: Random, i: number): Cell {
       return kind.choices[Math.floor(r() * kind.choices.length)] ?? "Test";
     case "number":
     case "rate":
+    case "bounds":
       return Math.abs(kind.around * (0.55 + 0.9 * r()));
     case "change":
     case "percent":

@@ -161,11 +161,11 @@ const ASKED: Asked[] = [
   {
     source: { fr: "Réserve fédérale", en: "Federal Reserve" },
     gives: {
-      fr: "Rendements du Trésor depuis 1962, cours des devises, bilan, masse monétaire, agenda et discours",
-      en: "Treasury yields since 1962, exchange rates, balance sheet, money supply, calendar and speeches",
+      fr: "Rendements du Trésor depuis 1962, cours des devises, bilan, masse monétaire, agenda, discours, communiqués et projections de ses membres",
+      en: "Treasury yields since 1962, exchange rates, balance sheet, money supply, calendar, speeches, press releases and its members' projections",
     },
     screens:
-      "TAUX, REELS, BANQUES, PROBAS, RECESSION, FX, CROISES, FORCEFX, PORTAGE, PARITES, SAISON, LIQUIDITE, CAL, DISCOURS, MACRO",
+      "TAUX, REELS, BANQUES, PROBAS, RECESSION, FX, CROISES, FORCEFX, PORTAGE, PARITES, SAISON, LIQUIDITE, CAL, DISCOURS, MACRO, SOUVERAINS, CONSENSUS, ACTU",
     rhythm: {
       fr: "Rendements chaque jour ouvré ; devises le lundi, pour la semaine écoulée ; bilan le jeudi ; monnaie chaque mois ; discours à leur parution",
       en: "Yields each business day; exchange rates on Mondays for the past week; balance sheet on Thursdays; money monthly; speeches as released",
@@ -251,12 +251,128 @@ const ASKED: Asked[] = [
   {
     source: { fr: "Banque mondiale", en: "World Bank" },
     gives: {
-      fr: "PIB, chômage, population, commerce et parités de chaque pays depuis 1990",
-      en: "GDP, unemployment, population, trade and parities of each country since 1990",
+      fr: "PIB, chômage, population, commerce et parités de chaque pays depuis 1990 ; croissance prévue",
+      en: "GDP, unemployment, population, trade and parities of each country since 1990; growth forecasts",
     },
-    screens: "PAYS, COMMERCE, EMPLOI, PARITES, ADJUDICATIONS, MACRO, GLOBE",
-    rhythm: { fr: "Une valeur par an", en: "One value a year" },
+    screens: "PAYS, COMMERCE, EMPLOI, PARITES, ADJUDICATIONS, MACRO, GLOBE, CONSENSUS",
+    rhythm: {
+      fr: "Une valeur par an ; prévisions deux fois par an",
+      en: "One value a year; forecasts twice a year",
+    },
     terms: same("CC BY 4.0"),
+  },
+  {
+    source: { fr: "Banque centrale européenne", en: "European Central Bank" },
+    gives: {
+      fr: "Projections de ses services, enquête auprès des prévisionnistes, taux à dix ans de onze pays, communiqués",
+      en: "Staff projections, survey of forecasters, ten-year yields of eleven countries, press releases",
+    },
+    screens: "CONSENSUS, SOUVERAINS, ACTU",
+    rhythm: {
+      fr: "Projections et enquête chaque trimestre ; taux chaque mois",
+      en: "Projections and survey quarterly; yields monthly",
+    },
+    terms: { fr: "Usage libre, source à citer", en: "Free use, cite the source" },
+  },
+  {
+    source: {
+      fr: "Bundesbank, Japon, Banque d'Angleterre, Banque du Canada",
+      en: "Bundesbank, Japan, Bank of England, Bank of Canada",
+    },
+    gives: {
+      fr: "Rendements quotidiens de leurs dettes d'État ; communiqués des deux dernières",
+      en: "Daily yields of their government debt; press releases of the last two",
+    },
+    screens: "SOUVERAINS, ACTU",
+    rhythm: { fr: "Chaque jour ouvré", en: "Each business day" },
+    terms: {
+      fr: "Source à citer ; les taux canadiens, pour consultation personnelle",
+      en: "Cite the source; Canadian yields for personal reference only",
+    },
+  },
+  {
+    source: same("Cboe"),
+    gives: {
+      fr: "Clôtures de neuf indices de volatilité, dont le VIX, et du S&P 500 depuis 1990",
+      en: "Closes of nine volatility indices, the VIX included, and of the S&P 500 since 1990",
+    },
+    screens: "VIX",
+    rhythm: { fr: "Chaque soir de séance", en: "Every trading evening" },
+    terms: {
+      fr: "Usage personnel et non commercial",
+      en: "Personal, non-commercial use",
+    },
+  },
+  {
+    source: same("FINRA"),
+    gives: {
+      fr: "Positions vendeuses de chaque titre américain, et volume vendu à découvert hors bourse",
+      en: "Short positions in every US stock, and off-exchange short volume",
+    },
+    screens: "DECOUVERT",
+    rhythm: {
+      fr: "Deux relevés par mois, que tu télécharges et ajoutes toi-même",
+      en: "Two reports a month, which you download and add yourself",
+    },
+    terms: {
+      fr: "Usage personnel ; interdit aux programmes de les prendre",
+      en: "Personal use; programs may not collect them",
+    },
+  },
+  {
+    source: same("EIA"),
+    gives: {
+      fr: "Stocks, production et demande de pétrole aux États-Unis ; gaz en stock depuis 2010",
+      en: "US oil inventories, production and demand; gas in storage since 2010",
+    },
+    screens: "STOCKS",
+    rhythm: {
+      fr: "Pétrole le mercredi, gaz le jeudi ; relu chaque heure",
+      en: "Oil on Wednesdays, gas on Thursdays; read hourly",
+    },
+    terms: FREE,
+  },
+  {
+    source: same("Energy-Charts.info"),
+    gives: {
+      fr: "Prix de gros de l'électricité dans treize zones européennes, production par filière",
+      en: "Wholesale power prices in thirteen European zones, generation by source",
+    },
+    screens: "ELECTRICITE",
+    rhythm: {
+      fr: "Prix du lendemain vers 13 h ; production chaque heure ; deux demandes par minute au plus",
+      en: "Next day's prices around 13:00; generation hourly; two requests a minute at most",
+    },
+    terms: {
+      fr: "CC BY 4.0 pour la plupart des zones, usage privé pour les autres",
+      en: "CC BY 4.0 for most zones, private use for the others",
+    },
+  },
+  {
+    source: same("USDA"),
+    gives: {
+      fr: "Bilan mondial de neuf récoltes depuis 2000, et leurs producteurs",
+      en: "World balance of nine crops since 2000, and their producers",
+    },
+    screens: "AGRI",
+    rhythm: { fr: "Une révision par mois", en: "One revision a month" },
+    terms: FREE,
+  },
+  {
+    source: same("NOAA, Open-Meteo"),
+    gives: {
+      fr: "Degrés-jours de chauffage et de climatisation aux États-Unis ; températures et pluies de douze lieux",
+      en: "US heating and cooling degree days; temperature and rain in twelve places",
+    },
+    screens: "METEO",
+    rhythm: {
+      fr: "Degrés-jours chaque semaine ; prévisions toutes les 3 h",
+      en: "Degree days weekly; forecasts every 3 h",
+    },
+    terms: {
+      fr: "NOAA : domaine public. Open-Meteo : CC BY 4.0, non commercial",
+      en: "NOAA: public domain. Open-Meteo: CC BY 4.0, non-commercial",
+    },
   },
   {
     source: same("Polymarket"),
@@ -328,8 +444,8 @@ const ROWS: Row[] = [
   {
     market: same("Macro"),
     free: {
-      fr: "EIA et FRED (clé gratuite), BCE, Eurostat",
-      en: "EIA and FRED (free key), ECB, Eurostat",
+      fr: "FRED (clé gratuite), Eurostat",
+      en: "FRED (free key), Eurostat",
     },
     pro: { fr: "Fournisseur de consensus", en: "Consensus provider" },
     limit: { fr: "Le consensus est souvent payant", en: "Consensus is often paid" },
@@ -346,8 +462,11 @@ const ROWS: Row[] = [
     phase: 7,
   },
   {
-    market: { fr: "Actualités", en: "News" },
-    free: { fr: "Flux RSS officiels, banques centrales", en: "Official RSS feeds, central banks" },
+    market: { fr: "Agences de presse", en: "News agencies" },
+    free: {
+      fr: "Aucune ; les annonces officielles sont dans ACTU",
+      en: "None; official announcements are in ACTU",
+    },
     pro: { fr: "Fil d'actualité sous licence", en: "Licensed news feed" },
     limit: { fr: "Pas de texte intégral sans licence", en: "No full text without a licence" },
     phase: 7,

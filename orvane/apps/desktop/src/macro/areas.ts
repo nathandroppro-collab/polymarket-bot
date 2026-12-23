@@ -3,7 +3,7 @@ import { fold } from "../commands/search";
 import { tr, type Text } from "../screens/model";
 import type { Source } from "./source";
 
-/** Zones que la BRI publie à côté des pays. */
+/** Zones que la BRI publie à côté des pays, puis régions de la Banque mondiale. */
 const AREAS: Record<string, Text> = {
   XM: "Zone euro|Euro area",
   XW: "Monde|World",
@@ -11,7 +11,14 @@ const AREAS: Record<string, Text> = {
   "4T": "Économies émergentes|Emerging economies",
   "5A": "Pays déclarants|Reporting countries",
   G2: "G20",
+  Z4: "Asie de l'Est et Pacifique|East Asia and Pacific",
+  "8S": "Asie du Sud|South Asia",
+  Z7: "Europe et Asie centrale|Europe and Central Asia",
+  ZJ: "Amérique latine et Caraïbes|Latin America and Caribbean",
+  ZQ: "Moyen-Orient et Afrique du Nord|Middle East and North Africa",
+  ZG: "Afrique subsaharienne|Sub-Saharan Africa",
 };
+export const isGroup = (code: string) => code in AREAS;
 export const areaName = (code: string, language: "fr" | "en") =>
   AREAS[code] ? tr(AREAS[code], language) : countryName(code, language);
 export const bankName = (code: string, language: "fr" | "en") =>

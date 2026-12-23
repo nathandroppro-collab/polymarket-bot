@@ -448,6 +448,12 @@ impl Engine {
         self.official.ask(query, known).await
     }
 
+    /// Ajoute un fichier que l'utilisateur a téléchargé lui-même, là où la source interdit qu'un
+    /// programme le demande. Renvoie le jour qu'il décrit.
+    pub async fn give(&self, text: String) -> Result<i32, String> {
+        self.official.give(text).await
+    }
+
     /// Cours d'une plateforme changés depuis `after` ; 0 : tous. La lecture commence à la
     /// première demande et s'arrête quand plus aucun écran n'en veut.
     pub async fn quotes(&self, venue: Venue, after: u64) -> Board {

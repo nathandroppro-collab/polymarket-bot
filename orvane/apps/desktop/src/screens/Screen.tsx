@@ -40,6 +40,12 @@ function Value({ kind, cell }: { kind: Kind; cell: Cell | undefined }) {
       </span>
     );
   }
+  if (kind.type === "bounds") {
+    const ends = Array.isArray(cell) ? cell : [Number(cell)];
+    // Deux bornes égales ne font qu'un nombre.
+    const shown = [...new Set(ends.map((v) => formatNumber(v, settings, kind.digits)))];
+    return shown.join(" – ");
+  }
   if (Array.isArray(cell)) return <Spark values={cell} />;
   if (typeof cell === "string") return tr(cell, settings.language);
   switch (kind.type) {
@@ -133,7 +139,7 @@ function Table(props: { block: TableBlock; rows: Cell[][] | null; pick?: RowPick
   }, [rows, block, order, filter, language]);
   return (
     <>
-      {all.length > 12 && (
+      {all.length > 12 && !block.bare && (
         <input
           className="filter"
           value={filter}

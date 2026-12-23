@@ -58,6 +58,21 @@ fn every_query() -> Vec<Query> {
         Query::Mempool,
         Query::Mining,
         Query::Chains,
+        Query::Volatility,
+        Query::Shorts,
+        Query::Sovereigns,
+        Query::Prospects,
+        Query::Rounds,
+        Query::Projections,
+        Query::Headlines,
+        Query::Oil,
+        Query::Gas,
+        Query::Electricity { zone: "FR".into() },
+        Query::Generation {
+            country: "fr".into(),
+        },
+        Query::Crops,
+        Query::Weather,
         Query::Protocols,
         Query::Exchanges,
         Query::Stables,
@@ -105,6 +120,7 @@ fn addresses_are_valid_and_encrypted() {
                 Query::Chains => {
                     r#"[{"name":"Hyperliquid L1","tokenSymbol":"HYPE","tvl":2e9}]"#.into()
                 }
+                Query::Rounds => "/monetarypolicy/fomcprojtabl20261209.htm".into(),
                 Query::Stables => r#"{"peggedAssets":[{"id":"1","name":"Tether","symbol":"USDT",
                     "pegType":"peggedUSD","circulating":{"peggedUSD":1e9}}]}"#
                     .into(),
@@ -114,7 +130,8 @@ fn addresses_are_valid_and_encrypted() {
             assert!(!more.is_empty());
             calls.extend(more);
         }
-        assert!(!calls.is_empty());
+        // Un fichier que la source interdit de demander vient de l'utilisateur.
+        assert_eq!(calls.is_empty(), !plan.given.is_empty());
         for call in &calls {
             let url = reqwest::Url::parse(&call.url).unwrap();
             assert_eq!(url.scheme(), "https", "{url}");
@@ -243,5 +260,32 @@ async fn a_known_answer_is_not_sent_again() {
     let second = official.ask(Query::Yields, first.received_ms).await;
     assert!(second.data.is_none());
     assert_eq!(second.received_ms, first.received_ms);
+    std::fs::remove_dir_all(root).unwrap();
+}
+#[tokio::test]
+async fn files_added_by_hand_are_read_and_never_asked() {
+    let root = std::env::temp_dir().join(format!("orvane-donnes-{}", now_ns()));
+    let official = Official::new(root.clone());
+    let days = |page: &Page| {
+        let data: Value = serde_json::from_str(page.data.as_ref().unwrap().get()).unwrap();
+        data["shorts"]["days"].as_array().unwrap().len()
+    };
+    let none = official.ask(Query::Shorts, 0.0).await;
+    assert_eq!((days(&none), none.error), (0, None));
+    assert!(official.give("un autre fichier".into()).await.is_err());
+    let text = "accountingYearMonthNumber|symbolCode|issueName|issuerServicesGroupExchangeCode|\
+        marketClassCode|currentShortPositionQuantity|previousShortPositionQuantity|\
+        stockSplitFlag|averageDailyVolumeQuantity|settlementDate\n\
+        1|AAA|Une société|A|NYSE|2000000|1000000||500000|2026-11-30\n";
+    // Une réponse se reconnaît à son heure, à la milliseconde.
+    sleep(Duration::from_millis(3)).await;
+    assert_eq!(official.give(text.into()).await, Ok(day(2026, 11, 30)));
+    // La réponse d'avant est oubliée, et le fichier relu après un redémarrage.
+    assert_eq!(
+        days(&official.ask(Query::Shorts, none.received_ms).await),
+        2
+    );
+    let again = Official::new(root.clone());
+    assert_eq!(days(&again.ask(Query::Shorts, 0.0).await), 2);
     std::fs::remove_dir_all(root).unwrap();
 }

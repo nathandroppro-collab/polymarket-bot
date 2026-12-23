@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useMemo } from "react";
 import { areaName, policyArea } from "../macro/areas";
 import {
   events,
@@ -9,10 +9,11 @@ import {
   type Event,
   type Kind,
 } from "../macro/calendar";
+import { CopyLink } from "../macro/CopyLink";
 import { Frame, useDesk, type Desk } from "../macro/Frame";
 import { DAY_MS, today } from "../macro/math";
 import { previous } from "../macro/previous";
-import { useSource, type News } from "../macro/source";
+import { useSource, type Speech } from "../macro/source";
 import { talk } from "../macro/talks";
 import { formatTime } from "../format";
 import type { Settings } from "../settings";
@@ -366,7 +367,7 @@ function Month(props: {
 /* ---------- Banquiers centraux ---------- */
 
 const TALKS = { kind: "all", person: "all", chosen: "" };
-const NEWS: Record<News["kind"], Text> = {
+const NEWS: Record<Speech, Text> = {
   speech: "Discours|Speech",
   testimony: "Audition|Testimony",
   release: "Communiqué|Press release",
@@ -376,7 +377,6 @@ function Talks(props: PanelProps) {
   const { params, change: save, tr, settings } = desk;
   const news = useSource({ kind: "news" });
   const agenda = useSource({ kind: "agenda" });
-  const [copied, setCopied] = useState("");
   const now = useNow(60_000);
   const list = useMemo(
     () =>
@@ -414,7 +414,7 @@ function Talks(props: PanelProps) {
             value={params.kind}
             options={[
               ["all", tr("Tous les textes|All texts")] as const,
-              ...(Object.keys(NEWS) as News["kind"][]).map((k) => [k, tr(NEWS[k])] as const),
+              ...(Object.keys(NEWS) as Speech[]).map((k) => [k, tr(NEWS[k])] as const),
             ]}
             onChange={(kind) => save({ kind })}
           />
@@ -430,7 +430,7 @@ function Talks(props: PanelProps) {
         </>
       }
       sources={[news, agenda]}
-      note="Fed seulement : la BCE et les autres banques centrales ne sont pas encore connectées. Les titres restent dans la langue de la source.|Fed only: the ECB and other central banks are not connected yet. Titles stay in the source's language."
+      note="Fed seulement ; les annonces des autres banques centrales sont dans ACTU. Les titres restent dans la langue de la source.|Fed only; announcements from other central banks are in NEWS. Titles stay in the source's language."
     >
       <Line weight={3}>
         <Put
@@ -462,20 +462,7 @@ function Talks(props: PanelProps) {
                     .join(" · ")}
                 </p>
                 {chosen.detail && <p lang="en">{chosen.detail}</p>}
-                <p className="address">{chosen.link}</p>
-                <button
-                  onClick={() => {
-                    const { link } = chosen;
-                    void navigator.clipboard.writeText(link).then(
-                      () => setCopied(link),
-                      () => setCopied(""),
-                    );
-                  }}
-                >
-                  {copied === chosen.link
-                    ? tr("Lien copié|Link copied")
-                    : tr("Copier le lien|Copy link")}
-                </button>
+                <CopyLink link={chosen.link} />
               </div>
             )}
           </Section>

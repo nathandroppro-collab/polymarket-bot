@@ -25,11 +25,13 @@
 //! | DefiLlama (réseaux, protocoles, stablecoins, placements) | <https://api-docs.defillama.com/> |
 //! | alternative.me (peur et avidité) | <https://alternative.me/crypto/fear-and-greed-index/> |
 //!
+//! Voir aussi les modules `goods` et `street`.
+//!
 //! Rien n'est demandé tant qu'aucun écran ne le montre. Chaque réponse est gardée sur le
 //! disque avec son heure : elle s'affiche tout de suite, puis se renouvelle à son rythme.
 
 use std::collections::HashMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
@@ -48,7 +50,10 @@ use crate::quotes::Venue;
 mod chain;
 mod coins;
 mod crypto;
+mod goods;
+mod outlook;
 mod read;
+mod street;
 mod venues;
 pub use chain::Chain;
 pub use read::civil;
@@ -95,6 +100,8 @@ pub enum Error {
     Json(#[from] serde_json::Error),
     #[error("nombre de demandes du jour atteint pour cette adresse")]
     Quota,
+    #[error("la source demande d'attendre {0} s")]
+    Later(u64),
     #[error("refus : {0}")]
     Refused(String),
 }
@@ -246,6 +253,37 @@ pub enum Query {
     Stables,
     /// Rendements des placements en cryptomonnaies de plus de dix millions de dollars.
     Placements,
+    /// Indices de volatilité du Cboe, et S&P 500, en clôtures quotidiennes depuis 1990.
+    Volatility,
+    /// Positions vendeuses de chaque titre américain, deux fois par mois (FINRA).
+    Shorts,
+    /// Rendements des États par échéance : Japon, Allemagne, Canada, Royaume-Uni ; et, une fois par
+    /// mois, dix ans de onze pays de la zone euro.
+    Sovereigns,
+    /// Croissance de chaque pays, prévue par la Banque mondiale.
+    Prospects,
+    /// Projections des membres du comité de la Fed, réunion par réunion.
+    Rounds,
+    /// Projections de la BCE, et enquête auprès des prévisionnistes.
+    Projections,
+    /// Annonces des banques centrales et des plateformes.
+    Headlines,
+    /// Stocks, production et consommation de pétrole aux États-Unis (EIA).
+    Oil,
+    /// Gaz en stock aux États-Unis, par région (EIA).
+    Gas,
+    /// Prix de l'électricité du lendemain dans une zone d'Europe.
+    Electricity {
+        zone: String,
+    },
+    /// Production d'électricité d'un pays, par source.
+    Generation {
+        country: String,
+    },
+    /// Bilan mondial de neuf récoltes (USDA).
+    Crops,
+    /// Degrés-jours américains (NOAA), et prévisions pour douze lieux.
+    Weather,
 }
 
 struct Call {
@@ -255,6 +293,8 @@ struct Call {
     key: String,
     /// Jeton d'action : un fractionnement peut couper son histoire en deux.
     share: bool,
+    /// Nom sous lequel garder pour toujours une page qui ne changera plus ; vide : aucune.
+    keep: String,
 }
 impl From<String> for Call {
     fn from(url: String) -> Self {
@@ -263,6 +303,7 @@ impl From<String> for Call {
             body: None,
             key: String::new(),
             share: false,
+            keep: String::new(),
         }
     }
 }
@@ -274,7 +315,12 @@ struct Plan {
     calls: Vec<Call>,
     /// Une plateforme qui refuse laisse une réponse vide, sans priver des autres.
     partial: bool,
+    /// Si la source demande d'attendre, elle est redemandée plus tard au lieu d'échouer.
+    patient: bool,
     follow: Option<Follow>,
+    /// Début du nom des pages que l'utilisateur ajoute lui-même : la source interdit qu'un
+    /// programme les demande. Vide : rien de tel.
+    given: &'static str,
     read: Read,
 }
 /// Durée pendant laquelle une réponse est tenue pour fraîche.
@@ -310,6 +356,10 @@ enum Paced {
     OkxShort,
     /// Aucune limite publiée pour ses adresses libres : une dizaine d'appels, espacés.
     Llama,
+    /// Une page par réunion, lue une seule fois.
+    Fed,
+    /// Refuse les demandes trop groupées, d'un 429 ou d'un 503.
+    Energy,
 }
 impl Paced {
     const fn pause(self) -> Duration {
@@ -318,7 +368,8 @@ impl Paced {
             Self::CoinGecko => Duration::from_secs(15),
             Self::Okx => Duration::from_millis(70),
             Self::OkxShort => Duration::from_millis(100),
-            Self::Llama => Duration::from_millis(200),
+            Self::Llama | Self::Fed => Duration::from_millis(200),
+            Self::Energy => Duration::from_millis(700),
             Self::Hyperliquid => Duration::from_millis(2700),
         }
     }
@@ -453,6 +504,8 @@ impl Query {
                 rhythm: Rhythm::Every(every),
                 calls,
                 partial: false,
+                patient: false,
+                given: "",
                 follow: None,
                 read,
             })
@@ -750,6 +803,82 @@ impl Query {
                 ],
                 |b| Ok(Content::Questions(read::questions(&b[0])?)),
             ),
+            Self::Volatility => plan("volatilite", 3 * HOUR, street::volatility_calls(), |b| {
+                Ok(Content::Series(street::volatility(b)?))
+            }),
+            Self::Shorts => Some(Plan {
+                given: street::GIVEN,
+                ..plan("", DAY, Vec::new(), |b| {
+                    Ok(Content::Shorts(street::shorts(b)?))
+                })?
+            }),
+            Self::Sovereigns => Some(Plan {
+                partial: true,
+                ..plan("souverains", 3 * HOUR, street::sovereign_calls(&since(10)), |b| {
+                    Ok(Content::Series(street::sovereigns(b, today() - 3660)?))
+                })?
+            }),
+            Self::Prospects => plan("croissance", DAY, street::prospect_calls(), |b| {
+                Ok(Content::Series(street::prospects(&b[0])?))
+            }),
+            Self::Rounds => Some(Plan {
+                follow: Some(Follow {
+                    source: Paced::Fed,
+                    calls: outlook::round_calls,
+                    shorten: outlook::shorten_round,
+                }),
+                ..plan(
+                    "projections-fed",
+                    6 * HOUR,
+                    vec![format!("{FED}/monetarypolicy/fomccalendars.htm").into()],
+                    |b| Ok(Content::Rounds(outlook::rounds(b)?)),
+                )?
+            }),
+            Self::Projections => Some(Plan {
+                partial: true,
+                ..plan("projections-bce", 6 * HOUR, outlook::projection_calls(), |b| {
+                    Ok(Content::Series(outlook::projections(b)?))
+                })?
+            }),
+            Self::Headlines => several(5 * MINUTE, street::headline_calls(), |b| {
+                Ok(Content::News(street::headlines(b)?))
+            }),
+            Self::Oil => plan("petrole", HOUR, goods::oil_calls(), |b| {
+                Ok(Content::Series(goods::oil(&b[0], &b[1])?))
+            }),
+            Self::Gas => plan("gaz", HOUR, goods::gas_calls(), |b| {
+                Ok(Content::Series(goods::gas(&b[0])?))
+            }),
+            Self::Electricity { zone } if goods::is_zone(zone) => Some(Plan {
+                // Deux demandes par minute et par adresse : les zones arrivent l'une après l'autre.
+                patient: true,
+                ..plan(
+                    &format!("electricite-{zone}"),
+                    HOUR,
+                    vec![goods::price_call(zone, iso, now)],
+                    |b| Ok(Content::Zone(goods::prices(&b[0])?)),
+                )?
+            }),
+            Self::Electricity { .. } => None,
+            Self::Generation { country } if goods::is_grid(country) => Some(Plan {
+                patient: true,
+                ..plan(
+                    "",
+                    15 * MINUTE,
+                    vec![goods::power_call(country, iso, now)],
+                    |b| Ok(Content::Generation(goods::generation(&b[0])?)),
+                )?
+            }),
+            Self::Generation { .. } => None,
+            Self::Crops => plan("recoltes", 3 * DAY, goods::crop_calls(), |b| {
+                Ok(Content::Crops(goods::crops(b)?))
+            }),
+            Self::Weather => Some(Plan {
+                partial: true,
+                ..plan("meteo", 3 * HOUR, goods::weather_calls(), |b| {
+                    Ok(Content::Weather(goods::weather(b, today())?))
+                })?
+            }),
             Self::Closes { symbol } => {
                 let safe = |c: char| c.is_ascii_uppercase() || c.is_ascii_digit();
                 if symbol.is_empty() || symbol.len() > 20 || !symbol.chars().all(safe) {
@@ -814,6 +943,8 @@ impl Query {
                     rhythm: Rhythm::Close,
                     calls,
                     partial: false,
+                    patient: false,
+                    given: "",
                     follow: Some(follow),
                     read,
                 })
@@ -873,6 +1004,8 @@ impl Query {
                 rhythm: Rhythm::Every(HOUR),
                 calls: crypto::basis_first(&known(coin)?),
                 partial: false,
+                patient: false,
+                given: "",
                 follow: Some(Follow {
                     source: Paced::OkxShort,
                     calls: crypto::basis_calls,
@@ -933,6 +1066,8 @@ impl Query {
                 rhythm: Rhythm::Every(HOUR),
                 calls: Vec::new(),
                 partial: false,
+                patient: false,
+                given: "",
                 follow: Some(Follow {
                     source: Paced::CoinGecko,
                     calls: coins::coins_calls,
@@ -1026,7 +1161,7 @@ struct Hub {
     http: reqwest::Client,
     slots: Semaphore,
     /// Une série à la fois, dans l'ordre de [`Paced`].
-    lanes: [tokio::sync::Mutex<()>; 6],
+    lanes: [tokio::sync::Mutex<()>; Paced::Energy as usize + 1],
     desks: Mutex<HashMap<Query, Desk>>,
 }
 #[derive(Clone)]
@@ -1083,8 +1218,8 @@ impl Official {
         if !kept.due(plan.rhythm) || kept.refreshing {
             return kept.page();
         }
-        // Une longue série ne fait jamais attendre l'interface.
-        if kept.data.is_none() && plan.follow.is_none() {
+        // Une longue série ne fait jamais attendre l'interface, ni une source qui fait patienter.
+        if kept.data.is_none() && plan.follow.is_none() && !plan.patient {
             let result = self.0.fetch(&plan).await;
             kept.settle(result);
             return kept.page();
@@ -1101,9 +1236,55 @@ impl Official {
     }
 }
 
+impl Official {
+    /// Ajoute un fichier que l'utilisateur a téléchargé lui-même. Renvoie le jour qu'il décrit.
+    pub async fn give(&self, text: String) -> Result<i32, String> {
+        let hub = Arc::clone(&self.0);
+        let kept = move || {
+            let (name, day, short) = street::given(text.as_bytes()).map_err(|e| explain(&e))?;
+            hub.write(&hub.page(&name), &short)
+                .map_err(|e| explain(&e))?;
+            // La prochaine demande relira les pages.
+            let mut desks = hub.desks.lock().unwrap_or_else(PoisonError::into_inner);
+            desks.remove(&Query::Shorts);
+            Ok(day)
+        };
+        tokio::task::spawn_blocking(kept)
+            .await
+            .map_err(|e| explain(&e))?
+    }
+}
+
 impl Hub {
     fn file(&self, name: &str) -> PathBuf {
         self.root.join(format!("{name}.json"))
+    }
+    /// Page qui ne changera plus.
+    fn page(&self, name: &str) -> PathBuf {
+        self.root.join("pages").join(name)
+    }
+    /// Pages ajoutées par l'utilisateur dont le nom commence par `prefix`.
+    fn given(&self, prefix: &str) -> Vec<Vec<u8>> {
+        let folder = std::fs::read_dir(self.root.join("pages"));
+        let mut pages: Vec<_> = folder.into_iter().flatten().flatten().collect();
+        pages.retain(|p| {
+            let name = p.file_name();
+            name.to_str()
+                .is_some_and(|n| n.starts_with(prefix) && !n.ends_with(".partiel"))
+        });
+        pages.sort_by_key(std::fs::DirEntry::file_name);
+        pages
+            .iter()
+            .filter_map(|p| std::fs::read(p.path()).ok())
+            .collect()
+    }
+    fn write(&self, path: &Path, text: &[u8]) -> std::io::Result<()> {
+        if let Some(folder) = path.parent() {
+            std::fs::create_dir_all(folder)?;
+        }
+        let half = path.with_extension("partiel");
+        std::fs::write(&half, text)?;
+        std::fs::rename(half, path)
     }
     fn saved(&self, name: &str) -> Option<Saved> {
         if name.is_empty() {
@@ -1121,19 +1302,28 @@ impl Hub {
             "receivedMs": now_ms(),
             "data": data,
         }))?;
-        std::fs::create_dir_all(&self.root)?;
-        let half = self.root.join(format!("{name}.partiel"));
-        std::fs::write(&half, text)?;
-        std::fs::rename(half, self.file(name))
+        self.write(&self.file(name), &text)
     }
 
     async fn fetch(self: &Arc<Self>, plan: &Plan) -> Result<Arc<RawValue>, Error> {
+        // Les demandes d'une source qui fait patienter partent l'une après l'autre.
+        let _lane = if plan.patient {
+            let lane = self.lanes[Paced::Energy as usize].lock().await;
+            sleep(Paced::Energy.pause()).await;
+            Some(lane)
+        } else {
+            None
+        };
         let mut calls = JoinSet::new();
         for (i, call) in plan.calls.iter().enumerate() {
             let hub = Arc::clone(self);
             let (url, body) = (call.url.clone(), call.body.clone());
             // Le départ d'une longue série attend son tour ; le reste échoue tout de suite.
-            let tries = if plan.follow.is_some() { TRIES } else { 1 };
+            let tries = if plan.follow.is_some() || plan.patient {
+                TRIES
+            } else {
+                1
+            };
             calls.spawn(async move {
                 let _slot = hub.slots.acquire().await;
                 (i, hub.patiently(&url, body.as_ref(), tries).await)
@@ -1153,6 +1343,9 @@ impl Hub {
             && bodies.iter().all(Vec::is_empty)
         {
             return Err(e);
+        }
+        if !plan.given.is_empty() {
+            bodies = self.given(plan.given);
         }
         if let Some(follow) = plan.follow {
             let calls = (follow.calls)(&bodies, today())?;
@@ -1177,14 +1370,25 @@ impl Hub {
         let _lane = self.lanes[follow.source as usize].lock().await;
         let mut bodies = vec![Vec::new(); calls.len()];
         let mut running = JoinSet::new();
+        let mut is_first = true;
         for (i, call) in calls.into_iter().enumerate() {
-            if i > 0 {
+            if !call.keep.is_empty()
+                && let Ok(kept) = std::fs::read(self.page(&call.keep))
+            {
+                bodies[i] = kept;
+                continue;
+            }
+            if !std::mem::take(&mut is_first) {
                 sleep(follow.source.pause()).await;
             }
             let hub = Arc::clone(self);
             running.spawn(async move {
                 let body = hub.patiently(&call.url, call.body.as_ref(), TRIES).await;
-                (i, body.and_then(|b| (follow.shorten)(&call, &b, today())))
+                let body = body.and_then(|b| (follow.shorten)(&call, &b, today()));
+                if let (Ok(body), false) = (&body, call.keep.is_empty()) {
+                    let _ = hub.write(&hub.page(&call.keep), body);
+                }
+                (i, body)
             });
         }
         let (mut refused, mut last) = (0, None);
@@ -1203,7 +1407,8 @@ impl Hub {
             _ => Ok(bodies),
         }
     }
-    /// Après un refus pour excès de demandes, attend la minute suivante, `tries` fois au plus.
+    /// Après un refus pour excès de demandes, ou une panne, attend la minute suivante, `tries`
+    /// fois au plus.
     async fn patiently(
         &self,
         url: &str,
@@ -1212,7 +1417,10 @@ impl Hub {
     ) -> Result<Vec<u8>, Error> {
         for _ in 1..tries {
             match self.twice(url, body).await {
-                Err(Error::Status(429)) => sleep(NEXT_MINUTE).await,
+                Err(Error::Status(429 | 503)) => sleep(NEXT_MINUTE).await,
+                Err(Error::Later(s)) => {
+                    sleep(Duration::from_secs(s + 1).min(2 * NEXT_MINUTE)).await
+                }
                 done => return done,
             }
         }
@@ -1235,6 +1443,12 @@ impl Hub {
         };
         let response = request.send().await?;
         let status = response.status();
+        if status == reqwest::StatusCode::TOO_MANY_REQUESTS {
+            let wait = response.headers().get(reqwest::header::RETRY_AFTER);
+            if let Some(wait) = wait.and_then(|v| v.to_str().ok()?.parse().ok()) {
+                return Err(Error::Later(wait));
+            }
+        }
         if !status.is_success() {
             return Err(Error::Status(status.as_u16()));
         }

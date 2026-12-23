@@ -12,8 +12,6 @@ import {
   type Tab,
 } from "./model";
 
-const MOVES =
-  "Dernier|Last:n2@500;Var. %|Chg %:p2;Semaine|Week:p2@3;Mois|Month:p2@5;Année|YTD:p1@14;30 jours|30 days:spark";
 const COUNTRIES =
   "États-Unis|United States;Zone euro|Euro area;Allemagne|Germany;France;Italie|Italy;Royaume-Uni|United Kingdom;Japon|Japan;Chine|China;Canada;Suisse|Switzerland;Australie|Australia;Inde|India;Brésil|Brazil";
 const SHORT = "États-Unis|United States;Zone euro|Euro area;Royaume-Uni|United Kingdom;Japon|Japan";
@@ -122,63 +120,7 @@ export const MORE_SCREENS: readonly Screen[] = [
   ),
 
   // Options
-  screen(
-    "VIX",
-    "VOLINDEX MOVE",
-    7,
-    "Cboe (public, différé)|Cboe (public, delayed)",
-    tab(
-      "Indices de volatilité|Volatility indices",
-      row(
-        1,
-        table(
-          "Niveaux|Levels",
-          `Indice|Index;${MOVES}`,
-          "VIX;VIX 9 j|9-day VIX;VVIX;VXN;SKEW;MOVE;OVX;GVZ",
-        ),
-        plot(
-          "Structure à terme|Term structure",
-          "Aujourd'hui|Today;Il y a une semaine|One week ago",
-          { x: "Spot;M1;M2;M3;M4;M5;M6;M7", around: 18 },
-        ),
-      ),
-      row(
-        1,
-        plot(
-          "VIX et volatilité réalisée|VIX and realised volatility",
-          "VIX;Réalisée 20 j|20-day realised",
-          { around: 17 },
-        ),
-      ),
-    ),
-  ),
-
   // Macro
-  screen(
-    "CONSENSUS",
-    "ECFC",
-    7,
-    "FMI, OCDE, Fed et BCE (publics)|IMF, OECD, Fed and ECB (public)",
-    tab(
-      "Prévisions|Forecasts",
-      row(
-        1,
-        table(
-          "Croissance et inflation|Growth and inflation",
-          "Pays|Country;PIB an 0|GDP year 0:p1@2;PIB an 1|GDP year 1:p1@2;PIB an 2|GDP year 2:p1@2;Inflation an 0|Inflation year 0:r1@3;Inflation an 1|Inflation year 1:r1@3;Chômage an 1|Unemployment year 1:r1@5;Révision|Revision:c1@0.4",
-          COUNTRIES,
-        ),
-      ),
-      row(
-        1,
-        plot(
-          "Projections des membres de la Fed|Fed members' projections",
-          "Médiane|Median;Haut|High;Bas|Low",
-          { x: "2025;2026;2027;Long terme|Longer run", around: 3.4, digits: 2, unit: "%" },
-        ),
-      ),
-    ),
-  ),
   screen(
     "SURPRISES",
     "ECSU",
@@ -200,32 +142,6 @@ export const MORE_SCREENS: readonly Screen[] = [
   ),
 
   // Taux et crédit
-  screen(
-    "SOUVERAINS",
-    "WB BONDS",
-    7,
-    "Trésor américain, BCE, Banque de France (publics)|US Treasury, ECB, Bank of France (public)",
-    tab(
-      "Rendements|Yields",
-      row(
-        1,
-        matrix(
-          "Rendement par pays et échéance, %|Yield by country and maturity, %",
-          COUNTRIES,
-          MATURITIES,
-          { scale: "plain", around: 3.4 },
-        ),
-      ),
-      row(
-        1,
-        plot(
-          "Écart à dix ans contre l'Allemagne, pb|Ten-year spread to Germany, bp",
-          "France;Italie|Italy;Espagne|Spain;États-Unis|United States",
-          { around: 90, digits: 0 },
-        ),
-      ),
-    ),
-  ),
   screen(
     "SWAPS",
     "IRS SWPM",
@@ -465,120 +381,6 @@ export const MORE_SCREENS: readonly Screen[] = [
       ),
     ),
   ),
-  screen(
-    "STOCKS",
-    "INVENTORIES EIA",
-    7,
-    "EIA, USDA, LME (publics)|EIA, USDA, LME (public)",
-    tab(
-      "Stocks|Inventories",
-      row(
-        1,
-        table(
-          "Rapport hebdomadaire|Weekly report",
-          "Produit|Product;Niveau, M|Level, M:n1@400;Semaine|Week:c1@4;Attendu|Expected:c1@2;Surprise:c1@2;Écart à la moyenne 5 ans|Gap to 5-year average:p1@4;Un an|One year:spark",
-          "Brut|Crude;Cushing;Essence|Gasoline;Distillats|Distillates;Gaz naturel|Natural gas;Réserve stratégique|Strategic reserve",
-        ),
-      ),
-      row(
-        1,
-        plot(
-          "Brut : saison et moyenne 5 ans|Crude: season and 5-year average",
-          "Cette année|This year;Moyenne|Average;Maximum;Minimum",
-          { x: MONTHS, around: 430, digits: 0 },
-        ),
-      ),
-    ),
-  ),
-  screen(
-    "AGRI",
-    "GRAINS USDA",
-    7,
-    "USDA (public) et futures|USDA (public) and futures",
-    tab(
-      "Récoltes|Crops",
-      row(
-        1,
-        table(
-          "Bilan mondial, Mt|World balance, Mt",
-          "Culture|Crop;Production:n0@800;Consommation|Use:n0@790;Stocks:n0@260;Stocks / usage|Stocks / use:part;Révision|Revision:c1@4",
-          "Blé|Wheat;Maïs|Corn;Soja|Soybeans;Riz|Rice;Coton|Cotton;Sucre|Sugar",
-        ),
-        plot(
-          "État des cultures, % bon ou excellent|Crop condition, % good or excellent",
-          "Maïs|Corn;Soja|Soybeans",
-          { around: 64, digits: 0, unit: "%" },
-        ),
-      ),
-      row(
-        1,
-        plot("Stocks mondiaux, Mt|World stocks, Mt", "Blé|Wheat;Maïs|Corn;Soja|Soybeans", {
-          style: "bars",
-          x: YEARS,
-          around: 260,
-          digits: 0,
-        }),
-      ),
-    ),
-  ),
-  screen(
-    "METEO",
-    "WETR WEATHER",
-    7,
-    "NOAA (public)",
-    tab(
-      "Énergie et cultures|Energy and crops",
-      row(
-        1,
-        plot("Degrés-jours de chauffe|Heating degree days", "Prévu|Forecast;Normale|Normal", {
-          x: "J+1|D+1;2;3;4;5;6;7;8;9;10;11;12;13;14",
-          style: "bars",
-          around: 22,
-          digits: 0,
-        }),
-        table(
-          "Régions|Regions",
-          "Région|Region;Température|Temperature:n0@9;Écart|Anomaly:c1@3;Pluie, mm|Rain, mm:n0@20;Sécheresse|Drought:part",
-          "Midwest;Texas;Europe du Nord|Northern Europe;Brésil|Brazil;Mer Noire|Black Sea;Australie|Australia",
-        ),
-      ),
-      row(
-        1,
-        table(
-          "Alertes|Alerts",
-          "Date:date;Type:t@Ouragan,Gel,Sécheresse;Zone|Area:t@Golfe du Mexique,Brésil;Gravité|Severity:part",
-          8,
-        ),
-      ),
-    ),
-  ),
-  screen(
-    "ELECTRICITE",
-    "POWER CARBONE",
-    7,
-    "ENTSO-E (public, compte gratuit)|ENTSO-E (public, free account)",
-    tab(
-      "Europe",
-      row(
-        1,
-        table(
-          "Prix du lendemain, €/MWh|Day-ahead price, €/MWh",
-          "Zone;Prix|Price:n1@80;Jour|Day:c1@12;Pointe|Peak:n1@110;Renouvelable|Renewable:part;30 jours|30 days:spark",
-          "France;Allemagne|Germany;Espagne|Spain;Italie|Italy;Belgique|Belgium;Nordiques|Nordics",
-        ),
-        plot(
-          "Production par source, GW|Generation by source, GW",
-          "Nucléaire|Nuclear;Renouvelable|Renewable;Gaz|Gas;Charbon|Coal",
-          { style: "stack", x: "0 h;3 h;6 h;9 h;12 h;15 h;18 h;21 h", around: 16, digits: 0 },
-        ),
-      ),
-      row(
-        1,
-        plot("Carbone européen, €/t|European carbon, €/t", "EUA", { style: "area", around: 72 }),
-      ),
-    ),
-  ),
-
   // Entreprises
   screen(
     "RATIOS",
@@ -823,28 +625,6 @@ export const MORE_SCREENS: readonly Screen[] = [
           "Annonce|Announced:date;Société|Company:t@Société A,Société B;Montant, Md|Amount, bn:n1@20;Part du capital|Share of capital:r1@4;Exécuté|Completed:part",
           12,
         ),
-      ),
-    ),
-  ),
-  screen(
-    "DECOUVERT",
-    "SHORT SI",
-    7,
-    "FINRA (public, deux fois par mois)|FINRA (public, twice a month)",
-    tab(
-      "Ventes à découvert|Short interest",
-      row(
-        1,
-        table(
-          "Classement|Ranking",
-          "Société|Company:t@Société A,Société B;Part du flottant|Share of float:r1@12;Jours pour racheter|Days to cover:n1@4;Variation|Change:p1@8;Coût d'emprunt|Borrow cost:r1@6;Un an|One year:spark",
-          18,
-        ),
-        plot("Part du flottant|Share of float", "Part|Share", {
-          style: "area",
-          around: 9,
-          unit: "%",
-        }),
       ),
     ),
   ),

@@ -13,6 +13,8 @@ export type Kind =
   | { type: "percent"; digits: number; around: number }
   /** Niveau en %, sans signe ni couleur. */
   | { type: "rate"; digits: number; around: number }
+  /** Fourchette `[bas, haut]`, ou un seul nombre. */
+  | { type: "bounds"; digits: number; around: number }
   /** Cours en direct : `[cours, décimales, sens du dernier changement, rang de ce changement]`. */
   | { type: "price" }
   /** Montant en trois ou quatre chiffres : 1,43 Md. */
@@ -35,6 +37,8 @@ export interface TableBlock {
   rows?: Text[];
   /** Nombre de lignes fabriquées en mode test, sans `rows`. */
   length?: number;
+  /** Sans case de filtre : l'écran a sa propre recherche. */
+  bare?: true;
 }
 export interface PlotBlock {
   type: "plot";
@@ -48,6 +52,8 @@ export interface PlotBlock {
   unit: Text;
   /** Deux séries de sens contraires : la première au-dessus de zéro, l'autre dessous. */
   opposite?: true;
+  /** Une valeur absente n'interrompt pas la courbe : une échéance qu'un pays ne publie pas. */
+  bridge?: true;
 }
 export interface MatrixBlock {
   type: "matrix";
@@ -178,14 +184,14 @@ export interface Screen {
 
 /**
  * « Libellé:genre@ordre de grandeur » : n2@100, c2, p1, r1, price, amount, part, spark, date,
- * time, t@a,b, ou cut@12.
+ * time, t@a,b, cut@12, ou b1 pour une fourchette.
  */
 export function column(spec: string): Column {
   const cut = spec.lastIndexOf(":");
   const label = cut < 0 ? spec : spec.slice(0, cut);
   const [kind = "t", hint = ""] = cut < 0 ? [] : spec.slice(cut + 1).split("@");
   const digits = Number(kind.slice(1)) || 0;
-  const letter = /^[ncpr]\d$/.test(kind) ? kind[0] : kind;
+  const letter = /^[ncprb]\d$/.test(kind) ? kind[0] : kind;
   switch (letter) {
     case "n":
       return { label, kind: { type: "number", digits, around: Number(hint) || 100 } };
@@ -195,6 +201,8 @@ export function column(spec: string): Column {
       return { label, kind: { type: "percent", digits, around: Number(hint) || 2 } };
     case "r":
       return { label, kind: { type: "rate", digits, around: Number(hint) || 2 } };
+    case "b":
+      return { label, kind: { type: "bounds", digits, around: Number(hint) || 2 } };
     case "price":
     case "amount":
     case "part":
@@ -226,7 +234,9 @@ export const table = (title: Text, specs: string, rows?: string | number): Table
 export const plot = (
   title: Text,
   series: string,
-  options: Partial<Pick<PlotBlock, "style" | "digits" | "around" | "unit" | "opposite">> & {
+  options: Partial<
+    Pick<PlotBlock, "style" | "digits" | "around" | "unit" | "opposite" | "bridge">
+  > & {
     x?: string;
   } = {},
 ): PlotBlock => {

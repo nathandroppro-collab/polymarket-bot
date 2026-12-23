@@ -106,7 +106,10 @@ test("chaque onglet s'ouvre aussi avant l'arrivée de ses données", async ({ pa
   page.on("console", (m) => m.type() === "error" && errors.push(m.text()));
   await page.goto("/?donnees-de-test");
   await expect(page.locator(".dv-tab").first()).toBeVisible();
-  for (const code of ["ONCHAIN", "STABLES", "DEFI", "SENTIMENT", "CRYPTO", "BASE", "METAUX"]) {
+  for (const code of [
+    ...["ONCHAIN", "STABLES", "DEFI", "SENTIMENT", "CRYPTO", "BASE", "METAUX"],
+    ...["VIX", "STOCKS", "ELECTRICITE", "SOUVERAINS", "METEO", "CONSENSUS"],
+  ]) {
     await command(page, code);
     const tabs = panel(page, code).getByRole("tab");
     await expect(tabs.first()).toBeVisible();

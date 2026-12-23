@@ -23,7 +23,7 @@ Toutes sont publiques, gratuites et sans clé.
 - **Des marchés prédictifs plutôt que les contrats à terme sur les fed funds.** Aucune source gratuite de ces contrats n'a été trouvée. Une probabilité affichée est donc un avis de parieurs, et l'écran donne le volume qui la porte.
 - **Des marchés prédictifs aussi pour les statistiques à venir.** Le consensus des économistes est payant. L'agenda donne donc l'issue que les parieurs jugent la plus probable, et le dit.
 - **Le prix d'une réponse suit la règle de Polymarket** : le milieu de l'achat et de la vente, ou le dernier échange quand plus de 10 points les séparent. Une réponse sans offre ni échange n'est pas affichée : la source lui donne 0,5 par défaut, ce n'est pas un avis.
-- **Pas encore de FRED ni d'EIA**, qui demandent une clé, donc le trousseau du système. Pas de SEC EDGAR, qui demande une adresse de contact : c'est à l'utilisateur d'en décider.
+- **Pas encore de FRED**, qui demande une clé, donc le trousseau du système. Les fichiers de l'EIA, eux, se lisent sans clé : voir la [décision 0019](0019-organismes-publics.md). Pas de SEC EDGAR, qui demande une adresse de contact : c'est à l'utilisateur d'en décider.
 
 ## Lecture
 

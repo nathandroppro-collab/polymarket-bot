@@ -81,6 +81,12 @@ pub async fn statistics(
     Ok(app.engine.statistics(query, known).await)
 }
 
+/// Fichier que l'utilisateur a téléchargé lui-même ; renvoie le jour qu'il décrit.
+#[tauri::command]
+pub async fn give_file(app: State<'_, App>, text: String) -> Reply<i32> {
+    app.engine.give(text).await
+}
+
 /// Cours d'une plateforme, changés depuis `after`.
 #[tauri::command]
 pub async fn quotes(app: State<'_, App>, venue: Venue, after: u64) -> Reply<Board> {

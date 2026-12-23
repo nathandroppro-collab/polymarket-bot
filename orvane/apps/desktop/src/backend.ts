@@ -68,6 +68,8 @@ export interface Backend {
   options(query: Query, replayed: boolean): Promise<Answers[keyof Answers] | null>;
   /** Statistiques officielles ; `known` : heure de la réponse déjà affichée. */
   statistics(query: StatisticsQuery, known: number): Promise<Page | null>;
+  /** Fichier que l'utilisateur a téléchargé lui-même ; renvoie le jour qu'il décrit. */
+  giveFile(text: string): Promise<number>;
   /** Cours d'une plateforme, changés depuis `after` ; 0 : tous. */
   quotes(venue: Venue, after: number): Promise<RawBoard | null>;
   /** Liquidations notées après `after` ; 0 : toutes celles des derniers jours. */
@@ -123,6 +125,7 @@ const desktop: Backend = {
   marketStatus: () => invoke("market_status"),
   options: (query, replayed) => invoke("options", { query, replayed }),
   statistics: (query, known) => invoke("statistics", { query, known }),
+  giveFile: (text) => invoke("give_file", { text }),
   quotes: (venue, after) => invoke("quotes", { venue, after }),
   liquidations: (after) => invoke("liquidations", { after }),
   alerts: (after, wait) => invoke("alerts", { after, wait }),
@@ -207,6 +210,7 @@ function served(): Backend {
     marketStatus: () => call("market_status"),
     options: (query, replayed) => call("options", { query, replayed }),
     statistics: (query, known) => call("statistics", { query, known }),
+    giveFile: (text) => call("give_file", { text }),
     quotes: (venue, after) => call("quotes", { venue, after }),
     liquidations: (after) => call("liquidations", { after }),
     alerts: (after, wait) => call("alerts", { after, wait }),
@@ -345,6 +349,7 @@ function browserBackend(): Backend {
     marketStatus: async () => (await engine)?.status() ?? null,
     options: async (query, replayed) => (await desk)?.options(query, replayed) ?? null,
     statistics: async (query, known) => (await statistics)?.statistics(query, known) ?? null,
+    giveFile: () => Promise.reject(new Error("no engine")),
     quotes: async (venue, after) => (await pairs)?.quotes(venue, after) ?? null,
     liquidations: async (after) => (await derivs)?.liquidations(after) ?? null,
     alerts: async (after, wait) => (await alerts)?.ask(after, wait) ?? null,

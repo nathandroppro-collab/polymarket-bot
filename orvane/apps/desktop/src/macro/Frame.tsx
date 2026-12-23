@@ -78,7 +78,9 @@ function gather(sources: readonly Source[]) {
     known.pending ||= s.pending;
     known.last = Math.max(known.last ?? -Infinity, s.last ?? -Infinity);
     if (!Number.isFinite(known.last)) known.last = null;
-    known.receivedMs = known.receivedMs && s.receivedMs && Math.min(known.receivedMs, s.receivedMs);
+    // Ce qui n'est pas encore arrivé n'a pas d'heure de lecture.
+    const read = [known.receivedMs, s.receivedMs].filter((ms) => ms > 0);
+    known.receivedMs = read.length ? Math.min(...read) : 0;
   }
   // Une source en panne se voit sans défiler.
   return [...byName].sort(([, a], [, b]) => Number(!!b.error) - Number(!!a.error));

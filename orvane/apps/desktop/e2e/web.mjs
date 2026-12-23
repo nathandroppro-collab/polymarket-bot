@@ -73,6 +73,24 @@ try {
       () => false,
     );
   console.log(live ? "données réelles :" : "marché non reçu :", await tag.textContent());
+  // Un relevé que l'utilisateur a téléchargé lui-même : sa source interdit les programmes.
+  await page.keyboard.press("Control+k");
+  await page.locator(".command input").fill("DECOUVERT");
+  await page.keyboard.press("Enter");
+  const shorts = page.locator("[data-panel=DECOUVERT]");
+  await shorts.getByText("Relevés à télécharger soi-même").waitFor();
+  const report =
+    "accountingYearMonthNumber|symbolCode|issueName|issuerServicesGroupExchangeCode|" +
+    "marketClassCode|currentShortPositionQuantity|previousShortPositionQuantity|" +
+    "stockSplitFlag|averageDailyVolumeQuantity|settlementDate\n" +
+    "1|AAA|Une société Common Stock|A|NYSE|9000000|6000000||2000000|2026-11-30\n";
+  await shorts.getByLabel("Ajouter des fichiers…").setInputFiles({
+    ...{ name: "shrt20261130.csv", mimeType: "text/csv", buffer: Buffer.from(report) },
+  });
+  const given = shorts.locator("tbody tr").first();
+  await given.waitFor();
+  assert.match(await given.textContent(), /AAA.*Une société.*\+50,0/);
+  await page.keyboard.press("Control+w");
   if (process.env.ORVANE_E2E_MARKET) {
     assert.ok(live, "La source devait être joignable");
     // Une paire ouverte à la demande, ici un jeton d'action.
@@ -161,6 +179,14 @@ try {
       STABLES: "DefiLlama, stablecoins",
       DEFI: "DefiLlama, dépôts",
       SENTIMENT: "alternative.me",
+      VIX: "Cboe",
+      STOCKS: "EIA, pétrole",
+      ELECTRICITE: "Energy-Charts.info, prix",
+      SOUVERAINS: "Banques centrales et ministères",
+      METEO: "NOAA, Open-Meteo",
+      AGRI: "USDA, PSD",
+      CONSENSUS: "Fed, projections",
+      ACTU: "Annonces officielles",
     };
     // Un organisme en panne se met de côté à la main, et l'essai le dit.
     const aside = (process.env.ORVANE_E2E_SANS ?? "").split(",");

@@ -11,6 +11,9 @@ use super::Error;
 use super::chain::{Chains, Mempool, Mining, Placement, Protocols, Ranking, Stables};
 use super::coins::{Coins, Pair, Track};
 use super::crypto::{Curve, Depth, Spot};
+use super::goods::{Crop, Generation, Weather, Zone};
+use super::outlook::Round;
+use super::street::Shorts;
 use super::venues::{Contract, Derivative, Predicted};
 
 /// Une série datée. `days` compte les jours depuis 1970 et désigne la fin de la période :
@@ -22,7 +25,7 @@ pub struct Series {
     pub values: Vec<f64>,
 }
 impl Series {
-    fn push(&mut self, day: i32, value: f64) {
+    pub fn push(&mut self, day: i32, value: f64) {
         self.days.push(day);
         self.values.push(value);
     }
@@ -55,6 +58,12 @@ pub enum Content {
     Exchanges(Ranking),
     Stables(Stables),
     Placements(Vec<Placement>),
+    Rounds(Vec<Round>),
+    Shorts(Shorts),
+    Zone(Zone),
+    Generation(Generation),
+    Crops(Vec<Crop>),
+    Weather(Weather),
 }
 
 /// Une adjudication du Trésor américain. Parts en fraction de ce que les offres
@@ -226,7 +235,7 @@ impl Bag {
         Ok(self.series)
     }
 }
-fn number(text: &str) -> Option<f64> {
+pub fn number(text: &str) -> Option<f64> {
     text.trim().parse::<f64>().ok().filter(|v| v.is_finite())
 }
 
@@ -827,7 +836,7 @@ fn meetings(page: &str) -> Vec<Meeting> {
     out
 }
 /// Texte sans balise ni entité. La source écrit ses balises en entités.
-fn plain(text: &str) -> String {
+pub fn plain(text: &str) -> String {
     let text = entities(&entities(text));
     let mut out = String::with_capacity(text.len());
     let mut tag = false;
@@ -882,6 +891,9 @@ pub fn news(bodies: &[Vec<u8>], kinds: &[&'static str]) -> Result<Vec<News>, Err
     #[derive(Deserialize)]
     struct Rss {
         channel: Channel,
+        /// En RSS 1.0, les articles suivent le canal au lieu d'y être.
+        #[serde(default)]
+        item: Vec<Item>,
     }
     #[derive(Deserialize)]
     struct Channel {
@@ -895,12 +907,13 @@ pub fn news(bodies: &[Vec<u8>], kinds: &[&'static str]) -> Result<Vec<News>, Err
         title: String,
         link: String,
         description: String,
+        #[serde(alias = "date")]
         pub_date: String,
     }
     let mut out = Vec::new();
     for (body, kind) in bodies.iter().zip(kinds) {
         let rss: Rss = xml(body, WHAT)?;
-        for i in rss.channel.item {
+        for i in rss.channel.item.into_iter().chain(rss.item) {
             let title = plain(&i.title);
             let detail = plain(&i.description);
             out.push(News {

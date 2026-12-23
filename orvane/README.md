@@ -2,7 +2,7 @@
 
 Terminal de marché de bureau, mono-utilisateur. Le cahier des charges est dans [SPEC.md](SPEC.md), l'état réel dans [PROGRESS.md](PROGRESS.md), la suite dans [ROADMAP.md](ROADMAP.md).
 
-La version actuelle montre l'interface complète. Les données réelles couvrent, en direct, toutes les paires au comptant de Binance (cryptomonnaies, or, et jetons de 128 actions et fonds), près de 900 contrats perpétuels d'OKX et d'Hyperliquid (cryptomonnaies, or, pétrole, indices, actions, devises) et les options de Deribit sur Bitcoin et Ether ; et l'économie : taux, inflation, emploi, devises, positions, liquidité, dette et agenda (statistiques officielles). Les autres écrans attendent leur source et l'annoncent. Les données sont publiques et gratuites, sans clé ni compte. **Aucun ordre réel ne peut être passé** : seul un compte simulé existe.
+La version actuelle montre l'interface complète. Les données réelles couvrent, en direct, toutes les paires au comptant de Binance (cryptomonnaies, or, et jetons de 128 actions et fonds), près de 900 contrats perpétuels d'OKX et d'Hyperliquid (cryptomonnaies, or, pétrole, indices, actions, devises) et les options de Deribit sur Bitcoin et Ether ; et l'économie : taux, inflation, emploi, devises, positions, liquidité, dette, agenda, prévisions, volatilité, énergie et récoltes (statistiques officielles). Les autres écrans attendent leur source et l'annoncent. Les données sont publiques et gratuites, sans clé ni compte. **Aucun ordre réel ne peut être passé** : seul un compte simulé existe.
 
 ## Utiliser
 
@@ -44,6 +44,11 @@ Choisis une fonction dans le menu de gauche ou sur le globe, tape une commande n
 | `BTC ICEBERG`             | Niveaux qui se rechargent, ordres cachés estimés                    |
 | `FX`, `COT`               | Devises et leur force, positions des fonds sur 42 marchés           |
 | `LIQUIDITE`, `SAISON`     | Bilans des banques centrales, saisonnalité de 38 marchés            |
+| `VIX`, `SOUVERAINS`       | Indices de volatilité depuis 1990, dettes d'État de quinze pays     |
+| `CONSENSUS`, `ACTU`       | Projections de la Fed, de la BCE et du monde ; annonces officielles |
+| `STOCKS`, `ELECTRICITE`   | Pétrole et gaz en stock, prix et production d'électricité           |
+| `AGRI`, `METEO`           | Récoltes du monde, chauffage et météo des marchés                   |
+| `DECOUVERT`               | Ventes à découvert, à partir des relevés que tu ajoutes             |
 | `PREVISIONS`              | Marchés prédictifs, en lecture seule                                |
 | `STRAT`, `OBLIG`, `VALO`  | Calculs d'options, d'obligation et de valorisation                  |
 | `RISQUE`, `JOURNAL`       | Taille de position, journal de trading                              |

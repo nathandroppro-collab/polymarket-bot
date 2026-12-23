@@ -73,6 +73,7 @@ fn main() {
             commands::market_status,
             commands::options,
             commands::statistics,
+            commands::give_file,
             commands::quotes,
             commands::liquidations,
             commands::alerts,

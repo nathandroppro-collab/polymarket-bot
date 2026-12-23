@@ -3,7 +3,7 @@
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use axum::body::Body;
-use axum::extract::{Path, Query, Request, State};
+use axum::extract::{DefaultBodyLimit, Path, Query, Request, State};
 use axum::http::header::{
     CACHE_CONTROL, CONTENT_SECURITY_POLICY, CONTENT_TYPE, COOKIE, LOCATION, REFERRER_POLICY,
     SET_COOKIE, X_CONTENT_TYPE_OPTIONS,
@@ -215,6 +215,17 @@ async fn statistics(State(app): Shared, Json(s): Json<Statistics>) -> Json<Stati
 }
 
 #[derive(Deserialize)]
+struct Given {
+    text: String,
+}
+/// Un relevé de la FINRA pèse trois mégaoctets.
+const LARGEST_FILE: usize = 16 << 20;
+/// Fichier que l'utilisateur a téléchargé lui-même ; renvoie le jour qu'il décrit.
+async fn give_file(State(app): Shared, Json(g): Json<Given>) -> Reply {
+    reply(app.engine.give(g.text).await?)
+}
+
+#[derive(Deserialize)]
 struct After {
     venue: Venue,
     after: u64,
@@ -325,6 +336,10 @@ pub fn router(app: Arc<App>) -> Router {
         .route("/api/market_frame", post(frame))
         .route("/api/options", post(options))
         .route("/api/statistics", post(statistics))
+        .route(
+            "/api/give_file",
+            post(give_file).layer(DefaultBodyLimit::max(LARGEST_FILE)),
+        )
         .route("/api/quotes", post(quotes))
         .route("/api/liquidations", post(liquidations))
         .route("/api/alerts", post(alerts))

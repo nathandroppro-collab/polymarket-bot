@@ -99,6 +99,27 @@ function decades(low: number, high: number, height: number): number[] {
   return out;
 }
 
+/** Contour entre deux séries : l'une à l'aller, l'autre au retour. */
+function around(
+  low: Series,
+  high: Series,
+  from: number,
+  to: number,
+  px: (day: number) => number,
+  py: (v: number) => number,
+): string {
+  const first = Math.max(0, rank(low.days, from));
+  const end = Math.min(low.days.length - 1, rank(low.days, to) + 1);
+  const point = (s: Series, i: number) =>
+    `${px(s.days[i]!).toFixed(1)} ${py(s.values[i]!).toFixed(1)}`;
+  const [there, back]: string[][] = [[], []];
+  for (let i = first; i <= end; i++) {
+    there!.push(point(high, i));
+    back!.unshift(point(low, i));
+  }
+  return there!.length ? `M${[...there!, ...back!].join("L")}Z` : "";
+}
+
 /** Tracé : par colonne de pixels, l'entrée, les extrêmes et la sortie suffisent à l'œil. */
 function trace(
   s: Series,
@@ -162,8 +183,12 @@ export function History(props: {
   dots?: readonly { day: number; value: number }[];
   /** Une même hauteur vaut un même pourcentage : pour un cours sur plusieurs années. */
   log?: boolean;
+  /** Un instant à repérer, tel que maintenant quand la suite est déjà connue. */
+  mark?: { day: number; name: Text };
+  /** Fourchette habituelle, derrière les courbes ; ses deux séries ont les mêmes jours. */
+  envelope?: { name: Text; low: Series; high: Series } | null;
 }) {
-  const { curves, digits = 2, unit = "", bands = [], rebased = false } = props;
+  const { curves, digits = 2, unit = "", bands = [], rebased = false, envelope, mark } = props;
   const { ref, width, height } = useSize<HTMLDivElement>();
   const settings = useApp((s) => s.settings);
   const { language } = settings;
@@ -192,8 +217,8 @@ export function History(props: {
   const round = (day: number) => (hours ? Math.round(day * grain) / grain : Math.round(day));
   const range = useMemo(() => {
     let [low, high] = [Infinity, -Infinity];
-    for (const s of shown) {
-      if (!s) continue;
+    for (const s of [...shown, envelope?.low, envelope?.high]) {
+      if (!s?.days.length) continue;
       const first = Math.max(0, rank(s.days, from));
       for (let i = first; i <= Math.max(first, rank(s.days, to)) && i < s.values.length; i++) {
         if (log && s.values[i]! <= 0) continue;
@@ -206,7 +231,7 @@ export function History(props: {
     if (low > high) return null;
     const margin = (high - low || Math.abs(high) || 1) * 0.05;
     return { low: low - margin, high: high + margin };
-  }, [shown, from, to, props.zero, log]);
+  }, [shown, envelope, from, to, props.zero, log]);
   const { low, high } = range ?? { low: 0, high: 1 };
   const py = (v: number) => TOP + h - ((up(v) - low) / (high - low)) * h;
   const step = niceStep((high - low) / Math.max(1, h / 34));
@@ -230,11 +255,19 @@ export function History(props: {
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [shown, curves, from, to, w, h, low, high],
   );
+  const wide = useMemo(
+    () => (envelope ? around(envelope.low, envelope.high, from, to, px, py) : ""),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [envelope, from, to, w, h, low, high],
+  );
   const write = (v: number) =>
     `${formatNumber(v, settings, rebased ? 1 : digits)}${unit && !rebased ? ` ${unit}` : ""}`;
 
   const day = aimed !== null && aimed >= from && aimed <= to ? aimed : null;
   const values = shown.map((s) => (day === null ? null : at(s, day)));
+  const [least, most] = [envelope?.low, envelope?.high].map((s) =>
+    day === null ? null : at(s, day),
+  );
   /** Dernières valeurs à droite de l'axe, écartées pour rester lisibles. */
   const chips = shown
     .map((s, i) => {
@@ -262,7 +295,7 @@ export function History(props: {
   };
   return (
     <>
-      {curves.length > 1 && (
+      {(curves.length > 1 || envelope) && (
         <p className="legend">
           {curves.map((c, i) => (
             <span key={c.name}>
@@ -270,6 +303,12 @@ export function History(props: {
               {tr(c.name, language)}
             </span>
           ))}
+          {envelope && (
+            <span>
+              <i className="band" />
+              {tr(envelope.name, language)}
+            </span>
+          )}
         </p>
       )}
       <div
@@ -343,6 +382,7 @@ export function History(props: {
               <line x1={LEFT} x2={LEFT + w} y1={py(0)} y2={py(0)} className="zero" />
             )}
             <g clipPath={`url(#cut-${width}-${height})`}>
+              {wide && <path className="band" d={wide} />}
               {props.fill && paths[0] && (
                 <path
                   d={`${paths[0]}L${px(Math.min(to, shown[0]!.days.at(-1)!))} ${py(Math.max(low, Math.min(0, high)))}L${px(Math.max(from, shown[0]!.days[0]!))} ${py(Math.max(low, Math.min(0, high)))}Z`}
@@ -365,6 +405,18 @@ export function History(props: {
                 />
               ))}
             </g>
+            {mark && mark.day >= from && mark.day <= to && (
+              <g className="aim">
+                <line x1={px(mark.day)} x2={px(mark.day)} y1={TOP} y2={TOP + h} />
+                <text
+                  x={px(mark.day) + (px(mark.day) > LEFT + w / 2 ? -5 : 5)}
+                  y={TOP + 9}
+                  textAnchor={px(mark.day) > LEFT + w / 2 ? "end" : "start"}
+                >
+                  {tr(mark.name, language)}
+                </text>
+              </g>
+            )}
             {day !== null && (
               <line x1={px(day)} x2={px(day)} y1={TOP} y2={TOP + h} className="zero" />
             )}
@@ -421,6 +473,15 @@ export function History(props: {
                 {tr(c.name, language)} <b>{values[i] === null ? "–" : write(values[i]!)}</b>
               </span>
             ))}
+            {envelope && typeof least === "number" && typeof most === "number" && (
+              <span>
+                <i className="band" />
+                {tr(envelope.name, language)}{" "}
+                <b>
+                  {write(least)} – {write(most)}
+                </b>
+              </span>
+            )}
           </div>
         )}
       </div>

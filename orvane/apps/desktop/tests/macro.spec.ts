@@ -44,9 +44,18 @@ const SCREENS = {
   PREVISIONS: "Polymarket",
   SAISON: "Binance, clôtures",
   MACRO: "BRI, taux directeurs",
+  VIX: "Cboe",
+  DECOUVERT: "FINRA, fichiers ajoutés",
+  STOCKS: "EIA, pétrole",
+  ELECTRICITE: "Energy-Charts.info, prix",
+  SOUVERAINS: "Banques centrales et ministères",
+  METEO: "NOAA, Open-Meteo",
+  AGRI: "USDA, PSD",
+  CONSENSUS: "Fed, projections",
+  ACTU: "Annonces officielles",
 };
 /** Les écrans se partagent entre plusieurs tests, qui avancent en même temps. */
-const PARTS = 5;
+const PARTS = 7;
 
 test("les écrans macro, sans moteur, nomment la source et ne montrent aucune valeur", async ({
   page,
