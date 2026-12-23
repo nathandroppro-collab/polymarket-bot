@@ -58,7 +58,7 @@ test("un achat au marché pose son stop et ses objectifs", async ({ page }) => {
   const held = row(page, "SOLUSDT");
   await expect(held).toBeVisible();
   const cells = (await held.locator("td").allInnerTexts()).map(plain);
-  const [entry, stop, amount] = [number(cells[2]!), number(cells[7]!), number(cells[8]!)];
+  const [entry, stop, amount] = [number(cells[2]!), number(cells[5]!), number(cells[8]!)];
   expect(stop / entry).toBeCloseTo(0.99, 3);
   expect(Math.abs(amount - 1000)).toBeLessThan(5);
   const own = orders(page).filter({ hasText: "SOL" });
@@ -74,6 +74,31 @@ test("un achat au marché pose son stop et ses objectifs", async ({ page }) => {
   await expect(
     panel(page, "TICKET").locator("tbody tr", { hasText: "Exécution" }).first(),
   ).toContainText("frais");
+});
+
+test("un stop qui ne couvre pas toute la position le dit, et fermer reste à portée", async ({
+  page,
+}) => {
+  await ticket(page);
+  const held = row(page, "BTCUSDT");
+  const stop = held.locator("td").nth(5);
+  await expect(stop.locator(".partial")).toHaveCount(0);
+  // Un second achat du même montant, sans stop : la moitié de la position n'est plus couverte.
+  const form = panel(page, "TICKET").locator(".order");
+  const amount = number(plain(await held.locator("td").nth(8).innerText()));
+  await form.getByLabel("Montant, $").fill(`${amount}`);
+  await form.getByRole("button", { name: "Oui", exact: true }).click();
+  await form.locator(".order-send").click();
+  await expect(stop.locator(".partial")).toHaveText(/ ?(49|50|51) ?%/);
+  // Dans un panneau étroit, le bouton reste dans le cadre.
+  const close = held.getByRole("button", { name: "Fermer 100 % BTC" });
+  const [button, frame] = await Promise.all([
+    close.boundingBox(),
+    panel(page, "TICKET").boundingBox(),
+  ]);
+  expect(button!.x + button!.width).toBeLessThanOrEqual(frame!.x + frame!.width);
+  await close.click();
+  await expect(held).toHaveCount(0);
 });
 
 test("une taille par risque perd ce qui est prévu, pas plus", async ({ page }) => {

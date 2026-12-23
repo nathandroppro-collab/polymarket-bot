@@ -2166,6 +2166,22 @@ footer .footnote:hover {
 .actions {
   text-align: right;
 }
+/* Fermer et annuler restent à portée quand le tableau dépasse de son cadre. */
+.data .pinned {
+  position: sticky;
+  right: 0;
+  background: var(--panel);
+}
+.data thead .pinned {
+  z-index: 2;
+}
+.data tbody tr:hover .pinned {
+  background: var(--raised);
+}
+.partial {
+  color: var(--warn);
+  font-style: normal;
+}
 .actions button {
   height: calc(var(--row) - 6px);
   line-height: 1;

@@ -36,6 +36,14 @@ function useAct({ desk }: Account) {
   return { act, said };
 }
 
+/** Part d'une position que ses stops fermeraient, de 0 à 1. */
+function guarded({ positions, orders }: Account, symbol: string): number {
+  const held = positions.find((p) => p.symbol === symbol)?.qty ?? 0;
+  const stops = orders.filter((o) => o.symbol === symbol && o.reduceOnly && o.stop !== null);
+  const left = stops.reduce((sum, o) => sum + o.qty - o.filled, 0);
+  return held ? Math.min(1, left / Math.abs(held)) : 0;
+}
+
 export function Positions(props: { account: Account; onPick: (symbol: string) => void }) {
   const { settings, tr, number } = useWords();
   const { act, said } = useAct(props.account);
@@ -52,17 +60,18 @@ export function Positions(props: { account: Account; onPick: (symbol: string) =>
                 "Entrée|Entry",
                 "Cours|Price",
                 "Résultat, $|Result, $",
+                "Stop",
                 "%",
                 "R",
-                "Stop",
                 "Montant, $|Amount, $",
                 "Depuis|Since",
-                "",
               ].map((h, i) => (
                 <th key={h} className={i > 0 && i < 9 ? "head num" : "head"}>
                   {tr(h)}
                 </th>
               ))}
+              <th className="head" />
+              <th className="head pinned" />
             </tr>
           </thead>
           <tbody>
@@ -70,6 +79,16 @@ export function Positions(props: { account: Account; onPick: (symbol: string) =>
               const share = p.entry ? (p.gain / (p.entry * Math.abs(p.qty))) * 100 : 0;
               const risk =
                 p.firstStop === null ? 0 : Math.abs(p.entry - p.firstStop) * Math.abs(p.qty);
+              const part = guarded(props.account, p.symbol);
+              const close = (share: number) => (
+                <button
+                  key={share}
+                  aria-label={`${tr("Fermer|Close")} ${share * 100} % ${shortOf(p.symbol)}`}
+                  onClick={() => act({ kind: "close", key: newKey(), symbol: p.symbol, share })}
+                >
+                  {share === 1 ? tr("Fermer|Close") : `${share * 100} %`}
+                </button>
+              );
               return (
                 <tr key={p.symbol} data-symbol={p.symbol}>
                   <td>
@@ -91,6 +110,20 @@ export function Positions(props: { account: Account; onPick: (symbol: string) =>
                     {plus(p.gain)}
                     {number(p.gain, 2)}
                   </td>
+                  <td className="num">
+                    {number(p.stop, p.priceDigits)}
+                    {p.stop !== null && part < 0.995 && (
+                      <em
+                        className="partial"
+                        title={tr(
+                          "Ce stop ne ferme qu'une partie de la position|This stop closes only part of the position",
+                        )}
+                      >
+                        {" "}
+                        {number(part * 100, 0)} %
+                      </em>
+                    )}
+                  </td>
                   <td className={`num ${inked(share)}`}>
                     {plus(share)}
                     {number(share, 2)}
@@ -98,24 +131,13 @@ export function Positions(props: { account: Account; onPick: (symbol: string) =>
                   <td className={`num ${inked(p.gain)}`}>
                     {risk ? `${plus(p.gain)}${number(p.gain / risk, 2)}` : "–"}
                   </td>
-                  <td className="num">{number(p.stop, p.priceDigits)}</td>
                   <td className="num">{number(p.amount, 0)}</td>
                   <td>
                     {formatTime(p.openedMs, settings, "day")}{" "}
                     {formatTime(p.openedMs, settings, "minute")}
                   </td>
                   <td className="actions">
-                    {([0.25, 0.5, 1] as const).map((share) => (
-                      <button
-                        key={share}
-                        aria-label={`${tr("Fermer|Close")} ${share * 100} % ${shortOf(p.symbol)}`}
-                        onClick={() =>
-                          act({ kind: "close", key: newKey(), symbol: p.symbol, share })
-                        }
-                      >
-                        {share === 1 ? tr("Fermer|Close") : `${share * 100} %`}
-                      </button>
-                    ))}
+                    {[0.25, 0.5].map(close)}
                     <button
                       onClick={() => act({ kind: "reverse", key: newKey(), symbol: p.symbol })}
                     >
@@ -131,6 +153,7 @@ export function Positions(props: { account: Account; onPick: (symbol: string) =>
                       {tr("Stop à l'entrée|Stop to entry")}
                     </button>
                   </td>
+                  <td className="actions pinned">{close(1)}</td>
                 </tr>
               );
             })}
@@ -202,12 +225,12 @@ export function Orders({ account }: { account: Account }) {
                 "Origine|Origin",
                 "État|State",
                 "Envoyé|Sent",
-                "",
               ].map((h, i) => (
                 <th key={h} className={i > 2 && i < 6 ? "head num" : "head"}>
                   {tr(h)}
                 </th>
               ))}
+              <th className="head pinned" />
             </tr>
           </thead>
           <tbody>
@@ -237,7 +260,7 @@ export function Orders({ account }: { account: Account }) {
                   <td>{tr(originText(o.origin))}</td>
                   <td>{tr(STAGES[o.stage])}</td>
                   <td>{formatTime(o.sentMs, settings)}</td>
-                  <td className="actions">
+                  <td className="actions pinned">
                     <button
                       aria-label={`${tr("Annuler l'ordre|Cancel order")} ${o.id}`}
                       onClick={() => act({ kind: "cancel", id: o.id })}

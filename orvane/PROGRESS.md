@@ -22,6 +22,7 @@ Troisième et dernier bloc de la phase 3. Le menu compte **162 fonctions** : 102
 - Les noms des paires n'étaient demandés qu'une fois. Sans liaison à l'ouverture, `NVDA` restait inconnu jusqu'au redémarrage.
 - Un clic avec `Maj` pouvait tracer une zone si une barre s'ajoutait au même instant.
 - Un panneau qui changeait de marché gardait un moment les ordres de l'ancien.
+- Un stop posé sur une partie seulement d'une position semblait la couvrir toute. `TICKET` écrit maintenant la part couverte, et « Fermer » reste visible dans un panneau étroit.
 
 ### Tests
 
@@ -29,7 +30,8 @@ Troisième et dernier bloc de la phase 3. Le menu compte **162 fonctions** : 102
 | ----------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Rust                          | 252 réussis, clippy sans avertissement                                                                                                                                  |
 | Unitaires TypeScript          | 318 réussis                                                                                                                                                             |
-| Interface dans Chromium       | 111 réussis                                                                                                                                                             |
+| Interface dans Chromium       | 112 réussis                                                                                                                                                             |
+| Application de bureau         | réussi sous Linux : arrêt brutal, reprise, enregistrement, coupure du réseau                                                                                            |
 | **Parité**, marché fabriqué   | réussi : minuit, coupure, transactions rendues et ordres simulés compris ; joué, puis rejoint d'un saut                                                                 |
 | **Parité**, vrai marché       | 32 vues de BTC et d'ETH et 13 397 transactions d'options identiques entre direct et replay, plus de 310 000 nombres                                                     |
 | Navigateur sur le vrai marché | réussi : enregistré, redémarré, rejoué, options comprises. `ENDETTEMENT` a été mis de côté : la Banque des règlements internationaux est toujours en panne (erreur 503) |

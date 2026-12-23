@@ -125,7 +125,7 @@ async function market() {
 const traded = (symbol) =>
   js(
     `window.__TAURI_INTERNALS__.invoke("market_frame", { views: [{ kind: "tape", symbol: arguments[0], after: 0 }] })
-      .then(b => new Float64Array(b)[2] > 3)`,
+      .then(b => new Float64Array(b)[3] > 3)`,
     symbol,
   );
 const recorded = () =>

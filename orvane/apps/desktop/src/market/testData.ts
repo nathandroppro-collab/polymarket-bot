@@ -372,7 +372,7 @@ function hidden(v: Extract<ViewRequest, { kind: "hidden" }>): number[] {
     const isStanding = n === last;
     if (!isStanding && n <= v.after) continue;
     const from = isStanding ? until - 90_000 : (n + noise(n)) * every;
-    if (from > closed && from < open) continue;
+    if ((from > closed && from < open) || from > until - 10_000) continue;
     const refills = 2 + Math.floor(noise(n * 1.7) ** 2 * 11);
     const buys = noise(n * 2.3) > 0.5;
     const most = Math.round(40_000 + noise(n * 3.1) * 160_000);
@@ -383,7 +383,9 @@ function hidden(v: Extract<ViewRequest, { kind: "hidden" }>): number[] {
       0.35 * Math.min(1, (ratio - 1) / 3) +
       (0.2 * (alike - 1)) / Math.max(1, refills - 1);
     const price = priceAt(v.symbol, from) + (buys ? -1 : 1) * Math.round(base(v.symbol) * 0.0001);
-    const till = isStanding ? until - 2000 : from + 3000 + noise(n * 6.1) * 240_000;
+    const till = isStanding
+      ? until - 2000
+      : Math.min(until - 5000, from + 3000 + noise(n * 6.1) * 240_000);
     out.push(isStanding ? 0 : n, from, till, price, buys ? 1 : 0, most, Math.round(most * ratio));
     out.push(refills + 2, refills, Math.round(most * 0.6), alike);
     out.push(isStanding ? 0 : 1 + Math.floor(noise(n * 7.7) * 3), score);

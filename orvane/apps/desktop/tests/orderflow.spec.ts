@@ -295,6 +295,8 @@ test("les profils couvrent la séance comme les vingt derniers jours", async ({ 
 test("les niveaux rechargés se filtrent, et leur trace se voit sur la heatmap", async ({
   page,
 }) => {
+  // Une minute après le début d'un niveau : le précédent vient à peine de finir.
+  await page.clock.setFixedTime("2026-12-23T17:01:10Z");
   await page.goto("/?donnees-de-test");
   await expect(page.locator(".dv-tab").first()).toBeVisible();
   await page.keyboard.press("Control+k");
