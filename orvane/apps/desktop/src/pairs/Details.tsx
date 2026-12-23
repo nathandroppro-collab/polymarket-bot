@@ -13,6 +13,7 @@ import { SECTORS } from "./sectors";
 import { average, place, rsi } from "./stats";
 import type { Row } from "./assets";
 import { MOST_SYMBOLS } from "./lists";
+import { VENUE_NAMES } from "./venue";
 import { useWatch, useWatched } from "./watched";
 
 const SCREENS = [
@@ -73,7 +74,12 @@ export function Details({ row }: { row: Row }) {
   const [range, setRange] = useState(12);
   const { asset, quote, base } = row;
   const series = useMemo(() => base && seriesOf(base, quote.last), [base, quote.last]);
-  const title: Text = `${asset.code} · ${tr(asset.name, language)}`;
+  const name = tr(asset.name, language);
+  const title: Text = [
+    asset.code,
+    ...(name === asset.code || name === asset.code.replace(" perp", "") ? [] : [name]),
+    ...(asset.venue === "binance" ? [] : [VENUE_NAMES[asset.venue]]),
+  ].join(" · ");
   const last = series?.days.at(-1);
   const mean = base && average(base, quote.last, 200);
   const values: [Text, Cell][] = [

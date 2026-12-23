@@ -26,9 +26,12 @@ const inked = (page: Page, code: string, token: string, top = 0) =>
         const [r, g, b] = probe.getImageData(0, 0, 1, 1).data;
         const from = Math.ceil((top * c.width) / c.clientWidth);
         const { data } = c.getContext("2d")!.getImageData(0, from, c.width, c.height - from);
+        // Le bord d'une lettre est à demi transparent : il compte pour sa part.
+        const near = (x: number, y: number) => Math.abs(x - y) < 6;
         let n = 0;
         for (let i = 0; i < data.length; i += 4)
-          if (data[i] === r && data[i + 1] === g && data[i + 2] === b && data[i + 3] === 255) n++;
+          if (near(data[i]!, r!) && near(data[i + 1]!, g!) && near(data[i + 2]!, b!))
+            n += data[i + 3]! / 255;
         return n;
       },
       { token, top },

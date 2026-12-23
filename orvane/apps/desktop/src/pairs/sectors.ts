@@ -18,6 +18,11 @@ export const SECTORS = {
   wrapped: "Jetons adossés|Wrapped tokens",
   stable: "Dollars et monnaies|Dollars and currencies",
   gold: "Or|Gold",
+  metal: "Métaux|Metals",
+  energy: "Énergie|Energy",
+  goods: "Autres matières|Other commodities",
+  world: "Indices boursiers|Stock indices",
+  forex: "Devises|Currencies",
   chips: "Semi-conducteurs|Semiconductors",
   tech: "Technologie|Technology",
   finance: "Finance|Financials",
@@ -94,5 +99,6 @@ const TITLES = new Map(
 /** Nom et secteur d'un jeton d'action ; un titre inconnu garde son code. */
 export const shareOf = (code: string): readonly [Text, SectorId] =>
   TITLES.get(code) ?? [code, "share"];
+export const hasShare = (code: string): boolean => TITLES.has(code);
 export const isShareSector = (s: SectorId) =>
   Object.keys(SECTORS).indexOf(s) >= Object.keys(SECTORS).indexOf("chips");

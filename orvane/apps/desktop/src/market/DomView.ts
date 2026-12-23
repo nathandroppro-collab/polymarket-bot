@@ -87,7 +87,9 @@ export class DomView extends Surface {
   }
   private get group(): number {
     const best = this.body?.[2];
-    return this.params.group || (best ? naturalGroup(best) : 1);
+    // Un carnet que la bourse regroupe au loin se lit au moins à ce pas.
+    const least = instrument(this.params.symbol)?.coarse ?? 1;
+    return this.params.group || (best ? Math.max(least, naturalGroup(best)) : 1);
   }
   private scroll(rows: number): void {
     const top = this.top ?? this.body?.[0];

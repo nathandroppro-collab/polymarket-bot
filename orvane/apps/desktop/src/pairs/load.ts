@@ -1,8 +1,18 @@
 import { backend } from "../backend";
-import { learn } from "./registry";
+import type { Query } from "../macro/source";
+import { learn, learnContracts } from "./registry";
 
-/** Demande une fois à la bourse les noms de ses paires. */
+/** Demande une fois à chaque plateforme les noms de ses paires et de ses contrats. */
 export async function loadPairs(): Promise<void> {
-  const page = await backend.statistics({ kind: "pairs" }, 0).catch(() => null);
-  if (page?.data?.pairs) learn(page.data.pairs);
+  const ask = async (query: Query) =>
+    (await backend.statistics(query, 0).catch(() => null))?.data ?? null;
+  // Binance d'abord : ses noms l'emportent.
+  const pairs = await ask({ kind: "pairs" });
+  if (pairs?.pairs) learn(pairs.pairs);
+  await Promise.all(
+    (["okx", "hyperliquid"] as const).map(async (venue) => {
+      const found = await ask({ kind: "contracts", venue });
+      if (found?.contracts) learnContracts(found.contracts);
+    }),
+  );
 }

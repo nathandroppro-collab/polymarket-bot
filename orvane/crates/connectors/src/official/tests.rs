@@ -34,9 +34,33 @@ fn every_query() -> Vec<Query> {
         Query::News,
         Query::Labor,
         Query::Pairs,
-        Query::Tracks,
+        Query::Tracks {
+            venue: Venue::Binance,
+        },
         Query::Coins,
+        Query::Predicted,
     ];
+    for venue in [Place::Okx, Place::Hyperliquid] {
+        all.push(Query::Contracts { venue });
+    }
+    let coin = || "BTC".to_owned();
+    all.extend([
+        Query::Interest { coin: coin() },
+        Query::Ratio { coin: coin() },
+        Query::Fundings { coin: coin() },
+        Query::Flows { coin: coin() },
+        Query::Depths { coin: coin() },
+        Query::Spots,
+        Query::Premium,
+    ]);
+    for venue in [
+        Place::Okx,
+        Place::Hyperliquid,
+        Place::Kraken,
+        Place::Deribit,
+    ] {
+        all.push(Query::Derivatives { venue });
+    }
     for topic in [
         Topic::Rates,
         Topic::Economy,
@@ -68,7 +92,7 @@ fn addresses_are_valid_and_encrypted() {
             let named = ["BTC", "币安人生"]
                 .map(|b| format!(r#"{{"symbol":"{b}USDT","baseAsset":"{b}",{rules}}}"#));
             let named = [format!(r#"{{"symbols":[{}]}}"#, named.join(",")).into_bytes()];
-            calls.extend((follow.calls)(&named).unwrap());
+            calls.extend((follow.calls)(&named, today()).unwrap());
         }
         assert!(!calls.is_empty());
         for call in &calls {
@@ -107,6 +131,10 @@ fn only_known_requests_leave() {
         let symbol = wrong.to_owned();
         assert!(Query::Closes { symbol }.plan().is_none(), "{wrong}");
     }
+    for wrong in ["", "btc", "BTC/USD", "BTC&a=1"] {
+        let coin = wrong.to_owned();
+        assert!(Query::Flows { coin }.plan().is_none(), "{wrong}");
+    }
     let curve = |year, real| Query::Curve { year, real }.plan();
     assert!(curve(1989, false).is_none());
     assert!(curve(2002, true).is_none());
@@ -123,6 +151,10 @@ fn queries_from_the_interface() {
             year: 2026,
             real: true
         }
+    );
+    assert_eq!(
+        read(r#"{"kind":"tracks","venue":"okx"}"#),
+        Query::Tracks { venue: Venue::Okx }
     );
     assert_eq!(
         read(r#"{"kind":"questions","topic":"rates"}"#),

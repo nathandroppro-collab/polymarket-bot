@@ -5,7 +5,9 @@ import type { ViewRequest } from "./market/frame";
 import type { MarketStatus } from "./market/status";
 import type { Page, Query as StatisticsQuery } from "./macro/source";
 import type { Answers, Query } from "./options/source";
+import type { RawLiquidated } from "./derivs/liquidations";
 import type { RawBoard } from "./pairs/quote";
+import type { Venue } from "./pairs/venue";
 
 /** Page jamais ouverte : le modèle qui la remplira. */
 export interface Unopened {
@@ -63,8 +65,10 @@ export interface Backend {
   options(query: Query): Promise<Answers[keyof Answers] | null>;
   /** Statistiques officielles ; `known` : heure de la réponse déjà affichée. */
   statistics(query: StatisticsQuery, known: number): Promise<Page | null>;
-  /** Cours de toutes les paires, changés depuis `after` ; 0 : tous. */
-  quotes(after: number): Promise<RawBoard | null>;
+  /** Cours d'une plateforme, changés depuis `after` ; 0 : tous. */
+  quotes(venue: Venue, after: number): Promise<RawBoard | null>;
+  /** Liquidations notées après `after` ; 0 : toutes celles des derniers jours. */
+  liquidations(after: number): Promise<RawLiquidated | null>;
   channelBenchmark(blocks: number, blockBytes: number): Promise<ChannelResult | null>;
   toggleFullscreen(): Promise<void>;
   beforeClose(flush: () => Promise<void>): Promise<void>;
@@ -92,7 +96,8 @@ const desktop: Backend = {
   marketStatus: () => invoke("market_status"),
   options: (query) => invoke("options", { query }),
   statistics: (query, known) => invoke("statistics", { query, known }),
-  quotes: (after) => invoke("quotes", { after }),
+  quotes: (venue, after) => invoke("quotes", { venue, after }),
+  liquidations: (after) => invoke("liquidations", { after }),
   async channelBenchmark(blocks, blockBytes) {
     const channel = new Channel<ArrayBuffer>();
     let received = 0;
@@ -165,7 +170,8 @@ function served(): Backend {
     marketStatus: () => call("market_status"),
     options: (query) => call("options", query),
     statistics: (query, known) => call("statistics", { query, known }),
-    quotes: (after) => call("quotes", { after }),
+    quotes: (venue, after) => call("quotes", { venue, after }),
+    liquidations: (after) => call("liquidations", { after }),
     channelBenchmark: () => Promise.resolve(null),
     toggleFullscreen,
     beforeClose(flush) {
@@ -207,6 +213,7 @@ function browserBackend(): Backend {
   const desk = testData ? import("./options/testData") : Promise.resolve(null);
   const statistics = testData ? import("./macro/testData") : Promise.resolve(null);
   const pairs = testData ? import("./pairs/testData") : Promise.resolve(null);
+  const derivs = testData ? import("./derivs/testData") : Promise.resolve(null);
   type Db = Omit<Loaded, "quarantined"> & { nextId: number };
   const read = (): Db => {
     const text = localStorage.getItem(KEY);
@@ -287,7 +294,8 @@ function browserBackend(): Backend {
     marketStatus: async () => (await engine)?.status() ?? null,
     options: async (query) => (await desk)?.options(query) ?? null,
     statistics: async (query, known) => (await statistics)?.statistics(query, known) ?? null,
-    quotes: async (after) => (await pairs)?.quotes(after) ?? null,
+    quotes: async (venue, after) => (await pairs)?.quotes(venue, after) ?? null,
+    liquidations: async (after) => (await derivs)?.liquidations(after) ?? null,
     channelBenchmark: () => Promise.resolve(null),
     toggleFullscreen,
     beforeClose(flush) {

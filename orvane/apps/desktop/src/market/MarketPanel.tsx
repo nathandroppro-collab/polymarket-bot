@@ -1,12 +1,13 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { updatePanel } from "../dock";
 import { formatTime } from "../format";
-import { app, dictionary, useT } from "../state";
+import { tr } from "../screens/model";
+import { app, dictionary, useApp, useT } from "../state";
 import { SymbolPick } from "../pairs/SymbolPick";
 import { slashed } from "../pairs/registry";
 import type { Quality, ViewData } from "./frame";
 import { LINKS, type MarketParams } from "./instruments";
-import { SOURCE_NAME, sourceOf, useStatus } from "./status";
+import { sourceOf, useStatus } from "./status";
 
 const TAG_MS = 250;
 /** Paires que le moteur ouvre à la demande : voir `crates/engine/src/extra.rs`. */
@@ -71,7 +72,7 @@ function useView<V extends View>(
       tag.current.textContent =
         q === "none"
           ? ""
-          : `${t.quality[q]} · ${sourceOf(latest.current.params.symbol)} · ${formatTime(updatedMs, app.get().settings)}`;
+          : `${t.quality[q]} · ${tr(sourceOf(latest.current.params.symbol), app.get().settings.language)} · ${formatTime(updatedMs, app.get().settings)}`;
     };
     const v = latest.current.create(element, latest.current.params, onView);
     setView(v);
@@ -96,6 +97,8 @@ function useView<V extends View>(
 function Missing({ symbol }: { symbol: string }) {
   const t = useT();
   const status = useStatus((s) => s.status);
+  const language = useApp((s) => s.settings.language);
+  const source = tr(sourceOf(symbol), language);
   const opened = status?.opened.find((o) => o.symbol === symbol);
   const known = opened ?? status?.markets.some((m) => m.symbol === symbol);
   if (opened?.connection === "interrupted")
@@ -108,11 +111,11 @@ function Missing({ symbol }: { symbol: string }) {
   if (status?.connection === "live" && !known && status.opened.length >= MOST_OPENED)
     return <div className="missing">{t.market.tooMany(MOST_OPENED)}</div>;
   if (opened || status?.connection === "connecting" || status?.connection === "live")
-    return <div className="missing">{t.market.connecting(SOURCE_NAME)}</div>;
+    return <div className="missing">{t.market.connecting(source)}</div>;
   return (
     <div className="missing">
       <strong>{t.market.notConnected}</strong>
-      <span>{t.market.required(SOURCE_NAME)}</span>
+      <span>{t.market.required(source)}</span>
       <span>{status ? status.reason : t.market.desktopOnly}</span>
     </div>
   );

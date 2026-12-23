@@ -11,13 +11,14 @@ import { SymbolPick } from "../pairs/SymbolPick";
 import type { Row } from "../pairs/assets";
 import { MOST_LISTS, MOST_SYMBOLS, type Watch } from "../pairs/lists";
 import { useUniverse } from "../pairs/universe";
+import { venuesOf } from "../pairs/venue";
 import { useWatch } from "../pairs/watched";
 import { table, type Cell } from "../screens/model";
 import { Line, Put } from "../screens/Screen";
 
 const NORMAL = { tab: 0, chosen: "BTCUSDT", link: 1 };
 const NOTE =
-  "Un clic montre la paire dans les panneaux du groupe choisi. Les jetons d'actions de Binance (bStocks) suivent leur titre jour et nuit ; ce ne sont pas des actions.|A click shows the pair in the panels of the chosen group. Binance share tokens (bStocks) follow their share day and night; they are not shares.";
+  "Un clic montre la ligne dans les panneaux du groupe choisi. Les jetons d'actions de Binance (bStocks) et les contrats perpétuels d'OKX et d'Hyperliquid suivent jour et nuit ce qu'ils cotent ; ce ne sont pas les marchés officiels.|A click shows the line in the panels of the chosen group. Binance share tokens (bStocks) and the perpetual contracts of OKX and Hyperliquid follow what they quote day and night; they are not the official markets.";
 
 /** Choix, création, renommage et suppression des listes. */
 function Lists({
@@ -112,9 +113,9 @@ function Lists({
 function WatchPanel(props: PanelProps) {
   const desk = useDesk(props, NORMAL, { link: LINKS });
   const { params, change: set, tr } = desk;
-  const universe = useUniverse();
   const [watch, save] = useWatch();
   const list = watch?.lists[watch.current];
+  const universe = useUniverse(venuesOf(list?.symbols ?? []));
   const bySymbol = new Map(universe.rows.map((r) => [r.asset.symbol, r]));
   const rows = (list?.symbols ?? []).flatMap((s) => bySymbol.get(s) ?? []);
   // Une paire suivie puis retirée de la cote reste nommée, sans cours.

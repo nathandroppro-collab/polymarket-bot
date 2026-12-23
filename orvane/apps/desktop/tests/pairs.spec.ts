@@ -28,8 +28,13 @@ test("la recherche ouvre n'importe quelle paire, et le groupe suit", async ({ pa
   const finder = page.getByRole("dialog", { name: "Choisir une paire" });
   await expect(finder.getByRole("option").first()).toContainText("BTC");
   await finder.getByLabel("Chercher une paire").fill("nvid");
+  // Le jeton de Binance et un contrat par bourse ; le filtre garde celui que l'on veut.
+  await expect(finder.getByRole("option")).toHaveCount(3);
+  for (const venue of ["Binance", "OKX", "Hyperliquid"])
+    await expect(finder.getByRole("option").filter({ hasText: venue })).toContainText("NVIDIA");
+  await finder.getByRole("button", { name: "Binance" }).click();
   await expect(finder.getByRole("option")).toHaveCount(1);
-  await expect(finder.getByRole("option")).toContainText("NVIDIA");
+  await finder.getByLabel("Chercher une paire").focus();
   await page.keyboard.press("Enter");
   await expect(finder).toHaveCount(0);
   for (const name of ["NVDA 1m · Graphique", "NVDA · Carnet", "NVDA · Transactions"])
@@ -38,8 +43,11 @@ test("la recherche ouvre n'importe quelle paire, et le groupe suit", async ({ pa
 
   // Les catégories, puis la fermeture sans choisir.
   await panel(page, "DOM").getByLabel("Symbole").click();
-  await finder.getByRole("button", { name: "Or" }).click();
-  await expect(finder.getByRole("option")).toHaveCount(1);
+  await finder.getByRole("button", { name: "Matières" }).click();
+  const goods = finder.getByRole("option");
+  for (const name of ["Or", "Argent", "Pétrole WTI"])
+    await expect(goods.filter({ hasText: name }).first()).toBeVisible();
+  await expect(goods.filter({ hasText: /BTC|NVIDIA/ })).toHaveCount(0);
   await page.keyboard.press("Escape");
   await expect(finder).toHaveCount(0);
   await expect(tab(page, "NVDA · Carnet")).toBeVisible();

@@ -1,11 +1,19 @@
 import { create } from "zustand";
 import { backend } from "../backend";
 import { isShare } from "../pairs/registry";
+import { venueOf, type Venue } from "../pairs/venue";
+import type { Text } from "../screens/model";
 
 export const SOURCE_NAME = backend.testData ? "TEST" : "Binance Spot";
+/** Ce que cote une plateforme : un contrat perpétuel n'est pas le marché officiel. */
+export const FEED_NAMES: Record<Venue, Text> = {
+  binance: SOURCE_NAME,
+  okx: backend.testData ? "TEST" : "OKX, perpétuel|OKX, perpetual",
+  hyperliquid: backend.testData ? "TEST" : "Hyperliquid, perpétuel|Hyperliquid, perpetual",
+};
 /** Un jeton d'action suit son titre sans être coté en Bourse : l'étiquette le dit. */
-export const sourceOf = (symbol: string) =>
-  isShare(symbol) ? `${SOURCE_NAME}, bStock` : SOURCE_NAME;
+export const sourceOf = (symbol: string): Text =>
+  isShare(symbol) ? `${SOURCE_NAME}, bStock` : FEED_NAMES[venueOf(symbol)];
 
 export interface MarketStatus {
   source: string;
@@ -52,6 +60,8 @@ export interface InstrumentStatus {
   bookSynced: boolean;
   bookSequence: number;
   bookLevels: number;
+  /** Loin du meilleur prix, la bourse réunit les ordres par groupes de tant de ticks. */
+  coarse: number;
   /** Écrit sur le disque ; une paire ouverte à la demande ne l'est pas. */
   recorded: boolean;
 }

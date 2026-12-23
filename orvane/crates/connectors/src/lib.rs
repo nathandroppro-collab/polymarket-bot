@@ -3,9 +3,15 @@
 
 pub mod binance;
 pub mod deribit;
+pub mod hyperliquid;
+pub mod liquidations;
+mod live;
 pub mod official;
+pub mod okx;
 pub mod quotes;
 mod sync;
+
+pub use live::client;
 
 use std::time::Duration;
 
@@ -52,5 +58,14 @@ mod tests {
         let e = Cut::Link(Box::new(Cut::Middle(io)));
         assert_eq!(explain(&e), "liaison coupée : fermée sans prévenir");
         assert_eq!(explain(&std::io::Error::other("seule")), "seule");
+    }
+
+    #[test]
+    fn backoff_grows_and_stays_bounded() {
+        for _ in 0..100 {
+            assert!((0.5..=1.0).contains(&backoff(0).as_secs_f64()));
+            assert!((4.0..=8.0).contains(&backoff(3).as_secs_f64()));
+            assert!((30.0..=60.0).contains(&backoff(99).as_secs_f64()));
+        }
     }
 }

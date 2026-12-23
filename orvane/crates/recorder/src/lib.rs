@@ -291,6 +291,7 @@ mod tests {
             symbol: "BTCUSDT".into(),
             price: Scale::from_step("0.01").unwrap(),
             qty: Scale::from_step("0.00001").unwrap(),
+            coarse: 1,
         }
     }
     fn trade(id: i64, ts: i64) -> Trade {

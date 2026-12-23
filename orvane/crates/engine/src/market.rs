@@ -6,11 +6,13 @@ use orvane_book::{Book, Heat};
 use orvane_core::{Bar, Event, Fill, Instrument, Interval, Price, Stream, Trade};
 use orvane_orderflow::{Flow, Series};
 
+use crate::changes::Changes;
+
 const TAPE: usize = 5000;
 /// Le carnet est redemandé quand il reste moins d'un quart de la profondeur connue d'un côté.
 const DEPTH_LEFT: i64 = 4;
-/// Durée sur laquelle le DOM additionne les ajouts et les retraits.
-pub const CHANGES_NS: i64 = 5_000_000_000;
+/// Part de la demi-profondeur dont le carnet peut glisser avant que la heatmap ne le suive.
+const SLIDE: i64 = 8;
 const DAY: i64 = Interval::D1.nanos();
 
 /// Prix extrêmes de l'instantané. Au-delà, les quantités sont inconnues.
@@ -19,16 +21,10 @@ pub struct Known {
     pub low: Price,
     pub high: Price,
     half: i64,
+    /// Prix extrêmes au dernier départ de la heatmap.
+    anchor: (Price, Price),
     /// Un instantané plus récent est déjà demandé.
     renewing: bool,
-}
-
-/// Variation de la quantité au repos à un prix, d'une mise à jour à l'autre.
-#[derive(Debug, Clone, Copy)]
-pub struct Change {
-    pub ts_ns: i64,
-    pub price: Price,
-    pub delta: i64,
 }
 
 #[derive(Debug)]
@@ -42,7 +38,7 @@ pub struct Market {
     pub flow: Flow,
     pub heat: Heat,
     /// Variations du carnet des dernières secondes.
-    pub changes: VecDeque<Change>,
+    pub changes: Changes,
     kept_day: i64,
     /// L'enregistrement local est en cours de relecture pour la heatmap.
     pub reading: bool,
@@ -56,16 +52,25 @@ pub struct NeedsBook;
 impl Market {
     pub fn new(instrument: Instrument) -> Self {
         let unit = instrument.price.to_f64(1) * instrument.qty.to_f64(1);
+        let numbered = instrument.source.numbers_bars();
+        let coarse = instrument.coarse;
         Self {
             instrument,
             book: None,
             known: None,
             book_ts_ns: 0,
             tape: VecDeque::with_capacity(TAPE),
-            series: Interval::ALL.into_iter().map(Series::new).collect(),
+            series: Interval::ALL
+                .into_iter()
+                .map(|i| Series::numbered(i, numbered))
+                .collect(),
             flow: Flow::new(unit),
-            heat: Heat::default(),
-            changes: VecDeque::new(),
+            heat: if coarse > 1 {
+                Heat::with_bin(coarse)
+            } else {
+                Heat::default()
+            },
+            changes: Changes::default(),
             kept_day: 0,
             reading: false,
             trade_ts_ns: 0,
@@ -87,6 +92,7 @@ impl Market {
                         low: b.price,
                         high: a.price,
                         half: (a.price.0 - b.price.0) / 2,
+                        anchor: (b.price, a.price),
                         renewing: false,
                     }),
                     _ => None,
@@ -107,11 +113,7 @@ impl Market {
                 let (heat, changes) = (&mut self.heat, &mut self.changes);
                 let applied = book.apply_with(d, |price, delta| {
                     heat.change(price, delta);
-                    changes.push_back(Change {
-                        ts_ns,
-                        price,
-                        delta,
-                    });
+                    changes.add(ts_ns, price, delta);
                 });
                 if applied.is_err() {
                     self.lose_book();
@@ -120,24 +122,24 @@ impl Market {
                 if let (Some(bid), Some(ask)) = (book.best_bid(), book.best_ask()) {
                     self.heat.best(bid.price, ask.price);
                 }
-                while self
-                    .changes
-                    .front()
-                    .is_some_and(|c| c.ts_ns <= ts_ns - CHANGES_NS)
-                {
-                    self.changes.pop_front();
-                }
+                self.changes.trim(ts_ns);
                 self.book_ts_ns = d.meta.ts_received_ns;
-                if self.known_depth_is_short() {
+                if self.instrument.source.slides() {
+                    self.slide();
+                } else if self.known_depth_is_short() {
                     // Le carnet reste juste en attendant le nouvel instantané.
                     return Err(NeedsBook);
                 }
             }
-            Event::Bar(b) => self.on_bar(b),
+            Event::Bar(b) => {
+                self.on_bar(b);
+                self.refine();
+            }
             Event::History(_, interval, bars) => {
                 if let Some(s) = self.series.iter_mut().find(|s| s.interval() == *interval) {
                     s.on_history(bars);
                 }
+                self.refine();
             }
             Event::Gap(g) => match g.stream {
                 Stream::Trades => self.lose_trades(),
@@ -145,6 +147,7 @@ impl Market {
             },
             Event::Backfill(_, fills) => {
                 self.flow.on_backfill(fills);
+                self.refine();
                 // Une paire calme montre au moins ses dernières transactions.
                 if self.tape.is_empty() {
                     let last = &fills[fills.len().saturating_sub(TAPE)..];
@@ -156,6 +159,34 @@ impl Market {
             Event::Instruments(_) | Event::Connection(..) => {}
         }
         Ok(())
+    }
+
+    /// Quand la bourse ne partage pas elle-même achats et ventes, nos transactions le font.
+    fn refine(&mut self) {
+        if !self.instrument.source.numbers_bars() {
+            for s in &mut self.series {
+                s.refine(|start, end| self.flow.split(start, end));
+            }
+        }
+    }
+
+    /// La partie connue du carnet suit le prix ; la heatmap la rejoint quand elle s'est assez
+    /// éloignée de celle où elle a commencé.
+    fn slide(&mut self) {
+        let (Some(book), Some(k)) = (&self.book, &mut self.known) else {
+            return;
+        };
+        let Some((low, high)) = book.extremes() else {
+            return;
+        };
+        (k.low, k.high) = (low, high);
+        let (from, to) = k.anchor;
+        if (low.0 - from.0).abs().max((high.0 - to.0).abs()) > k.half / SLIDE {
+            let (bids, asks): (Vec<_>, Vec<_>) = (book.bids().collect(), book.asks().collect());
+            self.heat.on_snapshot(&bids, &asks);
+            k.anchor = (low, high);
+            k.half = (high.0 - low.0) / 2;
+        }
     }
 
     /// La liaison est coupée : plus rien n'est garanti à jour.

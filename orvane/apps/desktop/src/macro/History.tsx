@@ -1,12 +1,13 @@
 import { useMemo, useRef, useState } from "react";
 import { create } from "zustand";
-import { formatNumber, formatTime } from "../format";
+import { formatNumber, formatTime, zoneOffset } from "../format";
+import type { Settings } from "../settings";
 import { niceStep } from "../market/scale";
 import { SERIES } from "../screens/charts";
 import { tr, type Text } from "../screens/model";
 import { useSize } from "../screens/size";
 import { useApp } from "../state";
-import { at, noon, rank } from "./math";
+import { at, DAY_MS, noon, rank } from "./math";
 import type { Series } from "./source";
 
 export interface Curve {
@@ -61,6 +62,21 @@ function dates(from: number, to: number, most: number): { day: number; label: st
     if (day >= from)
       out.push({ day, label: months >= 12 ? `${year}` : `${pad(month + 1)}/${pad(year % 100)}` });
   }
+}
+
+/** Heures entre deux repères d'un axe horaire. */
+const HOURS = [1, 2, 3, 6, 12, 24, 48, 168, 336, 720];
+function clock(from: number, to: number, most: number, settings: Settings) {
+  const step = (HOURS.find((h) => ((to - from) * 24) / h <= most) ?? HOURS.at(-1)!) / 24;
+  // Les repères tombent sur des heures rondes de l'utilisateur, pas de Greenwich.
+  const shift = zoneOffset(to * DAY_MS, settings) / DAY_MS;
+  const out: { day: number; label: string }[] = [];
+  for (let k = Math.ceil((from + shift) / step - 1e-6); k * step - shift <= to; k++) {
+    const day = k * step - shift;
+    const isMidnight = Math.abs(k * step - Math.round(k * step)) < 1e-6;
+    out.push({ day, label: formatTime(day * DAY_MS, settings, isMidnight ? "day" : "minute") });
+  }
+  return out;
 }
 
 /** Tracé : par colonne de pixels, l'entrée, les extrêmes et la sortie suffisent à l'œil. */
@@ -118,6 +134,8 @@ export function History(props: {
   rebased?: boolean;
   zero?: boolean;
   fill?: boolean;
+  /** Les dates sont précises à l'heure, et se lisent dans le fuseau de l'utilisateur. */
+  hours?: boolean;
 }) {
   const { curves, digits = 2, unit = "", bands = [], rebased = false } = props;
   const { ref, width, height } = useSize<HTMLDivElement>();
@@ -142,7 +160,9 @@ export function History(props: {
     [curves, rebased, from],
   );
   const [w, h] = [Math.max(1, width - LEFT - RIGHT), Math.max(1, height - TOP - BOTTOM)];
-  const px = (day: number) => LEFT + ((day - from) / Math.max(1, to - from)) * w;
+  const { hours = false } = props;
+  const px = (day: number) => LEFT + ((day - from) / Math.max(hours ? 0.01 : 1, to - from)) * w;
+  const round = (day: number) => (hours ? Math.round(day * 24) / 24 : Math.round(day));
   const range = useMemo(() => {
     let [low, high] = [Infinity, -Infinity];
     for (const s of shown) {
@@ -166,7 +186,11 @@ export function History(props: {
   let decimals = 0;
   while (decimals < 6 && Math.abs(step * 10 ** decimals - Math.round(step * 10 ** decimals)) > 1e-6)
     decimals += 1;
-  const axis = useMemo(() => dates(from, to, Math.max(1, w / 62)), [from, to, w]);
+  const axis = useMemo(
+    () =>
+      hours ? clock(from, to, Math.max(1, w / 62), settings) : dates(from, to, Math.max(1, w / 62)),
+    [from, to, w, hours, settings],
+  );
   const paths = useMemo(
     () =>
       shown.map((s, i) =>
@@ -201,10 +225,10 @@ export function History(props: {
   }
 
   const move = (a: number, b: number) => {
-    // Cinq jours au moins, un siècle au plus : au-delà, l'axe ne dit plus rien.
-    const span = Math.min(36_525, Math.max(5, b - a));
+    // Cinq jours au moins, douze heures pour un axe horaire ; un siècle au plus.
+    const span = Math.min(36_525, Math.max(hours ? 0.5 : 5, b - a));
     const middle = (a + b) / 2;
-    setMoved({ base, from: Math.round(middle - span / 2), to: Math.round(middle + span / 2) });
+    setMoved({ base, from: round(middle - span / 2), to: round(middle + span / 2) });
   };
   return (
     <>
@@ -242,7 +266,7 @@ export function History(props: {
             return;
           }
           const x = e.clientX - e.currentTarget.getBoundingClientRect().left;
-          useAim.setState({ day: Math.round(from + ((x - LEFT) / w) * (to - from)) });
+          useAim.setState({ day: round(from + ((x - LEFT) / w) * (to - from)) });
         }}
         onPointerLeave={() => useAim.setState({ day: null })}
       >
@@ -345,7 +369,11 @@ export function History(props: {
             className="tip"
             style={px(day) > width / 2 ? { right: width - px(day) + 10 } : { left: px(day) + 10 }}
           >
-            <b>{formatTime(noon(day), { ...settings, timeZone: "UTC" }, "date")}</b>
+            <b>
+              {hours
+                ? `${formatTime(day * DAY_MS, settings, "date")} ${formatTime(day * DAY_MS, settings, "minute")}`
+                : formatTime(noon(day), { ...settings, timeZone: "UTC" }, "date")}
+            </b>
             {curves.map((c, i) => (
               <span key={c.name}>
                 <i style={{ background: ink(i) }} />

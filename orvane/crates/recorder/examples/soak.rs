@@ -156,7 +156,7 @@ fn main() -> Result<(), AnyError> {
     let minutes: f64 = args.next().ok_or("minutes ?")?.parse()?;
     let root = PathBuf::from(args.next().ok_or("dossier ?")?);
     let runtime = tokio::runtime::Runtime::new()?;
-    let http = binance::client()?;
+    let http = orvane_connectors::client()?;
     let instruments = runtime.block_on(binance::instruments(&http, &["BTCUSDT", "ETHUSDT"]))?;
     let (tx, rx) = bounded(65_536);
     let (_resync, wanted) = tokio::sync::mpsc::unbounded_channel();

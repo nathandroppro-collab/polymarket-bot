@@ -137,6 +137,25 @@ export const TEMPLATES = {
     { code: "PORTAGE", by: ["FORCEFX", "below"] },
     { code: "PARITES", by: ["PORTAGE"] },
   ],
+  perps: [
+    { code: "CRYPTO" },
+    { code: "LIQUID", by: ["CRYPTO"] },
+    { code: "BASE", by: ["CRYPTO"] },
+    { code: "ARBITRAGE", by: ["CRYPTO"] },
+    { code: "AGREGE", by: ["CRYPTO"] },
+    { code: "GRAPH", by: ["CRYPTO", "right"], params: { symbol: "BTC-USDT-SWAP", link: 1 } },
+    { code: "HEAT", by: ["GRAPH", "below"], params: { symbol: "BTC-USDT-SWAP", link: 1 } },
+    { code: "FLOW", by: ["HEAT"], params: { symbol: "BTC-USDT-SWAP", link: 1 } },
+  ],
+  goods: [
+    { code: "METAUX" },
+    { code: "ENERGIE", by: ["METAUX"] },
+    { code: "MATIERES", by: ["METAUX"] },
+    { code: "INDICES", by: ["METAUX"] },
+    { code: "GRAPH", by: ["METAUX", "right"], params: { symbol: "XAU-USDT-SWAP", link: 1 } },
+    { code: "FLOW", by: ["GRAPH", "below"], params: { symbol: "XAU-USDT-SWAP", link: 1 } },
+    { code: "HEAT", by: ["FLOW"], params: { symbol: "XAU-USDT-SWAP", link: 1 } },
+  ],
   options: [
     { code: "OPTIONS" },
     { code: "GEX", by: ["OPTIONS", "right"] },
@@ -169,7 +188,15 @@ export const TEMPLATES = {
 export type Template = keyof typeof TEMPLATES;
 
 /** Pages offertes à côté de la première. */
-const OFFERED: readonly Template[] = ["markets", "flow", "options", "macro", "fx"];
+const OFFERED: readonly Template[] = [
+  "markets",
+  "flow",
+  "options",
+  "macro",
+  "fx",
+  "perps",
+  "goods",
+];
 /** Celles des premières versions, qui notaient seulement que l'offre était faite. */
 const FIRST: readonly Template[] = ["flow", "options", "macro", "fx"];
 const OFFER = "pages";

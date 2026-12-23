@@ -517,6 +517,31 @@ impl Flow {
             .reduce(|(low, high), (l, h)| (low.min(l), high.max(h)))
     }
 
+    /// Achats, ventes, Σ prix × quantité et nombre de transactions d'une période alignée sur
+    /// la minute, si toutes sont connues.
+    pub fn split(&self, start_ns: i64, end_ns: i64) -> Option<(i64, i64, i64, u64)> {
+        if !self.covers(start_ns, end_ns) {
+            return None;
+        }
+        let whole = |buckets: &VecDeque<Bucket>| {
+            let first = buckets.partition_point(|b| b.start_ns < start_ns);
+            let mut total = (0, 0, 0i128, 0);
+            for b in buckets.range(first..).take_while(|b| b.start_ns < end_ns) {
+                for c in &b.cells {
+                    total.0 += c.buy;
+                    total.1 += c.sell;
+                    total.3 += c.trades;
+                }
+                total.2 += b.notional;
+            }
+            total
+        };
+        let hour = Interval::H1.nanos();
+        let hours = start_ns.rem_euclid(hour) == 0 && end_ns.rem_euclid(hour) == 0;
+        let (buy, sell, notional, trades) = whole(if hours { &self.hours } else { &self.minutes });
+        Some((buy, sell, i64::try_from(notional).ok()?, trades))
+    }
+
     /// Une seule barre pour toute la période, alignée sur la minute.
     pub fn whole(&self, range: std::ops::Range<i64>, group: i64) -> Option<Footprint> {
         let hour = Interval::H1.nanos();
@@ -628,18 +653,36 @@ impl Flow {
                 notional: b.notional,
                 squares: b.squares,
                 delta: b.delta(),
+                ..Sums::default()
             };
             (b.start_ns, sums)
         })
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Sums {
     pub volume: i128,
     pub notional: i128,
     pub squares: i128,
     pub delta: i64,
+    /// Achats et ventes sont distingués dans chaque partie : `delta` a un sens.
+    pub split: bool,
+    /// Aucune partie de `notional` n'est estimée.
+    pub valued: bool,
+}
+
+impl Default for Sums {
+    fn default() -> Self {
+        Self {
+            volume: 0,
+            notional: 0,
+            squares: 0,
+            delta: 0,
+            split: true,
+            valued: true,
+        }
+    }
 }
 
 impl std::ops::AddAssign for Sums {
@@ -648,10 +691,16 @@ impl std::ops::AddAssign for Sums {
         self.notional += o.notional;
         self.squares += o.squares;
         self.delta += o.delta;
+        self.split &= o.split;
+        self.valued &= o.valued;
     }
 }
 
 impl Sums {
+    /// Achats moins ventes, s'ils sont distingués.
+    pub fn delta(&self) -> Option<i64> {
+        self.split.then_some(self.delta)
+    }
     /// `Σ(prix × volume) / Σ(volume)`, en ticks.
     pub fn vwap(&self) -> Option<f64> {
         (self.volume > 0).then(|| self.notional as f64 / self.volume as f64)
@@ -897,6 +946,22 @@ mod tests {
         assert_eq!(complete(&f), [false, true, false]);
         f.on_backfill(&[fill(12, &trade(13, 2 * MINUTE + 7, 100, 1, Buy))]);
         assert_eq!(complete(&f), [false, true, true]);
+    }
+
+    #[test]
+    fn a_period_is_split_only_if_all_its_trades_are_known() {
+        let mut f = Flow::new(1.0);
+        tape().iter().for_each(|t| f.on_trade(t));
+        assert_eq!(f.split(0, MINUTE), None, "rien ne prouve le début");
+        f.on_backfill(&[fill(0, &trade(0, -5, 100, 7, Buy))]);
+        // 5 × 100 + 2 × 101 + 9 × 99 + 1 × 100 + 8 × 103 = 2517, puis 7 × 102 = 714.
+        assert_eq!(f.split(0, MINUTE), Some((14, 11, 2_517, 5)));
+        assert_eq!(f.split(MINUTE, 2 * MINUTE), Some((3, 4, 714, 2)));
+        assert_eq!(f.split(0, 60 * MINUTE), Some((17, 15, 3_231, 7)));
+        // La 8 manque.
+        f.on_trade(&trade(9, MINUTE + 9, 102, 1, Buy));
+        assert_eq!(f.split(MINUTE, 2 * MINUTE), None);
+        assert_eq!(f.split(0, MINUTE), Some((14, 11, 2_517, 5)));
     }
 
     #[test]

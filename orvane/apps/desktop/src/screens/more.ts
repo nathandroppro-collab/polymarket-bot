@@ -23,8 +23,6 @@ const TENORS = "1S|1W;1M;2M;3M;6M;9M;1A|1Y;2A|2Y;3A|3Y;5A|5Y";
 const MATURITIES = "3M;6M;1A|1Y;2A|2Y;3A|3Y;5A|5Y;7A|7Y;10A|10Y;20A|20Y;30A|30Y";
 const SECTORS =
   "Technologie|Technology;Santé|Health care;Finance|Financials;Consommation|Consumer;Industrie|Industrials;Énergie|Energy;Communication|Communication;Services publics|Utilities;Immobilier|Real estate;Matériaux|Materials";
-const COINS = "BTC;ETH;SOL;BNB;XRP;ADA;AVAX;LINK;DOGE;TON";
-const VENUES = "Binance;Coinbase;Kraken;Bybit;OKX;Bitstamp";
 const RATINGS = "AAA;AA;A;BBB;BB;B;CCC";
 const FACTORS =
   "Marché|Market;Taille|Size;Valeur|Value;Qualité|Quality;Momentum;Faible volatilité|Low volatility";
@@ -82,97 +80,6 @@ export const MORE_SCREENS: readonly Screen[] = [
   ),
 
   // Crypto
-  screen(
-    "LIQUID",
-    "LIQUIDATIONS",
-    4,
-    "Flux publics de liquidation : Binance, Bybit, OKX|Public liquidation streams: Binance, Bybit, OKX",
-    tab(
-      "Liquidations",
-      row(
-        1,
-        facts(
-          "24 heures|24 hours",
-          "Longs liquidés, M$|Longs liquidated, $M:n1@120;Shorts liquidés, M$|Shorts liquidated, $M:n1@90;Plus grosse, M$|Largest, $M:n1@8;Comptes|Accounts:n0@60000",
-        ),
-      ),
-      row(
-        3,
-        plot("Par heure, M$|By hour, $M", "Shorts;Longs", {
-          style: "bars",
-          opposite: true,
-          around: 9,
-        }),
-      ),
-      row(
-        3,
-        table(
-          "Dernières|Latest",
-          "Heure|Time:time;Place|Venue:t@Binance,Bybit,OKX;Symbole|Symbol:t@BTC,ETH,SOL;Côté|Side:t@Long,Short;Prix|Price:n1@98000;Montant|Amount:n0@90000",
-          16,
-        ),
-        table(
-          "Par actif|By asset",
-          "Actif|Asset;Longs, M$|Longs, $M:n1@20;Shorts, M$|Shorts, $M:n1@16;Part|Share:part",
-          COINS,
-        ),
-      ),
-    ),
-  ),
-  screen(
-    "BASE",
-    "BASIS",
-    4,
-    "Futures datés et perpétuels des plateformes (publics)|Dated futures and perpetuals from venues (public)",
-    tab(
-      "Base|Basis",
-      row(
-        2,
-        plot("Base annualisée par échéance|Annualised basis by expiry", "BTC;ETH", {
-          x: "Perp;1S|1W;1M;3M;6M;9M",
-          around: 8,
-          digits: 1,
-          unit: "%",
-        }),
-        plot("Base à trois mois|Three-month basis", "BTC;ETH", { around: 8, unit: "%" }),
-      ),
-      row(
-        2,
-        matrix("Financement annualisé, %|Annualised funding, %", COINS, VENUES, {
-          around: 14,
-          digits: 1,
-        }),
-      ),
-    ),
-  ),
-  screen(
-    "ARBITRAGE",
-    "ECARTS",
-    4,
-    "Carnets de plusieurs plateformes (publics)|Order books from several venues (public)",
-    tab(
-      "Écarts|Spreads",
-      row(
-        2,
-        matrix("Écart de prix, points de base|Price gap, basis points", VENUES, VENUES, {
-          around: 4,
-          digits: 1,
-        }),
-        table(
-          "Meilleurs écarts|Best spreads",
-          "Actif|Asset:t@BTC,ETH,SOL;Acheter sur|Buy on:t@Kraken,OKX;Vendre sur|Sell on:t@Binance,Coinbase;Brut, pb|Gross, bp:n1@8;Après frais|After fees:c1@3;Quantité|Size:n2@2",
-          10,
-        ),
-      ),
-      row(
-        2,
-        plot("Prime Coinbase, points de base|Coinbase premium, basis points", "Prime|Premium", {
-          style: "bars",
-          around: 4,
-        }),
-      ),
-    ),
-  ),
   screen(
     "ONCHAIN",
     "RESEAU GLASSNODE",
@@ -303,31 +210,6 @@ export const MORE_SCREENS: readonly Screen[] = [
   ),
 
   // Order flow
-  screen(
-    "AGREGE",
-    "MULTI CONSOLIDE",
-    4,
-    "Transactions de plusieurs plateformes (publiques)|Trades from several venues (public)",
-    tab(
-      "Toutes plateformes|All venues",
-      row(
-        3,
-        plot(
-          "Delta cumulé par plateforme|Cumulative delta by venue",
-          "Binance;Coinbase;Bybit;OKX",
-          { around: 900 },
-        ),
-      ),
-      row(
-        2,
-        table(
-          "Part de chaque plateforme|Share of each venue",
-          "Place|Venue;Volume 24 h|24h volume:n0@30000;Part|Share:part;Delta:c0@900;Écart, pb|Spread, bp:n2@1;Profondeur 1 %, M$|1% depth, $M:n1@40",
-          VENUES,
-        ),
-      ),
-    ),
-  ),
   noted(
     screen(
       "ICEBERG",
@@ -700,39 +582,6 @@ export const MORE_SCREENS: readonly Screen[] = [
   ),
 
   // Matières premières
-  screen(
-    "MATIERES",
-    "GLCO CMDS",
-    4,
-    FUTURES,
-    tab(
-      "Prix|Prices",
-      row(
-        1,
-        table(
-          "Énergie|Energy",
-          `Contrat|Contract;${MOVES}`,
-          "WTI;Brent;Gaz naturel US|US natural gas;Gaz TTF|TTF gas;Essence|Gasoline;Fioul|Heating oil",
-        ),
-        table(
-          "Métaux|Metals",
-          `Contrat|Contract;${MOVES}`,
-          "Or|Gold;Argent|Silver;Cuivre|Copper;Platine|Platinum;Palladium;Aluminium",
-        ),
-      ),
-      row(
-        1,
-        table(
-          "Agriculture",
-          `Contrat|Contract;${MOVES}`,
-          "Blé|Wheat;Maïs|Corn;Soja|Soybeans;Café|Coffee;Cacao|Cocoa;Sucre|Sugar",
-        ),
-        plot("Indices, base 100|Indices, base 100", "Énergie|Energy;Métaux|Metals;Agriculture", {
-          around: 100,
-        }),
-      ),
-    ),
-  ),
   screen(
     "COURBES",
     "CCRV CTM CONTANGO",

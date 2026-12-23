@@ -2754,9 +2754,11 @@ dependencies = [
 name = "orvane-connectors"
 version = "0.1.0"
 dependencies = [
+ "base64 0.23.1",
  "crossbeam-channel",
  "csv",
  "fastrand",
+ "flate2",
  "futures-util",
  "orvane-core",
  "quick-xml",

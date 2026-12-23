@@ -101,6 +101,11 @@ impl Book {
         self.asks().next()
     }
 
+    /// Prix les plus éloignés que l'on connaisse : achat le plus bas, vente la plus haute.
+    pub fn extremes(&self) -> Option<(Price, Price)> {
+        Some((*self.bids.keys().next()?, *self.asks.keys().next_back()?))
+    }
+
     /// Du meilleur prix au plus éloigné.
     pub fn bids(&self) -> impl Iterator<Item = Level> + '_ {
         self.bids.iter().rev().map(level)

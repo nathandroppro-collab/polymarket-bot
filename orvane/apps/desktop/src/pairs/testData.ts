@@ -3,9 +3,10 @@
  * L'écran porte en permanence le bandeau « DONNÉES DE TEST ».
  */
 import { today } from "../macro/math";
-import type { Coin, Contents, Pair } from "../macro/source";
+import type { Coin, Contents, Contract, Pair } from "../macro/source";
 import type { RawBoard, RawQuote } from "./quote";
 import type { Track } from "./stats";
+import { venueOf, type Venue } from "./venue";
 
 function noise(n: number): number {
   const x = Math.sin(n * 57.413 + 1.77) * 43758.5453;
@@ -24,6 +25,12 @@ const SHARES =
   "NVDA 136 1.8;AAPL 342 0.9;MSFT 459 0.9;GOOGL 291 1;AMZN 273 1.1;META 732 1.2;TSLA 393 1.9;AVGO 390 1.6;AMD 160 1.8;INTC 38 1.5;MU 110 1.7;JPM 308 0.8;GS 813 1;COIN 281 2.2;MSTR 165 2.6;CRCL 80 2.2;LLY 780 0.5;MRNA 40 0.9;COST 930 0.6;NFLX 910 1.1;GEV 640 1.3;VST 170 1.5;BABA 150 1.1;TENCENT 44 0.9;SPY 729 0.8;QQQ 671 1;IWM 266 1.1;EWJ 89 0.6;SMH 330 1.6;TQQQ 95 3;SQQQ 22 -3;SOXL 39 4.4"
     .split(";")
     .map((t) => t.split(" ") as [string, string, string]);
+
+/** Contrats fabriqués : symbole, famille, cours, sensibilité au marché. */
+const CONTRACTS =
+  "BTC-USDT-SWAP coin 103950 1;ETH-USDT-SWAP coin 4152 1.2;SOL-USDT-SWAP coin 215.1 1.5;XRP-USDT-SWAP coin 2.351 1.1;DOGE-USDT-SWAP coin 0.3801 1.7;XAU-USDT-SWAP goods 2655.4 0.08;XAG-USDT-SWAP goods 31.42 0.12;CL-USDT-SWAP goods 71.35 0.2;BZ-USDT-SWAP goods 75.12 0.2;NG-USDT-SWAP goods 3.214 0.3;NVDA-USDT-SWAP share 136.2 1.8;TSLA-USDT-SWAP share 393.4 1.9;MSTR-USDT-SWAP share 165.3 2.6;QQQ-USDT-SWAP share 671.2 1;US500-USDT-SWAP share 6731.5 0.8;hl:BTC coin 103960 1;hl:ETH coin 4151 1.2;hl:HYPE coin 28.41 1.9;xyz:SP500 - 6732.1 0.8;xyz:XYZ100 - 24110 1;xyz:GOLD - 2655.2 0.08;xyz:SILVER - 31.41 0.12;xyz:CL - 71.37 0.2;xyz:EUR - 1.0852 0.05;xyz:JPY - 154.21 0.05;xyz:PLATINUM - 981.4 0.1;xyz:NVDA - 136.1 1.8"
+    .split(";")
+    .map((t) => t.split(" ") as [string, string, string, string]);
 
 const DAYS = 1000;
 const end = today() - 1;
@@ -73,14 +80,13 @@ const list: Coin[] = [];
 const live = new Map<string, { quote: RawQuote; rank: number }>();
 let rank = 1;
 
-function open(p: Pair, closes: number[], volume: number, seed: number): void {
-  pairs.push(p);
-  tracks.push(track(p.symbol, closes, volume, seed));
+function open(symbol: string, closes: number[], volume: number, seed: number): void {
+  tracks.push(track(symbol, closes, volume, seed));
   const last = closes.at(-1)!;
   const before = closes.at(-2) ?? last;
   const price = last * (1 + 0.02 * bell(seed + 0.2));
   const quote: RawQuote = [
-    p.symbol,
+    symbol,
     Number(price.toPrecision(7)),
     before,
     Math.max(price, before) * 1.01,
@@ -88,14 +94,15 @@ function open(p: Pair, closes: number[], volume: number, seed: number): void {
     volume * (0.5 + noise(seed + 0.4)),
     Date.now(),
   ];
-  live.set(p.symbol, { quote, rank });
+  live.set(symbol, { quote, rank });
 }
 COINS.forEach(([code, price, cap, beta], i) => {
   const [p, b, c] = [Number(price), Number(beta), Number(cap) * 1e9];
   // Quelques paires récentes, pour voir les écrans avec un historique court.
   const age = i % 11 === 10 ? 150 : DAYS;
   const closes = walk(p, b, i + 1, market.slice(-age), b ? 0.02 : 0.0002);
-  open(pair(code, p, false), closes, c * 0.02, i + 1);
+  pairs.push(pair(code, p, false));
+  open(`${code}USDT`, closes, c * 0.02, i + 1);
   const id = code.toLowerCase();
   const peak = Math.max(...closes) * 1.1;
   list.push({
@@ -113,12 +120,30 @@ COINS.forEach(([code, price, cap, beta], i) => {
 SHARES.forEach(([code, price, beta], i) => {
   const [p, b] = [Number(price), Number(beta)];
   const closes = walk(p, b, i + 101, shares.slice(-170), 0.008);
-  open(pair(`${code}B`, p, true), closes, 4e6 * (1 + 9 * noise(i)), i + 101);
+  pairs.push(pair(`${code}B`, p, true));
+  open(`${code}BUSDT`, closes, 4e6 * (1 + 9 * noise(i)), i + 101);
+});
+const contracts: Contract[] = CONTRACTS.map(([symbol, group, price, beta], i) => {
+  const [p, b] = [Number(price), Number(beta)];
+  const closes = walk(p, b, i + 201, market.slice(-300), 0.009);
+  open(symbol, closes, 2e8 * noise(i + 0.7) + 3e6, i + 201);
+  const known = venueOf(symbol) === "okx";
+  return {
+    symbol,
+    base: known ? symbol.split("-")[0]! : symbol.slice(symbol.indexOf(":") + 1),
+    quote: known ? "USDT" : "USDC",
+    group: group === "-" ? null : (group as Contract["group"]),
+    tick: tickOf(p),
+    step: 0.001,
+    lever: 50,
+    listed: known ? Date.now() - 300 * 86_400_000 : null,
+  };
 });
 
 export const contents = {
   pairs,
   tracks,
+  contracts,
   coins: {
     total: list.reduce((n, c) => n + c.cap, 0) * 1.05,
     volume: list.reduce((n, c) => n + c.cap, 0) * 0.03,
@@ -128,7 +153,7 @@ export const contents = {
   },
 } satisfies Partial<Contents>;
 
-export function quotes(after: number): Promise<RawBoard> {
+export function quotes(venue: Venue, after: number): Promise<RawBoard> {
   rank += 1;
   for (const [symbol, { quote }] of live) {
     if (Math.random() < 0.6) continue;
@@ -151,6 +176,8 @@ export function quotes(after: number): Promise<RawBoard> {
     rank,
     receivedMs: Date.now(),
     error: null,
-    quotes: [...live.values()].filter((q) => q.rank > after).map((q) => q.quote),
+    quotes: [...live.values()]
+      .filter((q) => q.rank > after && venueOf(q.quote[0]) === venue)
+      .map((q) => q.quote),
   });
 }

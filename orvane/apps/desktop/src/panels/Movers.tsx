@@ -14,11 +14,12 @@ import {
   capOf,
 } from "../pairs/cells";
 import { compact } from "../pairs/format";
-import { ClassPick, FLOORS, FloorPick, LinkPick, PairFrame } from "../pairs/Frame";
+import { ClassPick, FLOORS, FloorPick, LinkPick, PairFrame, VenuePick } from "../pairs/Frame";
 import { SECTORS, type SectorId } from "../pairs/sectors";
 import { place, rsi } from "../pairs/stats";
-import { CLASSES, inClass, type ClassId, type Row } from "../pairs/assets";
+import { CLASSES, classesOf, inClass, type ClassId, type Row } from "../pairs/assets";
 import { useUniverse, type Universe } from "../pairs/universe";
+import { VENUES, type Venue } from "../pairs/venue";
 import { scatter, table, tree, type Cell, type Leaf, type Text } from "../screens/model";
 import { Line, Put, type RowPick } from "../screens/Screen";
 
@@ -56,7 +57,15 @@ export function PeriodPick(props: {
   );
 }
 
-const NORMAL = { tab: 0, kind: "all", period: 1, floor: 1e6, link: 1, chosen: "" };
+const NORMAL = {
+  tab: 0,
+  venue: "binance",
+  kind: "all",
+  period: 1,
+  floor: 1e6,
+  link: 1,
+  chosen: "",
+};
 type MoversDesk = Desk<typeof NORMAL>;
 const TABS = ["Classements|Rankings", "Activité|Activity", "Extrêmes|Extremes", "Nuage|Scatter"];
 
@@ -79,13 +88,14 @@ function useSelection(desk: MoversDesk, universe: Universe) {
 function Movers(props: PanelProps) {
   const desk = useDesk(props, NORMAL, {
     tab: [0, 1, 2, 3],
+    venue: VENUES,
     kind: CLASS_IDS,
     period: PERIODS,
     floor: FLOORS,
     link: LINKS,
   });
   const { params, change: set, tr } = desk;
-  const universe = useUniverse();
+  const universe = useUniverse([params.venue as Venue]);
   const { rows, pick, choose } = useSelection(desk, universe);
   const period = params.period as Period;
   const all = moved(rows, period);
@@ -136,7 +146,12 @@ function Movers(props: PanelProps) {
       history={params.tab > 0 || period !== 1}
       controls={
         <>
-          <ClassPick value={params.kind as ClassId} onChange={(kind) => set({ kind })} />
+          <VenuePick value={params.venue} onChange={(venue) => set({ venue, kind: "all" })} />
+          <ClassPick
+            value={params.kind as ClassId}
+            options={classesOf(universe.assets)}
+            onChange={(kind) => set({ kind })}
+          />
           <FloorPick value={params.floor} onChange={(floor) => set({ floor })} />
           <LinkPick value={params.link} onChange={(link) => set({ link })} />
           <PeriodPick value={period} onChange={(p) => set({ period: p })} tr={tr} />
@@ -213,6 +228,10 @@ function Movers(props: PanelProps) {
             data={{
               type: "scatter",
               cross: [1, 0],
+              tones: [
+                "Cryptos, matières, devises|Coins, commodities, FX",
+                "Actions et fonds|Shares and funds",
+              ],
               points: busy
                 // Au-delà de dix fois l'habitude, un seul point écraserait tous les autres.
                 .map((m) => ({ ...m, x: Math.min(10, activity(m.row)!) }))
@@ -239,7 +258,15 @@ function Movers(props: PanelProps) {
   );
 }
 
-const MAP = { tab: 0, kind: "coins", period: 1, size: "cap", link: 1, chosen: "" };
+const MAP = {
+  tab: 0,
+  venue: "binance",
+  kind: "coins",
+  period: 1,
+  size: "cap",
+  link: 1,
+  chosen: "",
+};
 const MAP_TABS = ["Carte|Map", "Secteurs|Sectors"];
 const SIZES: readonly (readonly [string, Text])[] = [
   ["cap", "Taille : capitalisation|Size: market cap"],
@@ -249,13 +276,14 @@ const SIZES: readonly (readonly [string, Text])[] = [
 function MapPanel(props: PanelProps) {
   const desk = useDesk(props, MAP, {
     tab: [0, 1],
+    venue: VENUES,
     kind: CLASS_IDS,
     period: PERIODS,
     size: SIZES.map(([s]) => s),
     link: LINKS,
   });
   const { params, change: set, tr, settings, signed } = desk;
-  const universe = useUniverse();
+  const universe = useUniverse([params.venue as Venue]);
   const period = params.period as Period;
   const rows = universe.rows.filter((r) => inClass(r.asset, params.kind as ClassId));
   // Aucune source gratuite ne donne la capitalisation des sociétés.
@@ -289,7 +317,12 @@ function MapPanel(props: PanelProps) {
       shows={["tracks", "coins"]}
       controls={
         <>
-          <ClassPick value={params.kind as ClassId} onChange={(kind) => set({ kind })} />
+          <VenuePick value={params.venue} onChange={(venue) => set({ venue })} />
+          <ClassPick
+            value={params.kind as ClassId}
+            options={classesOf(universe.assets)}
+            onChange={(kind) => set({ kind })}
+          />
           {params.kind === "coins" && (
             <span className="segments">
               {SIZES.map(([s, name]) => (

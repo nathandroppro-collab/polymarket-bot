@@ -51,6 +51,15 @@ pub struct Track {
     splits: Vec<(i32, f64)>,
 }
 
+impl Track {
+    pub fn is_empty(&self) -> bool {
+        self.closes.is_empty()
+    }
+    pub fn named(self, key: String) -> Self {
+        Self { key, ..self }
+    }
+}
+
 /// Capitalisations, en dollars.
 #[derive(Debug, Clone, Default, PartialEq, Serialize)]
 pub struct Coins {
@@ -79,7 +88,7 @@ pub struct Coin {
 pub fn pairs_call() -> Call {
     format!("{BINANCE}/exchangeInfo?permissions=SPOT").into()
 }
-pub fn coins_calls(_: &[Vec<u8>]) -> Result<Vec<Call>, Error> {
+pub fn coins_calls(_: &[Vec<u8>], _: i32) -> Result<Vec<Call>, Error> {
     let page = |n| -> Call {
         format!("{COINGECKO}/coins/markets?vs_currency=usd&per_page=250&page={n}").into()
     };
@@ -91,7 +100,7 @@ pub fn coins_calls(_: &[Vec<u8>]) -> Result<Vec<Call>, Error> {
 fn quoted(body: &[u8]) -> Result<impl Iterator<Item = Pair>, Error> {
     Ok(pairs(body)?.into_iter().filter(|p| p.quote == "USDT"))
 }
-pub fn track_calls(bodies: &[Vec<u8>]) -> Result<Vec<Call>, Error> {
+pub fn track_calls(bodies: &[Vec<u8>], _: i32) -> Result<Vec<Call>, Error> {
     let call = |p: Pair| -> Call {
         // Un nom peut être en chinois.
         let mut url = String::from("symbol=");
@@ -115,13 +124,15 @@ pub fn shorten(call: &Call, body: &[u8], today: i32) -> Result<Vec<u8>, Error> {
     Ok(serde_json::to_vec(&track(body, today, call.share)?)?)
 }
 
-struct Daily {
-    day: i32,
-    open: f64,
-    high: f64,
-    low: f64,
-    close: f64,
-    amount: f64,
+/// Un jour de cotation ; `amount` : montant échangé.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Daily {
+    pub day: i32,
+    pub open: f64,
+    pub high: f64,
+    pub low: f64,
+    pub close: f64,
+    pub amount: f64,
 }
 /// Rapports usuels d'un fractionnement ou d'un regroupement.
 const RATIOS: [f64; 17] = [
@@ -199,6 +210,12 @@ fn track(body: &[u8], today: i32, share: bool) -> Result<Track, Error> {
     } else {
         Vec::new()
     };
+    summary(&bars, splits)
+}
+
+/// Ce que l'interface utilise de jours consécutifs, du plus ancien au plus récent.
+pub fn summary(bars: &[Daily], splits: Vec<(i32, f64)>) -> Result<Track, Error> {
+    const WHAT: Error = Error::Unreadable("chandeliers dans le désordre");
     let Some(first) = bars.first().map(|b| b.day) else {
         return Ok(Track::default());
     };
@@ -209,7 +226,7 @@ fn track(body: &[u8], today: i32, share: bool) -> Result<Track, Error> {
     };
     // Un cours ajusté n'a pas plus de chiffres utiles que l'original.
     let short = |v: f64| format!("{v:.7e}").parse().unwrap_or(v);
-    for b in &bars {
+    for b in bars {
         let place = usize::try_from(b.day - first).map_err(|_| WHAT)?;
         out.closes.resize(place, None);
         out.closes.push(Some(short(b.close)));
@@ -241,11 +258,8 @@ pub fn tracks(bodies: &[Vec<u8>]) -> Result<Vec<Track>, Error> {
             continue;
         }
         let track: Track = serde_json::from_slice(body)?;
-        if !track.closes.is_empty() {
-            out.push(Track {
-                key: pair.symbol,
-                ..track
-            });
+        if !track.is_empty() {
+            out.push(track.named(pair.symbol));
         }
     }
     Ok(out)
@@ -483,8 +497,8 @@ mod tests {
             .map(|t| (t.key.as_str(), t.closes.len()))
             .collect();
         assert_eq!(seen, [("AUSDT", 2), ("CUSDT", 4)]);
-        assert_eq!(track_calls(&bodies).unwrap().len(), 3);
-        assert!(track_calls(&[br#"{"symbols":[]}"#.to_vec()]).is_err());
+        assert_eq!(track_calls(&bodies, TODAY).unwrap().len(), 3);
+        assert!(track_calls(&[br#"{"symbols":[]}"#.to_vec()], TODAY).is_err());
     }
 
     fn symbol(base: &str, status: &str, group: &str) -> String {

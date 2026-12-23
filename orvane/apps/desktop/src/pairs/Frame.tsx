@@ -5,29 +5,31 @@ import { Frame } from "../macro/Frame";
 import type { Source } from "../macro/source";
 import { LINKS } from "../market/instruments";
 import { Pick } from "../market/MarketPanel";
-import { SOURCE_NAME } from "../market/status";
+import { FEED_NAMES } from "../market/status";
 import { tr, type Text } from "../screens/model";
 import { useApp, useT } from "../state";
 import type { Board } from "./quotes";
 import { CLASSES, type ClassId } from "./assets";
 import type { Universe } from "./universe";
+import { VENUE_KINDS, VENUES, type Venue } from "./venue";
 
-function Live({ board }: { board: Board }) {
+function Live({ venue, board }: { venue: Venue; board: Board }) {
   const t = useT();
   const settings = useApp((s) => s.settings);
   const quality = !board.live ? "interrupted" : backend.testData ? "estimated" : "live";
   return (
     <span className="quality" data-quality={quality} title={board.error ?? undefined}>
-      {t.quality[quality]} · {SOURCE_NAME} · {formatTime(board.receivedMs, settings)}
+      {t.quality[quality]} · {tr(FEED_NAMES[venue], settings.language)}
+      {board.receivedMs > 0 && ` · ${formatTime(board.receivedMs, settings)}`}
       {board.error && ` · ${board.error}`}
     </span>
   );
 }
 
 const FIRST: Text =
-  "Première lecture de l'historique de chaque paire : environ deux minutes. Il est ensuite gardé.|First reading of each pair's history: about two minutes. It is then kept.";
+  "Première lecture de l'historique : une à six minutes selon la plateforme. Il est ensuite gardé.|First reading of the history: one to six minutes depending on the platform. It is then kept.";
 
-/** Écran alimenté par les cours en direct de toutes les paires. */
+/** Écran alimenté par les cours en direct de toutes les paires et de tous les contrats. */
 export function PairFrame(props: {
   desk: Parameters<typeof Frame>[0]["desk"];
   universe: Universe;
@@ -46,18 +48,19 @@ export function PairFrame(props: {
   const t = useT();
   const language = useApp((s) => s.settings.language);
   const { universe, history = true, shows = ["tracks"] } = props;
-  const { board, sources, bases } = universe;
+  const { boards, sources, bases } = universe;
   const past = sources.find((s) => s.query.kind === "tracks");
-  const failed = [board.error, sources[0]?.error].find(Boolean);
+  const failed = [...boards.map(([, b]) => b.error), sources[0]?.error].find(Boolean);
+  const names = boards.map(([v]) => tr(FEED_NAMES[v], language)).join(", ");
   const waiting = !backend.engine ? (
     <>
       <strong>{t.market.notConnected}</strong>
-      <span>{t.market.required(SOURCE_NAME)}</span>
+      <span>{t.market.required(names)}</span>
       <span>{t.market.desktopOnly}</span>
     </>
   ) : !universe.rows.length ? (
     <>
-      <span>{t.market.connecting(SOURCE_NAME)}</span>
+      <span>{t.market.connecting(names)}</span>
       {failed && <span>{failed}</span>}
     </>
   ) : history && !bases.size ? (
@@ -80,7 +83,9 @@ export function PairFrame(props: {
         ...(props.also ?? []),
       ]}
       needed={[]}
-      live={<Live board={board} />}
+      live={boards.map(([v, b]) => (
+        <Live key={v} venue={v} board={b} />
+      ))}
       waiting={waiting}
     >
       {props.children}
@@ -88,21 +93,34 @@ export function PairFrame(props: {
   );
 }
 
-/** Cryptos, actions, fonds ou or. */
+/** Cryptos, actions, fonds, matières premières… */
 export function ClassPick(props: {
   value: ClassId;
   onChange: (kind: ClassId) => void;
-  options?: readonly ClassId[];
+  options: readonly ClassId[];
 }) {
   const language = useApp((s) => s.settings.language);
   return (
     <span className="segments">
-      {(props.options ?? (Object.keys(CLASSES) as ClassId[])).map((k) => (
+      {props.options.map((k) => (
         <button key={k} aria-pressed={k === props.value} onClick={() => props.onChange(k)}>
           {tr(CLASSES[k], language)}
         </button>
       ))}
     </span>
+  );
+}
+
+/** Plateforme dont l'écran classe les paires ou les contrats. */
+export function VenuePick(props: { value: string; onChange: (venue: Venue) => void }) {
+  const language = useApp((s) => s.settings.language);
+  return (
+    <Pick
+      label={tr("Plateforme|Platform", language)}
+      value={VENUES.find((v) => v === props.value) ?? "binance"}
+      options={VENUES.map((v) => [v, tr(VENUE_KINDS[v], language)] as const)}
+      onChange={props.onChange}
+    />
   );
 }
 

@@ -7,7 +7,7 @@ import { tr as translate, type Text } from "../screens/model";
 import { useApp, useT } from "../state";
 import { monthOf, noon } from "./math";
 import { MOST } from "./controls";
-import { ORIGINS, type Source } from "./source";
+import { originOf, type Source } from "./source";
 
 type Value = string | number | boolean | readonly string[];
 /** Réglages d'un écran : ce qui est illisible ou interdit reprend la valeur d'origine. */
@@ -67,7 +67,7 @@ export type Desk<T extends object> = ReturnType<typeof useDesk<T>>;
 function gather(sources: readonly Source[]) {
   const byName = new Map<string, Source & { count: number }>();
   for (const s of sources) {
-    const [name] = ORIGINS[s.query.kind];
+    const [name] = originOf(s.query);
     const known = byName.get(name);
     if (!known) {
       byName.set(name, { ...s, count: 1 });
@@ -100,7 +100,7 @@ export function Origins(props: {
         </span>
       )}
       {gather(props.sources).map(([name, s]) => {
-        const quality = s.error ? "interrupted" : ORIGINS[s.query.kind][1];
+        const quality = s.error ? "interrupted" : originOf(s.query)[1];
         return (
           <span
             key={name}
@@ -152,7 +152,7 @@ export function Frame(props: {
   const { desk, tabs = [], sources } = props;
   const { tr } = desk;
   const missing = (props.needed ?? sources.slice(0, 1)).filter((s) => !s.receivedMs);
-  const names = [...new Set(missing.map((s) => tr(ORIGINS[s.query.kind][0])))].join(", ");
+  const names = [...new Set(missing.map((s) => tr(originOf(s.query)[0])))].join(", ");
   return (
     <div className="screen">
       {(tabs.length > 1 || props.controls) && (

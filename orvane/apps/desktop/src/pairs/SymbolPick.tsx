@@ -1,13 +1,15 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import { fold } from "../commands/search";
 import { formatNumber } from "../format";
 import { tr } from "../screens/model";
 import { useApp } from "../state";
 import { compact } from "./format";
 import { change } from "./quote";
 import { slashed } from "./registry";
-import { CLASSES, inClass, type ClassId, type Row } from "./assets";
+import { CLASSES, classesOf, inClass, type ClassId, type Row } from "./assets";
 import { useUniverse } from "./universe";
+import { VENUE_NAMES, VENUES, type Venue } from "./venue";
 import { useWatched } from "./watched";
 
 const MOST = 80;
@@ -15,11 +17,15 @@ const MOST = 80;
 /** Range une recherche : code exact, début du code, début du nom, puis le reste. */
 function rankOf(r: Row, wanted: string, language: "fr" | "en"): number {
   const code = r.asset.code.toUpperCase();
-  const name = tr(r.asset.name, language).toUpperCase();
-  if (code === wanted || r.asset.symbol === wanted) return 4;
-  if (code.startsWith(wanted)) return 3;
+  const base = r.asset.pair.base.toUpperCase();
+  const symbol = r.asset.symbol.toUpperCase();
+  const name = fold(tr(r.asset.name, language)).toUpperCase();
+  // Le code exact d'abord, comme dans la barre de commande : BTC mène à la paire de Binance.
+  if (code === wanted || symbol === wanted) return 5;
+  if (base === wanted || name === wanted) return 4;
+  if (code.startsWith(wanted) || base.startsWith(wanted)) return 3;
   if (name.startsWith(wanted)) return 2;
-  return name.includes(wanted) || r.asset.symbol.includes(wanted) ? 1 : 0;
+  return name.includes(wanted) || symbol.includes(wanted) ? 1 : 0;
 }
 
 function Finder(props: {
@@ -30,10 +36,11 @@ function Finder(props: {
 }) {
   const settings = useApp((s) => s.settings);
   const { language } = settings;
-  const { rows, sources } = useUniverse();
+  const { assets, rows, boards } = useUniverse(VENUES, false);
   const watched = useWatched();
   const [text, setText] = useState("");
   const [kind, setKind] = useState<ClassId>("all");
+  const [venue, setVenue] = useState<Venue | null>(null);
   const [index, setIndex] = useState(0);
   const box = useRef<HTMLDivElement>(null);
   const input = useRef<HTMLInputElement>(null);
@@ -46,11 +53,11 @@ function Finder(props: {
     window.addEventListener("pointerdown", outside, true);
     return () => window.removeEventListener("pointerdown", outside, true);
   }, [onClose]);
-  const wanted = text.trim().toUpperCase();
+  const wanted = fold(text.trim()).toUpperCase();
   const list = useMemo(
     () =>
       rows
-        .filter((r) => (wanted ? true : inClass(r.asset, kind)))
+        .filter((r) => (!venue || r.asset.venue === venue) && (wanted || inClass(r.asset, kind)))
         .map((r) => ({
           r,
           rank: wanted ? rankOf(r, wanted, language) : watched.has(r.asset.symbol) ? 2 : 1,
@@ -59,7 +66,7 @@ function Finder(props: {
         .sort((a, b) => b.rank - a.rank || b.r.quote.volume - a.r.quote.volume)
         .slice(0, MOST)
         .map((x) => x.r),
-    [kind, language, rows, wanted, watched],
+    [kind, language, rows, venue, wanted, watched],
   );
   const current = Math.min(index, list.length - 1);
   useEffect(() => {
@@ -74,16 +81,16 @@ function Finder(props: {
     e.preventDefault();
     e.stopPropagation();
   };
-  const width = 430;
+  const width = 500;
   const { innerWidth, innerHeight } = window;
-  const height = Math.min(460, innerHeight - props.at.bottom - 12);
-  const error = sources[0]?.error;
+  const height = Math.min(480, innerHeight - props.at.bottom - 12);
+  const error = boards.map(([, b]) => b.error).find(Boolean);
   return createPortal(
     <div
       ref={box}
       className="finder"
       role="dialog"
-      aria-label={tr("Choisir une paire|Choose a pair", language)}
+      aria-label={tr("Choisir une paire ou un contrat|Choose a pair or a contract", language)}
       style={{
         left: Math.max(8, Math.min(props.at.left, innerWidth - width - 8)),
         top: props.at.bottom + 4,
@@ -96,7 +103,7 @@ function Finder(props: {
         ref={input}
         value={text}
         placeholder={tr(
-          "Code ou nom : SOL, or, NVIDIA…|Code or name: SOL, gold, NVIDIA…",
+          "Code ou nom : SOL, or, S&P 500, NVIDIA…|Code or name: SOL, gold, S&P 500, NVIDIA…",
           language,
         )}
         aria-label={tr("Chercher une paire|Search a pair", language)}
@@ -106,9 +113,16 @@ function Finder(props: {
           setIndex(0);
         }}
       />
+      <span className="segments">
+        {([null, ...VENUES] as const).map((v) => (
+          <button key={v ?? "all"} aria-pressed={v === venue} onClick={() => setVenue(v)}>
+            {v ? VENUE_NAMES[v] : tr("Toutes les plateformes|All platforms", language)}
+          </button>
+        ))}
+      </span>
       {!wanted && (
         <span className="segments">
-          {(Object.keys(CLASSES) as ClassId[]).map((k) => (
+          {classesOf(assets).map((k) => (
             <button key={k} aria-pressed={k === kind} onClick={() => setKind(k)}>
               {tr(CLASSES[k], language)}
             </button>
@@ -129,6 +143,7 @@ function Finder(props: {
             >
               <b>{r.asset.code}</b>
               <span>{tr(r.asset.name, language)}</span>
+              <span className="dim">{VENUE_NAMES[r.asset.venue]}</span>
               <span className="num">{formatNumber(r.quote.last, settings, r.asset.digits)}</span>
               <span className={`num ${move > 0 ? "up" : move < 0 ? "down" : ""}`}>
                 {move > 0 && "+"}
@@ -153,7 +168,7 @@ function Finder(props: {
   );
 }
 
-/** Bouton qui ouvre la recherche parmi toutes les paires de Binance. */
+/** Bouton qui ouvre la recherche parmi toutes les paires et tous les contrats. */
 export function SymbolPick(props: {
   label: string;
   value: string;

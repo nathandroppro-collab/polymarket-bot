@@ -1,11 +1,14 @@
-//! Cours en direct de toutes les paires de Binance au comptant.
+//! Cours en direct de toutes les paires de Binance au comptant, et de tous les contrats
+//! perpétuels d'OKX et d'Hyperliquid.
 //!
-//! Documentation : <https://github.com/binance/binance-spot-api-docs>
-//! (`web-socket-streams.md`, « All Market Mini Tickers Stream », et `rest-api.md`,
-//! « 24hr ticker price change statistics »).
+//! - Binance : <https://github.com/binance/binance-spot-api-docs> (`web-socket-streams.md`,
+//!   « All Market Mini Tickers Stream », et `rest-api.md`, « 24hr ticker price change
+//!   statistics »). Le flux ne porte que les paires qui ont changé : un premier relevé
+//!   complet donne les autres.
+//! - OKX : `market/tickers`, relevé toutes les deux secondes.
+//! - Hyperliquid : canal `pac`, toutes les cinq secondes.
 //!
-//! Le flux ne tourne que tant qu'un écran le lit. Il ne porte que les paires qui ont changé :
-//! un premier relevé complet donne les autres.
+//! Rien ne tourne tant qu'aucun écran ne le lit.
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
@@ -17,20 +20,39 @@ use reqwest_websocket::{Message, Upgrade};
 use serde::{Deserialize, Serialize};
 use tokio::time::{Instant, interval, sleep, timeout};
 
-use crate::binance::{self, Error, REST, STREAM};
-use crate::{backoff, explain};
+use crate::binance::{REST, STREAM};
+use crate::hyperliquid::{self, Context, Universe, number};
+use crate::live::{CONNECT, Error, Link, STABLE, client, read};
+use crate::{backoff, explain, okx};
 
-const CONNECT: Duration = Duration::from_secs(10);
+/// Plateformes dont tous les cours se lisent ensemble.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Venue {
+    Binance,
+    Okx,
+    Hyperliquid,
+}
+
+/// Écart entre deux relevés d'OKX, qui en permet dix par seconde.
+const EVERY: Duration = Duration::from_secs(2);
 /// Binance envoie un message par seconde : au-delà, la liaison est morte.
 const SILENCE: Duration = Duration::from_secs(15);
 /// Sans lecture depuis ce temps, le flux est fermé.
 const IDLE: Duration = Duration::from_secs(60);
-const STABLE: Duration = Duration::from_secs(60);
 
 /// Symbole, dernier cours, ouverture il y a 24 h, plus haut, plus bas, montant échangé en
-/// monnaie de cotation, heure de la bourse en ms.
+/// monnaie de cotation, heure de la bourse en ms. Un plus haut et un plus bas nuls sont inconnus.
 #[derive(Debug, Clone, PartialEq, Serialize)]
-pub struct Quote(String, f64, f64, f64, f64, f64, f64);
+pub struct Quote(
+    pub(crate) String,
+    pub(crate) f64,
+    pub(crate) f64,
+    pub(crate) f64,
+    pub(crate) f64,
+    pub(crate) f64,
+    pub(crate) f64,
+);
 
 #[derive(Debug, Clone, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -43,6 +65,12 @@ pub struct Board {
     pub quotes: Vec<Quote>,
 }
 
+impl Quote {
+    fn says(&self, o: &Self) -> bool {
+        (self.1, self.2, self.3, self.4, self.5) == (o.1, o.2, o.3, o.4, o.5)
+    }
+}
+
 #[derive(Default)]
 struct Live {
     rank: u64,
@@ -53,12 +81,12 @@ struct Live {
     running: bool,
 }
 impl Live {
-    /// Un cours plus ancien que celui que l'on a est ignoré.
+    /// Un cours plus ancien que celui que l'on a, ou identique, est ignoré.
     fn add(&mut self, new: impl IntoIterator<Item = Quote>) {
         self.rank += 1;
         for q in new {
             let known = self.quotes.get(&q.0);
-            if known.is_none_or(|(_, k)| k.6 <= q.6) {
+            if known.is_none_or(|(_, k)| k.6 <= q.6 && !k.says(&q)) {
                 self.quotes.insert(q.0.clone(), (self.rank, q));
             }
         }
@@ -74,12 +102,25 @@ impl Live {
     }
 }
 
-#[derive(Default, Clone)]
-pub struct Quotes(Arc<Mutex<Live>>);
+#[derive(Clone)]
+struct Feed(Venue, Arc<Mutex<Live>>);
 
+pub struct Quotes([Feed; 3]);
+impl Default for Quotes {
+    fn default() -> Self {
+        let venues = [Venue::Binance, Venue::Okx, Venue::Hyperliquid];
+        Self(venues.map(|v| Feed(v, Arc::default())))
+    }
+}
 impl Quotes {
     /// Cours changés depuis `after` ; 0 : tous. Doit être appelé dans un environnement Tokio.
-    pub fn ask(&self, after: u64) -> Board {
+    pub fn ask(&self, venue: Venue, after: u64) -> Board {
+        self.0[venue as usize].ask(after)
+    }
+}
+
+impl Feed {
+    fn ask(&self, after: u64) -> Board {
         let mut live = self.live();
         live.read = Some(Instant::now());
         if !live.running {
@@ -89,7 +130,7 @@ impl Quotes {
         live.board(after)
     }
     fn live(&self) -> MutexGuard<'_, Live> {
-        self.0.lock().unwrap_or_else(PoisonError::into_inner)
+        self.1.lock().unwrap_or_else(PoisonError::into_inner)
     }
     fn is_read(&self) -> bool {
         self.live().read.is_some_and(|t| t.elapsed() < IDLE)
@@ -99,7 +140,12 @@ impl Quotes {
         let mut failures = 0;
         loop {
             let start = Instant::now();
-            if let Err(e) = self.session().await {
+            let session = match self.0 {
+                Venue::Binance => self.binance().await,
+                Venue::Okx => self.okx().await,
+                Venue::Hyperliquid => self.hyperliquid().await,
+            };
+            if let Err(e) = session {
                 self.live().error = Some(explain(&e));
                 let steady = start.elapsed() > STABLE;
                 failures = if steady { 0 } else { failures + 1 };
@@ -118,9 +164,58 @@ impl Quotes {
         }
     }
 
+    async fn okx(&self) -> Result<(), Error> {
+        let http = client()?;
+        let host = okx::reachable(&http).await?;
+        let mut tick = interval(EVERY);
+        while self.is_read() {
+            tick.tick().await;
+            self.arrive(okx::quotes(&http, host).await?);
+        }
+        Ok(())
+    }
+
+    async fn hyperliquid(&self) -> Result<(), Error> {
+        let http = client()?;
+        let mut link = Link::open(&http, hyperliquid::STREAM, hyperliquid::PING).await?;
+        let mut markets = Vec::new();
+        for dex in hyperliquid::DEXES {
+            let query = hyperliquid::universe_query(dex, false);
+            let all: Universe = hyperliquid::info(&http, query).await?;
+            let names: Vec<_> = all.universe.into_iter().map(|n| n.name).collect();
+            markets.push(Market {
+                dex,
+                contexts: vec![Context::default(); names.len()],
+                names,
+            });
+        }
+        let wish = r#"{"method":"subscribe","subscription":{"type":"pac"}}"#;
+        link.say(wish.into()).await?;
+        let mut tick = interval(Duration::from_secs(1));
+        loop {
+            tokio::select! {
+                text = link.next() => {
+                    let text = text?;
+                    let now = (now_ns() / 1_000_000) as f64;
+                    if !text.is_empty()
+                        && let Some(new) = contexts(&text, &mut markets, now)?
+                    {
+                        self.arrive(new);
+                    }
+                }
+                _ = tick.tick() => {
+                    link.check().await?;
+                    if !self.is_read() {
+                        return Ok(());
+                    }
+                }
+            }
+        }
+    }
+
     /// Une liaison, jusqu'à ce que plus aucun écran ne la lise.
-    async fn session(&self) -> Result<(), Error> {
-        let http = binance::client()?;
+    async fn binance(&self) -> Result<(), Error> {
+        let http = client()?;
         let url = format!("{STREAM}?streams=!miniTicker@arr");
         let connect = async { http.get(url).upgrade().send().await?.into_websocket().await };
         let mut ws = timeout(CONNECT, connect)
@@ -142,7 +237,7 @@ impl Quotes {
                 }
                 _ = tick.tick() => {
                     if heard.elapsed() > SILENCE {
-                        return Err(Error::Silence);
+                        return Err(Error::Silence(SILENCE.as_secs()));
                     }
                     if !self.is_read() {
                         return Ok(());
@@ -159,6 +254,47 @@ impl Quotes {
     }
 }
 
+/// Un marché d'Hyperliquid : ses contrats dans l'ordre de la bourse, et leur dernier état.
+struct Market {
+    dex: &'static str,
+    names: Vec<String>,
+    contexts: Vec<Context>,
+}
+
+/// Cours changés par un message. `None` : autre message. Une erreur annonce un nouveau
+/// contrat, dont le nom est à lire.
+fn contexts(text: &str, markets: &mut [Market], now: f64) -> Result<Option<Vec<Quote>>, Error> {
+    #[derive(Deserialize)]
+    struct Envelope {
+        channel: String,
+        #[serde(default)]
+        data: serde_json::Value,
+    }
+    let m: Envelope = serde_json::from_str(text)?;
+    let (true, Some(data)) = (m.channel == "pac", m.data.as_str()) else {
+        return Ok(None);
+    };
+    let all: Vec<(String, Vec<Context>)> = hyperliquid::unpack(data)?;
+    let mut quotes = Vec::new();
+    for (dex, new) in all {
+        let Some(m) = markets.iter_mut().find(|m| m.dex == dex) else {
+            continue;
+        };
+        if new.len() != m.names.len() {
+            return Err(Error::Refused("la liste des contrats a changé".into()));
+        }
+        for ((name, known), new) in m.names.iter().zip(&mut m.contexts).zip(new) {
+            known.update(new);
+            let volume = number(&known.day_ntl_vlm).unwrap_or(0.0);
+            if let (Some(last), Some(open)) = (known.price(), number(&known.prev_day_px)) {
+                let symbol = hyperliquid::symbol_of(name);
+                quotes.push(Quote(symbol, last, open, 0.0, 0.0, volume, now));
+            }
+        }
+    }
+    Ok(Some(quotes))
+}
+
 /// Relevé complet des paires en cotation.
 async fn first(http: &reqwest::Client) -> Result<Vec<Quote>, Error> {
     #[derive(Deserialize)]
@@ -173,7 +309,7 @@ async fn first(http: &reqwest::Client) -> Result<Vec<Quote>, Error> {
         close_time: f64,
     }
     let url = format!("{REST}/ticker/24hr?type=MINI&symbolStatus=TRADING");
-    let rows: Vec<Row> = binance::read(http.get(url)).await?;
+    let rows: Vec<Row> = read(http.get(url)).await?;
     let quote = |r: Row| {
         let [last, open, high, low, volume] = [
             &r.last_price,
@@ -261,6 +397,46 @@ mod tests {
     }
 
     #[test]
+    fn contexts_of_a_market_complete_each_other() {
+        let mut markets = [Market {
+            dex: "xyz",
+            names: vec!["xyz:SP500".into(), "xyz:VIX".into()],
+            contexts: vec![Context::default(); 2],
+        }];
+        let message = |json: &str| {
+            let mut packed = Vec::new();
+            let mut writer =
+                flate2::write::DeflateEncoder::new(&mut packed, flate2::Compression::fast());
+            std::io::Write::write_all(&mut writer, json.as_bytes()).unwrap();
+            writer.finish().unwrap();
+            let data = base64::Engine::encode(&base64::engine::general_purpose::STANDARD, packed);
+            format!(r#"{{"channel":"pac","data":"{data}"}}"#)
+        };
+        let first = message(
+            r#"[["",[{"midPx":"1"}]],["xyz",[{"midPx":"7320.15","prevDayPx":"7345.7","dayNtlVlm":"277746006.8"},{}]]]"#,
+        );
+        let quotes = contexts(&first, &mut markets, 5.0).unwrap().unwrap();
+        let sp = Quote(
+            "xyz:SP500".into(),
+            7320.15,
+            7345.7,
+            0.0,
+            0.0,
+            277_746_006.8,
+            5.0,
+        );
+        assert_eq!(quotes, [sp]);
+        let next = message(r#"[["xyz",[{"midPx":"7321"},{}]]]"#);
+        let quotes = contexts(&next, &mut markets, 6.0).unwrap().unwrap();
+        assert_eq!((quotes[0].1, quotes[0].2), (7321.0, 7345.7));
+        // Un contrat de plus : les noms sont à relire.
+        let longer = message(r#"[["xyz",[{},{},{}]]]"#);
+        assert!(contexts(&longer, &mut markets, 7.0).is_err());
+        let other = r#"{"channel":"subscriptionResponse","data":{}}"#;
+        assert!(contexts(other, &mut markets, 8.0).unwrap().is_none());
+    }
+
+    #[test]
     fn only_what_changed_is_sent_and_nothing_goes_back_in_time() {
         let quote =
             |symbol: &str, last: f64, ms: f64| Quote(symbol.into(), last, 1.0, 1.0, 1.0, 1.0, ms);
@@ -276,5 +452,8 @@ mod tests {
         assert_eq!(live.board(new.rank).quotes, [quote("C", 3.0, 15.0)]);
         assert_eq!(live.board(0).quotes.len(), 3);
         assert!(live.board(live.rank).quotes.is_empty());
+        // Le même cours, relevé plus tard, n'est pas un changement.
+        live.add([quote("A", 2.0, 30.0)]);
+        assert!(live.board(live.rank - 1).quotes.is_empty());
     }
 }

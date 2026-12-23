@@ -5,9 +5,9 @@ import { History } from "../macro/History";
 import { today } from "../macro/math";
 import type { Series } from "../macro/source";
 import type { PanelModule, PanelProps } from "../modules";
-import { inClass, type ClassId, type Row } from "../pairs/assets";
+import { CLASSES, classesOf, inClass, type ClassId, type Row } from "../pairs/assets";
 import { seriesOf } from "../pairs/cells";
-import { ClassPick, PairFrame } from "../pairs/Frame";
+import { ClassPick, PairFrame, VenuePick } from "../pairs/Frame";
 import { shortOf, slashed } from "../pairs/registry";
 import {
   correlation,
@@ -21,6 +21,7 @@ import {
 } from "../pairs/stats";
 import { SymbolPick } from "../pairs/SymbolPick";
 import { useUniverse } from "../pairs/universe";
+import { VENUES, venuesOf, type Venue } from "../pairs/venue";
 import { useWatched } from "../pairs/watched";
 import { SERIES } from "../screens/charts";
 import { matrix, scatter, table, type Cell, type Text } from "../screens/model";
@@ -94,7 +95,7 @@ const COMPARE_NOTE =
 function Compare(props: PanelProps) {
   const desk = useDesk(props, COMPARE, { tab: [0] });
   const { params, change: set, tr } = desk;
-  const universe = useUniverse();
+  const universe = useUniverse(venuesOf(params.pairs));
   const rows = params.pairs.flatMap((s) => universe.rows.find((r) => r.asset.symbol === s) ?? []);
   const known = rows.filter((r): r is Row & { base: Base } => r.base !== null);
   const all = known.map((r) => seriesOf(r.base, r.quote.last));
@@ -193,7 +194,15 @@ function Compare(props: PanelProps) {
   );
 }
 
-const CORR = { tab: 0, kind: "coins", set: "top", days: 90, a: "ETHUSDT", b: "BTCUSDT" };
+const CORR = {
+  tab: 0,
+  venue: "binance",
+  kind: "coins",
+  set: "top",
+  days: 90,
+  a: "ETHUSDT",
+  b: "BTCUSDT",
+};
 const SETS: readonly (readonly [string, Text])[] = [
   ["top", "Les plus échangées|Most traded"],
   ["watch", "Mes listes|My lists"],
@@ -241,13 +250,16 @@ function useMatrix(bases: ReadonlyMap<string, Base>, names: string, days: number
 function Correlations(props: PanelProps) {
   const desk = useDesk(props, CORR, {
     tab: [0],
-    kind: ["all", "coins", "shares", "funds"],
+    venue: VENUES,
+    kind: Object.keys(CLASSES),
     set: SETS.map(([s]) => s),
     days: WINDOWS,
   });
   const { params, change: set, tr } = desk;
-  const universe = useUniverse();
   const watched = useWatched();
+  const universe = useUniverse(
+    params.set === "watch" ? venuesOf([...watched]) : [params.venue as Venue],
+  );
   const rows = universe.rows
     .filter((r) =>
       params.set === "watch"
@@ -286,11 +298,14 @@ function Correlations(props: PanelProps) {
             ))}
           </span>
           {params.set === "top" && (
-            <ClassPick
-              options={["all", "coins", "shares", "funds"]}
-              value={params.kind as ClassId}
-              onChange={(kind) => set({ kind })}
-            />
+            <>
+              <VenuePick value={params.venue} onChange={(venue) => set({ venue, kind: "all" })} />
+              <ClassPick
+                options={classesOf(universe.assets)}
+                value={params.kind as ClassId}
+                onChange={(kind) => set({ kind })}
+              />
+            </>
           )}
           <Windows value={params.days} onChange={(days) => set({ days })} tr={tr} />
         </>
@@ -356,7 +371,7 @@ const REGRESSION = { tab: 0, x: "BTCUSDT", y: "ETHUSDT", days: 180 };
 function Regression(props: PanelProps) {
   const desk = useDesk(props, REGRESSION, { tab: [0], days: WINDOWS });
   const { params, change: set, tr, number } = desk;
-  const universe = useUniverse();
+  const universe = useUniverse(venuesOf([params.x, params.y]));
   const { bases } = universe;
   const [a, b] = [bases.get(params.x), bases.get(params.y)];
   const found = useMemo(() => {

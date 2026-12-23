@@ -12,6 +12,7 @@ use orvane_orderflow::profile::{self, Imbalance};
 use orvane_orderflow::{Anchor, Series, anchor, flow};
 use serde::Deserialize;
 
+use crate::changes::WINDOW_NS;
 use crate::market::Market;
 use crate::marks;
 
@@ -312,10 +313,16 @@ fn sums(m: &Market, s: &Series, code: f64) -> Vec<Option<flow::Sums>> {
 
 /// `[époque, tout, barre…]`, une barre étant `[début, o, h, l, c, achats, ventes,
 /// transactions, VWAP, écart type]`. L'écart type n'existe que pour l'ancre « jour », si toutes les
-/// transactions du jour sont connues.
+/// transactions du jour sont connues. Deux s'ajoute à « tout » quand un VWAP est estimé. Sans
+/// partage entre achats et ventes, le volume entier est dans « achats » et « ventes » est inconnu.
 fn graph(out: &mut Vec<f64>, m: &Market, s: &Series, epoch: f64, from: f64, code: f64) {
     let first = new_bars(out, m, s, epoch, from);
     let sums = sums(m, s, code);
+    if sums.iter().flatten().any(|s| !s.valued)
+        && let Some(all) = out.last_mut()
+    {
+        *all += 2.0;
+    }
     let spreads = if code == 1.0 {
         deviations(m, s, first)
     } else {
@@ -330,9 +337,10 @@ fn graph(out: &mut Vec<f64>, m: &Market, s: &Series, epoch: f64, from: f64, code
             b.high.0 as f64,
             b.low.0 as f64,
             b.close.0 as f64,
-            b.buy.0 as f64,
-            b.sell.0 as f64,
-            b.trades as f64,
+            // Sans partage entre achats et ventes, le volume entier, puis « inconnu ».
+            if b.split { b.buy.0 } else { b.volume() } as f64,
+            number(b.split.then_some(b.sell.0 as f64)),
+            number(b.split.then_some(b.trades as f64)),
             number(vwap),
             number(spread),
         ]);
@@ -374,7 +382,8 @@ fn cvd(out: &mut Vec<f64>, m: &Market, s: &Series, epoch: f64, from: f64, code: 
     };
     let mut paths = m.flow.paths(s.interval(), start).into_iter().peekable();
     for (i, b) in s.bars().iter().enumerate().skip(first) {
-        let total = sums.get(i).copied().flatten().map(|t| t.delta as f64);
+        let total = sums.get(i).copied().flatten();
+        let total = total.and_then(|t| t.delta()).map(|d| d as f64);
         while paths.next_if(|p| p.start_ns < b.start_ns).is_some() {}
         let path = paths.next_if(|p| p.start_ns == b.start_ns && p.complete);
         out.extend([
@@ -383,7 +392,7 @@ fn cvd(out: &mut Vec<f64>, m: &Market, s: &Series, epoch: f64, from: f64, code: 
             b.high.0 as f64,
             b.low.0 as f64,
             b.close.0 as f64,
-            b.delta() as f64,
+            number(b.split.then(|| b.delta() as f64)),
             number(total),
             number(path.map(|p| p.delta_low as f64)),
             number(path.map(|p| p.delta_high as f64)),
@@ -488,7 +497,7 @@ fn footprint(out: &mut Vec<f64>, m: &Market, view: &View) -> Option<()> {
             b.close as f64,
             b.delta_low as f64,
             b.delta_high as f64,
-            number(cvd.map(|t| t.delta as f64)),
+            number(cvd.and_then(|t| t.delta()).map(|d| d as f64)),
             ms(b.first_ts),
             ms(b.last_ts),
             a.poc as f64,
@@ -590,7 +599,7 @@ fn volume_profile(
             volume: i128::from(whole.buy() + whole.sell()),
             notional: whole.notional,
             squares: whole.squares,
-            delta: 0,
+            ..flow::Sums::default()
         };
         (whole.cells, group, whole.complete, totals)
     } else {
@@ -722,7 +731,7 @@ fn heat(out: &mut Vec<f64>, m: &Market, view: &View) -> Option<()> {
     let step_ns = (*step).clamp(1, 86_400) * FINE;
     let columns = h.columns(step_ns, ns(*from), ns(*to), MAX_COLUMNS);
     let since = |step| number(h.since_ns(step).map(ms));
-    let changes = m.changes.len() as f64 / (crate::market::CHANGES_NS / 1_000_000_000) as f64;
+    let changes = m.changes.count() as f64 / (WINDOW_NS / 1_000_000_000) as f64;
     let best = |l: Option<orvane_core::Level>| number(l.map(|l| l.price.0 as f64));
     out.extend([
         bin as f64,
@@ -834,12 +843,13 @@ fn dom(out: &mut Vec<f64>, m: &Market, rows: usize, group: i64, top: Option<f64>
         add(floor(Price(c.price)), 3, c.sell);
     }
     let ask = ask.unwrap_or(Price(i64::MAX));
-    for c in &m.changes {
-        let row = if c.price < ask {
-            floor(c.price)
+    for (price, added, removed) in m.changes.iter() {
+        let row = if price < ask {
+            floor(price)
         } else {
-            ceil(c.price)
+            ceil(price)
         };
-        add(row, if c.delta > 0 { 4 } else { 5 }, c.delta.abs());
+        add(row, 4, added);
+        add(row, 5, removed);
     }
 }

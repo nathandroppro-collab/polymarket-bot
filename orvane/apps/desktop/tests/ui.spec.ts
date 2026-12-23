@@ -107,7 +107,10 @@ test("espaces : créer, dupliquer, renommer, supprimer, isoler les dispositions"
   page,
 }) => {
   const nav = page.locator("nav button");
-  const ready = ["Marchés", "Order flow", "Options", "Économie", "Devises"];
+  const ready = [
+    ...["Marchés", "Order flow", "Options", "Économie"],
+    ...["Devises", "Perpétuels", "Matières premières"],
+  ];
   await command(page, "ESPACE Or matin");
   await expect(nav).toHaveText(["Principal", ...ready, "Or matin"]);
   await tab(page, "Aide").click();

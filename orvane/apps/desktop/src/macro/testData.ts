@@ -2,7 +2,9 @@
  * Statistiques fabriquées pour tester l'interface, avec « ?donnees-de-test » dans l'adresse.
  * L'écran porte en permanence le bandeau « DONNÉES DE TEST ».
  */
+import { curves, depths, derivatives, predicted, spots } from "../derivs/testData";
 import { contents as fabricated } from "../pairs/testData";
+import { venueOf } from "../pairs/venue";
 import { DAY_MS, shift, today } from "./math";
 import type { Auction, Contents, Page, Query, Question, Series } from "./source";
 
@@ -276,9 +278,27 @@ function answer(q: Query): Partial<Contents> {
         ),
       );
     case "pairs":
-    case "tracks":
     case "coins":
       return { [q.kind]: fabricated[q.kind] };
+    case "tracks":
+      return { tracks: fabricated.tracks.filter((t) => venueOf(t.key) === q.venue) };
+    case "contracts":
+      return { contracts: fabricated.contracts.filter((c) => venueOf(c.symbol) === q.venue) };
+    case "derivatives":
+      return { derivatives: derivatives(q.venue) };
+    case "predicted":
+      return { predicted };
+    case "interest":
+    case "ratio":
+    case "fundings":
+    case "flows":
+    case "basis":
+    case "premium":
+      return { curves: curves(q) };
+    case "spots":
+      return { spots };
+    case "depths":
+      return { depths: depths(q.coin) };
     case "closes": {
       const days = Array.from({ length: 2600 }, (_, i) => end - 2599 + i);
       return list([

@@ -3,6 +3,7 @@
 //! L'interface demande une image d'état quand elle est prête à dessiner. Les
 //! calculs voient donc tous les événements, et l'affichage n'en accumule aucun.
 
+mod changes;
 mod extra;
 mod frame;
 mod market;
@@ -19,9 +20,12 @@ use std::time::Duration;
 
 use crossbeam_channel::{Receiver, RecvTimeoutError, bounded};
 pub use orvane_connectors::deribit::{Answer, Query};
+pub use orvane_connectors::liquidations::Liquidated;
 pub use orvane_connectors::official::{Page, Query as StatisticsQuery};
-pub use orvane_connectors::quotes::Board;
-use orvane_connectors::{binance, deribit::Deribit, official::Official, quotes::Quotes};
+pub use orvane_connectors::quotes::{Board, Venue};
+use orvane_connectors::{
+    binance, deribit::Deribit, liquidations::Liquidations, official::Official, quotes::Quotes,
+};
 use orvane_core::{ConnectionState, Event, Instrument, InstrumentId, Source, Stream, now_ns};
 use serde::Serialize;
 use tokio::sync::mpsc;
@@ -64,6 +68,8 @@ pub struct MarketStatus {
     book_synced: bool,
     book_sequence: f64,
     book_levels: usize,
+    /// Loin du meilleur prix, la bourse réunit les ordres par groupes de tant de ticks.
+    coarse: i64,
     /// Écrit sur le disque ; les paires ouvertes à la demande ne le sont pas.
     recorded: bool,
 }
@@ -282,6 +288,7 @@ pub struct Engine {
     options: Deribit,
     official: Official,
     quotes: Quotes,
+    liquidations: Liquidations,
     extras: Extras,
 }
 
@@ -294,19 +301,22 @@ impl Engine {
             .enable_all()
             .build()?;
         // Ce fil s'arrête seul quand le moteur ne lit plus.
-        std::thread::Builder::new().name("binance".into()).spawn(
-            move || match binance::client() {
+        std::thread::Builder::new()
+            .name("binance".into())
+            .spawn(move || match orvane_connectors::client() {
                 Ok(http) => runtime.block_on(binance::run(http, &SYMBOLS, tx, wanted)),
                 Err(e) => {
                     let reason = e.to_string();
                     let state = ConnectionState::Interrupted { reason };
                     let _ = tx.send(Event::Connection(Source::BinanceSpot, state));
                 }
-            },
-        )?;
+            })?;
+        let liquidations = Liquidations::open(&root.with_file_name("liquidations"));
+        listen(liquidations.clone())?;
         let engine = Self::run(events, resync, root, config)?;
         Ok(Self {
             extras: Extras::new(true),
+            liquidations,
             ..engine
         })
     }
@@ -345,6 +355,7 @@ impl Engine {
             options: Deribit::default(),
             official,
             quotes: Quotes::default(),
+            liquidations: Liquidations::default(),
             extras: Extras::default(),
         })
     }
@@ -363,10 +374,15 @@ impl Engine {
         self.official.ask(query, known).await
     }
 
-    /// Cours de toutes les paires changés depuis `after` ; 0 : tous. Le flux s'ouvre à la
-    /// première demande et se ferme quand plus aucun écran ne le lit.
-    pub async fn quotes(&self, after: u64) -> Board {
-        self.quotes.ask(after)
+    /// Cours d'une plateforme changés depuis `after` ; 0 : tous. La lecture commence à la
+    /// première demande et s'arrête quand plus aucun écran n'en veut.
+    pub async fn quotes(&self, venue: Venue, after: u64) -> Board {
+        self.quotes.ask(venue, after)
+    }
+
+    /// Liquidations notées après `rank` ; 0 : toutes celles des derniers jours.
+    pub async fn liquidations(&self, rank: u64) -> Liquidated {
+        self.liquidations.ask(rank)
     }
 
     /// Voir [`frame`] pour le format. Une paire inconnue est ouverte à cette occasion.
@@ -452,9 +468,24 @@ impl Engine {
     }
 }
 
+/// Note les liquidations tant qu'Orvane est ouvert : leur source n'en donne pas le passé.
+fn listen(liquidations: Liquidations) -> std::io::Result<()> {
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()?;
+    std::thread::Builder::new()
+        .name("liquidations".into())
+        .spawn(move || runtime.block_on(liquidations.run()))?;
+    Ok(())
+}
+
 fn market_status(m: &Market, recorded: bool) -> MarketStatus {
     let Instrument {
-        symbol, price, qty, ..
+        symbol,
+        price,
+        qty,
+        coarse,
+        ..
     } = &m.instrument;
     MarketStatus {
         symbol: symbol.clone(),
@@ -468,6 +499,7 @@ fn market_status(m: &Market, recorded: bool) -> MarketStatus {
             .book
             .as_ref()
             .map_or(0, |b| b.bids().count() + b.asks().count()),
+        coarse: *coarse,
         recorded,
     }
 }
@@ -591,6 +623,7 @@ mod tests {
             symbol: "BTCUSDT".into(),
             price: Scale::from_step("0.01").unwrap(),
             qty: Scale::from_step("0.001").unwrap(),
+            coarse: 1,
         }])
     }
     fn live() -> Event {
@@ -778,7 +811,9 @@ mod tests {
             close: Price(11),
             buy: Qty(3),
             sell: Qty(1),
+            split: true,
             notional: 44,
+            valued: true,
             trades: 1,
         };
         let mut s = state(&[
@@ -813,6 +848,103 @@ mod tests {
         let (_, new) = view(&mut s, tape(2.0));
         assert_eq!(new, [3.0, 60_000.0, 14.0, 1.0, 1.0]);
         assert!(view(&mut s, tape(3.0)).1.is_empty());
+    }
+
+    /// Un contrat d'OKX : carnet limité aux meilleurs niveaux, barres sans numéro.
+    fn contract() -> Event {
+        let Event::Instruments(mut list) = instruments() else {
+            unreachable!()
+        };
+        list[0].source = Source::OkxSwap;
+        Event::Instruments(list)
+    }
+
+    #[test]
+    fn a_short_book_follows_the_price() {
+        let mut s = state(&[
+            contract(),
+            live(),
+            snapshot(1, &[(100, 5), (90, 1)], &[(101, 7), (110, 1)]),
+        ]);
+        let book = |s: &mut State| {
+            let (_, v) = view(s, dom(24, 1, Some(113.0)));
+            // Première colonne : achats ; deuxième : ventes. `None` : prix hors du carnet connu.
+            let row = |p: i64, side: usize| v[7 + (113 - p) as usize * 6 + side];
+            [90, 95, 110, 112].map(|p| {
+                let q = row(p, usize::from(p > 101));
+                (!q.is_nan()).then_some(q)
+            })
+        };
+        assert_eq!(book(&mut s), [Some(1.0), Some(0.0), Some(1.0), None]);
+        // Le prix monte : la bourse oublie l'achat à 90 et donne une vente plus haute.
+        let slid = Event::BookDelta(BookDelta {
+            meta: meta(2, 9),
+            first_sequence: 2,
+            bids: levels(&[(90, 0), (95, 2)]),
+            asks: levels(&[(112, 4)]),
+        });
+        assert_eq!(s.on_event(&slid), None, "rien à redemander");
+        assert_eq!(book(&mut s), [None, Some(2.0), Some(1.0), Some(4.0)]);
+    }
+
+    #[test]
+    fn an_unknown_split_and_an_estimated_vwap_are_said() {
+        let bar = |start_ns: i64| {
+            Bar {
+                meta: meta(0, start_ns),
+                interval: Interval::M1,
+                start_ns,
+                open: Price(10),
+                high: Price(12),
+                low: Price(9),
+                close: Price(11),
+                buy: Qty(0),
+                sell: Qty(0),
+                split: false,
+                notional: 107,
+                valued: false,
+                trades: 0,
+            }
+            .unsplit(10)
+        };
+        let mut s = state(&[contract(), live(), Event::Bar(bar(0))]);
+        let symbol = || "BTCUSDT".to_owned();
+        let graph = View::Graph {
+            symbol: symbol(),
+            interval: "1m".into(),
+            epoch: -1.0,
+            from: 0.0,
+            anchor: 1.0,
+        };
+        let (_, g) = view(&mut s, graph);
+        // « Tout », plus deux : le VWAP vient du volume et du prix moyen de la barre.
+        assert_eq!((g[1], g[7], g[10]), (3.0, 10.0, 10.7));
+        assert!(g[8].is_nan() && g[9].is_nan(), "ni ventes, ni nombre");
+        let cvd = View::Cvd {
+            symbol: symbol(),
+            interval: "1m".into(),
+            epoch: -1.0,
+            from: 0.0,
+            anchor: 1.0,
+        };
+        let (_, c) = view(&mut s, cvd);
+        assert!(c[7].is_nan() && c[8].is_nan(), "aucun delta inventé");
+        // Toutes les transactions de la minute suivante sont connues : elle est partagée.
+        let minute = Interval::M1.nanos();
+        for e in [
+            trade(1, minute - 1, 11, 1, Aggressor::Buy),
+            trade(2, minute, 11, 6, Aggressor::Buy),
+            trade(3, minute + 1, 10, 4, Aggressor::Sell),
+            Event::Bar(bar(minute)),
+        ] {
+            s.on_event(&e);
+        }
+        let bars = s.markets[0].series[0].bars();
+        assert_eq!((bars[1].buy.0, bars[1].sell.0), (6, 4));
+        assert_eq!(
+            (bars[1].notional, bars[1].split, bars[1].valued),
+            (106, true, true)
+        );
     }
 
     #[test]
@@ -892,7 +1024,9 @@ mod tests {
             close: Price(high),
             buy: Qty(4),
             sell: Qty(0),
+            split: true,
             notional: 4 * low,
+            valued: true,
             trades: 1,
         };
         // Le jour 4 est le lundi 5 janvier 1970 ; aujourd'hui est le jeudi, jour 14.

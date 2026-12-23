@@ -82,6 +82,25 @@ try {
     await share.filter({ hasText: "LIVE" }).waitFor({ timeout: 30_000 });
     console.log("à la demande :", await share.textContent());
     await page.keyboard.press("Control+w");
+    // Un contrat perpétuel de chaque autre bourse, par son nom courant.
+    for (const [line, venue] of [
+      ["OR GRAPH 5m", "OKX"],
+      ["SP500 GRAPH 5m", "Hyperliquid"],
+    ]) {
+      await page.keyboard.press("Control+k");
+      await page.locator(".command input").fill(line);
+      await page.keyboard.press("Enter");
+      const contract = page.locator("[data-panel=GRAPH] .quality").filter({ hasText: venue });
+      await contract.filter({ hasText: "LIVE" }).waitFor({ timeout: 30_000 });
+      console.log(`${line} :`, await contract.textContent());
+      await page.keyboard.press("Control+w");
+    }
+    await page.keyboard.press("Control+k");
+    await page.locator(".command input").fill("LIQUID");
+    await page.keyboard.press("Enter");
+    const liquid = page.locator("[data-panel=LIQUID] .quality");
+    await liquid.filter({ hasText: "LIVE" }).waitFor({ timeout: 30_000 });
+    await page.keyboard.press("Control+w");
     // Toutes les paires à la fois.
     await page.keyboard.press("Control+k");
     await page.locator(".command input").fill("LISTE");
@@ -122,6 +141,11 @@ try {
       DISCOURS: "Fed, discours",
       PREVISIONS: "Polymarket",
       SAISON: "Binance, clôtures",
+      CRYPTO: "OKX, statistiques",
+      BASE: "Deribit",
+      ARBITRAGE: "Coinbase",
+      AGREGE: "Kraken",
+      ENERGIE: "CFTC",
     };
     for (const [code, source] of Object.entries(asked)) {
       await page.keyboard.press("Control+k");

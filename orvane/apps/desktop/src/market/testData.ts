@@ -32,7 +32,7 @@ const opened = new Map<string, { base: number; tick: number; step: number }>([
 ]);
 function open(symbol: string): boolean {
   if (opened.has(symbol)) return true;
-  const pair = contents.pairs.find((p) => p.symbol === symbol);
+  const pair = [...contents.pairs, ...contents.contracts].find((p) => p.symbol === symbol);
   const close = contents.tracks.find((t) => t.key === symbol)?.closes.at(-1);
   if (!pair || !close) return false;
   opened.set(symbol, { base: Math.round(close / pair.tick), tick: pair.tick, step: pair.step });
@@ -395,6 +395,7 @@ export function status(): MarketStatus {
       bookSynced: true,
       bookSequence: tick(),
       bookLevels: 120,
+      coarse: 1,
     })),
     queue: 0,
     queueMax: 0,

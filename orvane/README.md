@@ -2,7 +2,7 @@
 
 Terminal de marché de bureau, mono-utilisateur. Le cahier des charges est dans [SPEC.md](SPEC.md), l'état réel dans [PROGRESS.md](PROGRESS.md), la suite dans [ROADMAP.md](ROADMAP.md).
 
-La version actuelle montre l'interface complète. Les données réelles couvrent, en direct, toutes les paires au comptant de Binance (cryptomonnaies, or, et jetons de 128 actions et fonds) et les options de Deribit sur Bitcoin et Ether ; et l'économie : taux, inflation, emploi, devises, positions, liquidité, dette et agenda (statistiques officielles). Les autres écrans attendent leur source et l'annoncent. Les données sont publiques et gratuites, sans clé ni compte. **Aucun ordre ne peut être passé.**
+La version actuelle montre l'interface complète. Les données réelles couvrent, en direct, toutes les paires au comptant de Binance (cryptomonnaies, or, et jetons de 128 actions et fonds), près de 900 contrats perpétuels d'OKX et d'Hyperliquid (cryptomonnaies, or, pétrole, indices, actions, devises) et les options de Deribit sur Bitcoin et Ether ; et l'économie : taux, inflation, emploi, devises, positions, liquidité, dette et agenda (statistiques officielles). Les autres écrans attendent leur source et l'annoncent. Les données sont publiques et gratuites, sans clé ni compte. **Aucun ordre ne peut être passé.**
 
 ## Utiliser
 
@@ -11,6 +11,7 @@ Choisis une fonction dans le menu de gauche ou sur le globe, tape une commande n
 | Commande                  | Effet                                                               |
 | ------------------------- | ------------------------------------------------------------------- |
 | `BTC GRAPH 5m`, `NVDA 1h` | Graphique d'une paire et d'une période (1m, 5m, 15m, 1h, 4h, 1d)    |
+| `OR FLOW`, `SP500 HEAT`   | Order flow de l'or, du S&P 500, du pétrole (`WTI`), de l'euro…      |
 | `LISTE`, `ACTIFS`         | Listes de surveillance, plus fortes variations                      |
 | `CARTE`, `MONDE`          | Carte du marché, vue d'ensemble : fonds, cryptos, or, devises, taux |
 | `SCAN`, `INFO`            | Recherche par règles, fiche complète d'une paire                    |
@@ -23,6 +24,10 @@ Choisis une fonction dans le menu de gauche ou sur le globe, tape une commande n
 | `BTC SIGFLUX`             | Liste des signaux d'order flow                                      |
 | `OPTIONS`, `VOL`, `GEX`   | Chaîne d'options, volatilité implicite, exposition au gamma         |
 | `FLUX`                    | Transactions d'options, stratégies reconnues                        |
+| `CRYPTO`, `BASE`          | Positions ouvertes, financement, futures datés                      |
+| `LIQUID`                  | Liquidations d'OKX, notées en direct                                |
+| `ARBITRAGE`, `AGREGE`     | Écarts et flux entre plateformes                                    |
+| `METAUX`, `ENERGIE`       | Or, argent, pétrole, gaz ; `MATIERES` pour l'ensemble               |
 | `GLOBE`                   | Pays, bourses ouvertes, onze données à afficher sur la carte        |
 | `PAYS Japon`              | Fiche d'un pays ; `INFLATION Japon` fait de même                    |
 | `BANQUES`, `PROBAS`       | Banques centrales, probabilités de leurs prochaines décisions       |
@@ -40,11 +45,11 @@ Choisis une fonction dans le menu de gauche ou sur le globe, tape une commande n
 | `REGLAGES`                | Langue, thème, palette pour daltoniens, enregistrement et sa limite |
 | `AIDE`                    | Toutes les commandes et tous les raccourcis                         |
 
-La barre du haut propose six pages : Principal, Marchés, Order flow, Options, Économie et Devises. Chacune se modifie ou se supprime ; `ESPACES` en crée d'autres, vides ou à partir d'un modèle.
+La barre du haut propose huit pages : Principal, Marchés, Order flow, Options, Économie, Devises, Perpétuels et Matières premières. Chacune se modifie ou se supprime ; `ESPACES` en crée d'autres, vides ou à partir d'un modèle.
 
 Dans un panneau de marché, le nom de la paire ouvre la recherche : un code ou un nom suffit (`SOL`, `or`, `NVIDIA`). Dans `LISTE`, `ACTIFS`, `CARTE` et `SCAN`, un clic montre la paire dans les panneaux du groupe choisi. Bitcoin et Ether sont enregistrés en continu ; la heatmap d'une autre paire commence quand son panneau s'ouvre.
 
-Les actions sont des jetons de Binance (« bStocks ») : ils suivent leur titre jour et nuit, mais leurs volumes et leur carnet sont ceux du jeton.
+Les actions sont des jetons de Binance (« bStocks ») ou des contrats perpétuels d'OKX et d'Hyperliquid. Comme les contrats d'or, d'indices ou de pétrole, ils suivent le marché officiel jour et nuit, mais leurs volumes et leur carnet sont ceux de la plateforme ([décision 0013](docs/decisions/0013-plusieurs-plateformes.md)).
 
 Les panneaux d'un même groupe de couleur changent de symbole ensemble. L'interface annonce toujours la qualité de la donnée, sa source et son heure ; sans connexion, elle affiche « Source non connectée » ou `INTERROMPU`.
 
@@ -95,14 +100,15 @@ Sous Linux sans écran : `apps/desktop/e2e/linux.sh`.
 
 ## Où sont les données
 
-Les espaces de travail et les réglages sont dans `orvane.db`, dans le dossier de données de l'application. Le marché est enregistré en Parquet dans le sous-dossier `marche`, avec une limite de 50 Go par défaut. Les statistiques officielles déjà lues sont dans `officiel`. La commande `DIAG` affiche le chemin exact. La variable `ORVANE_DATA_DIR` permet d'en choisir un autre.
+Les espaces de travail et les réglages sont dans `orvane.db`, dans le dossier de données de l'application. Le marché est enregistré en Parquet dans le sous-dossier `marche`, avec une limite de 50 Go par défaut. Les statistiques officielles déjà lues sont dans `officiel`, les liquidations notées dans `liquidations`. La commande `DIAG` affiche le chemin exact. La variable `ORVANE_DATA_DIR` permet d'en choisir un autre.
 
 ## Mesurer
 
 - `cargo run --release -p orvane-recorder --example soak -- <minutes> <dossier>` compare le carnet et les barres à ceux de la bourse.
 - `cargo run --release -p orvane-engine --example throughput -- <dossier vide>` mesure le débit du moteur sur des événements fabriqués.
 - `cargo run --release -p orvane-recorder --example repeat -- <sortie> <dossier>...` prépare 24 heures de carnet en répétant de vrais enregistrements, pour mesurer la heatmap.
-- `cargo run --release -p orvane-connectors --example options` contrôle les options réelles de Deribit ; `--example official`, les statistiques officielles.
+- `cargo run --release -p orvane-connectors --example options` contrôle les options réelles de Deribit ; `--example official`, les statistiques officielles ; `--example venues -- BTC`, les autres plateformes.
+- `cargo run --release -p orvane-engine --example contracts -- 60 XAU-USDT-SWAP xyz:SP500` suit des contrats perpétuels pendant une minute.
 - `node apps/desktop/e2e/endurance.mjs <programme> <minutes> <dossier>` relève les mesures de l'application installée (Linux).
 - L'adresse `?donnees-de-test`, dans un navigateur seulement, affiche des données fabriquées sous un bandeau permanent « DONNÉES DE TEST ».
 

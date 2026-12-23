@@ -40,18 +40,35 @@ pub struct Instrument {
     pub symbol: String,
     pub price: Scale,
     pub qty: Scale,
+    /// Loin du meilleur prix, la bourse réunit les ordres par groupes de tant de ticks.
+    pub coarse: i64,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Source {
     BinanceSpot,
+    OkxSwap,
+    HyperliquidPerp,
 }
 
 impl Source {
     pub const fn code(self) -> &'static str {
         match self {
             Self::BinanceSpot => "binance-spot",
+            Self::OkxSwap => "okx-swap",
+            Self::HyperliquidPerp => "hyperliquid-perp",
         }
+    }
+
+    /// La bourse dit quelle est la dernière transaction de chaque barre qu'elle envoie.
+    pub const fn numbers_bars(self) -> bool {
+        matches!(self, Self::BinanceSpot)
+    }
+
+    /// La bourse ne suit que ses meilleurs niveaux : la partie connue du carnet se déplace
+    /// avec le prix.
+    pub const fn slides(self) -> bool {
+        matches!(self, Self::OkxSwap | Self::HyperliquidPerp)
     }
 }
 
@@ -135,8 +152,14 @@ pub struct Bar {
     pub close: Price,
     pub buy: Qty,
     pub sell: Qty,
+    /// Achats et ventes agressifs sont vraiment distingués ; sinon, le volume est coupé en
+    /// deux moitiés sans signification.
+    pub split: bool,
     /// Σ prix × quantité, en ticks × pas de quantité : sert au VWAP.
     pub notional: i64,
+    /// `notional` vient de la bourse ou des transactions ; sinon, il est estimé au cours moyen
+    /// de la barre.
+    pub valued: bool,
     pub trades: u64,
 }
 
@@ -146,6 +169,16 @@ impl Bar {
     }
     pub const fn volume(&self) -> i64 {
         self.buy.0 + self.sell.0
+    }
+    /// Volume dont le partage entre achats et ventes est inconnu.
+    #[must_use]
+    pub const fn unsplit(self, volume: i64) -> Self {
+        Self {
+            buy: Qty(volume - volume / 2),
+            sell: Qty(volume / 2),
+            split: false,
+            ..self
+        }
     }
 }
 

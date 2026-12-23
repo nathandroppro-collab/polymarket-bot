@@ -5,7 +5,7 @@ import { gap, gaps, pace, paces } from "./labor";
 import { netLiquidity, scale } from "./liquidity";
 import { change, combine, extend, growth, realRate } from "./math";
 import { MEASURES, YEARLY, type Measure } from "./measures";
-import { ORIGINS, type Query, type Series, type Source } from "./source";
+import { originOf, type Query, type Series, type Source } from "./source";
 
 /** Familles d'indicateurs, dans l'ordre de l'écran. */
 export const FAMILIES = {
@@ -269,7 +269,7 @@ export function counterpart(id: string, code: string): Indicator | undefined {
 }
 /** Organismes dont il vient : « BRI, inflation + BLS ». */
 export const origin = (i: Indicator, language: "fr" | "en") =>
-  i.queries.map((q) => tr(ORIGINS[q.kind][0], language)).join(" + ");
+  i.queries.map((q) => tr(originOf(q)[0], language)).join(" + ");
 
 /** Variation sur `months` mois : en % pour un niveau, en points sinon. */
 export function moved(i: Indicator, s: Series | undefined, months: number): number | null {

@@ -2,6 +2,7 @@ import { useMemo, useSyncExternalStore } from "react";
 import { backend } from "../backend";
 import type { Text } from "../screens/model";
 import type { Track } from "../pairs/stats";
+import { VENUE_NAMES, type Venue } from "../pairs/venue";
 
 /** `days` : jours depuis 1970, fin de période. Voir `crates/connectors/src/official.rs`. */
 export interface Series {
@@ -96,6 +97,69 @@ export interface Coins {
   ether: number | null;
   list: Coin[];
 }
+/** Règles d'un contrat perpétuel d'OKX ou d'Hyperliquid. */
+export interface Contract {
+  symbol: string;
+  base: string;
+  quote: string;
+  /** Cryptomonnaie, titre ou matière première, si la plateforme le dit. */
+  group: "coin" | "share" | "goods" | null;
+  tick: number;
+  /** Plus petite quantité, en sous-jacent. */
+  step: number;
+  lever: number | null;
+  /** Première cotation, en ms. */
+  listed: number | null;
+}
+/** État d'un contrat ; montants en dollars. */
+export interface Derivative {
+  symbol: string;
+  base: string;
+  /** Échéance en ms ; `null` : contrat perpétuel. */
+  expires: number | null;
+  mark: number | null;
+  index: number | null;
+  interest: number | null;
+  volume: number | null;
+  /** Payé par les acheteurs aux vendeurs pour `hours` heures. */
+  funding: number | null;
+  hours: number;
+  next: number | null;
+}
+/** Série datée à la milliseconde. */
+export interface Curve {
+  key: string;
+  ms: number[];
+  values: number[];
+}
+/** Meilleurs prix d'une paire au comptant. */
+export interface Spot {
+  venue: SpotVenue;
+  base: string;
+  quote: "USD" | "USDT";
+  bid: number;
+  ask: number;
+  /** Quantité échangée en 24 heures. */
+  volume: number | null;
+}
+/** Carnet au comptant : montants à moins de 0,1, 0,5, 1 et 2 % du milieu. */
+export interface Depth {
+  venue: SpotVenue;
+  bid: number;
+  ask: number;
+  bids: (number | null)[];
+  asks: (number | null)[];
+}
+export const SPOT_VENUES = ["binance", "okx", "coinbase", "kraken"] as const;
+export type SpotVenue = (typeof SPOT_VENUES)[number];
+/** Financement prévu chez une plateforme qu'Orvane ne lit pas. */
+export interface Predicted {
+  base: string;
+  venue: string;
+  funding: number;
+  hours: number;
+  next: number | null;
+}
 export interface Contents {
   series: Series[];
   auctions: Auction[];
@@ -105,6 +169,12 @@ export interface Contents {
   pairs: Pair[];
   tracks: Track[];
   coins: Coins;
+  contracts: Contract[];
+  derivatives: Derivative[];
+  predicted: Predicted[];
+  curves: Curve[];
+  spots: Spot[];
+  depths: Depth[];
 }
 export interface Page {
   /** 0 : rien n'a encore été reçu. */
@@ -137,18 +207,29 @@ type Whole =
   | "news"
   | "labor"
   | "pairs"
-  | "tracks"
-  | "coins";
+  | "coins"
+  | "predicted"
+  | "spots"
+  | "premium";
+/** Demandes sur une cryptomonnaie. */
+type OfCoin = "interest" | "ratio" | "fundings" | "flows" | "basis" | "depths";
+/** Bourses de contrats à terme. */
+export const PLACES = ["okx", "hyperliquid", "kraken", "deribit"] as const;
+export type Place = (typeof PLACES)[number];
 export type Query =
   | { kind: Whole }
   | { kind: "curve"; year: number; real: boolean }
   | { kind: "world"; indicator: string }
   | { kind: "closes"; symbol: string }
+  | { kind: "tracks"; venue: Venue }
+  | { kind: "contracts"; venue: "okx" | "hyperliquid" }
+  | { kind: "derivatives"; venue: Place }
+  | { kind: OfCoin; coin: string }
   | { kind: "questions"; topic: Topic };
 type Kind = Query["kind"];
 
 /** Organisme, et retard habituel de ce qu'il publie. */
-export const ORIGINS: Record<Kind, readonly [Text, "endOfDay" | "delayed"]> = {
+const ORIGINS: Record<Kind, readonly [Text, "live" | "endOfDay" | "delayed"]> = {
   yields: ["Fed H.15", "endOfDay"],
   curve: ["Trésor américain|US Treasury", "endOfDay"],
   currencies: ["Fed H.10", "endOfDay"],
@@ -171,10 +252,44 @@ export const ORIGINS: Record<Kind, readonly [Text, "endOfDay" | "delayed"]> = {
   closes: ["Binance, clôtures|Binance, closes", "endOfDay"],
   questions: ["Polymarket", "delayed"],
   pairs: ["Binance, règles|Binance, rules", "delayed"],
-  tracks: ["Binance, clôtures|Binance, closes", "endOfDay"],
+  tracks: ["Clôtures|Closes", "endOfDay"],
+  interest: ["OKX, statistiques|OKX, statistics", "delayed"],
+  ratio: ["OKX, statistiques|OKX, statistics", "delayed"],
+  fundings: ["OKX, Hyperliquid, Deribit, Kraken", "delayed"],
+  flows: ["Binance, OKX", "delayed"],
+  basis: ["OKX, clôtures|OKX, closes", "delayed"],
+  spots: ["Binance, OKX, Coinbase, Kraken", "live"],
+  depths: ["Binance, OKX, Coinbase, Kraken", "live"],
+  premium: ["Coinbase, Binance", "delayed"],
+  contracts: ["Contrats|Contracts", "delayed"],
+  derivatives: ["Contrats|Contracts", "live"],
+  predicted: [
+    "Financement prévu, relayé par Hyperliquid|Predicted funding, relayed by Hyperliquid",
+    "delayed",
+  ],
   // La mention est demandée par ses conditions.
   coins: ["Powered by CoinGecko", "delayed"],
 };
+
+export const PLACE_NAMES: Record<Place, string> = {
+  okx: "OKX",
+  hyperliquid: "Hyperliquid",
+  kraken: "Kraken Futures",
+  deribit: "Deribit",
+};
+export function originOf(query: Query): readonly [Text, "live" | "endOfDay" | "delayed"] {
+  const [text, quality] = ORIGINS[query.kind];
+  switch (query.kind) {
+    case "tracks":
+      return [`${VENUE_NAMES[query.venue]}, clôtures|${VENUE_NAMES[query.venue]}, closes`, quality];
+    case "contracts":
+      return [`${VENUE_NAMES[query.venue]}, règles|${VENUE_NAMES[query.venue]}, rules`, quality];
+    case "derivatives":
+      return [PLACE_NAMES[query.venue], quality];
+    default:
+      return [text, quality];
+  }
+}
 
 export interface Source extends Omit<Page, "data"> {
   query: Query;
@@ -187,6 +302,13 @@ export interface Source extends Omit<Page, "data"> {
 const PENDING_MS = 2000;
 const RETRY_MS = 30_000;
 const EVERY_MS = 300_000;
+const PERIODS: Partial<Record<Kind, number>> = {
+  questions: 60_000,
+  derivatives: 30_000,
+  spots: 10_000,
+  depths: 30_000,
+  flows: 120_000,
+};
 
 /** Une source partagée par tous les panneaux, demandée tant qu'un seul l'affiche. */
 class Feed {
@@ -218,7 +340,7 @@ class Feed {
       if (page) {
         this.keep(page);
         if (page.pending) wait = PENDING_MS;
-        else if (!page.error) wait = this.value.query.kind === "questions" ? 60_000 : EVERY_MS;
+        else if (!page.error) wait = PERIODS[this.value.query.kind] ?? EVERY_MS;
       }
     } catch (e) {
       this.value = { ...this.value, error: e instanceof Error ? e.message : String(e) };

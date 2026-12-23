@@ -35,14 +35,79 @@ const ASKED: Asked[] = [
     terms: { fr: "Sans clé ; usage personnel", en: "No key; personal use" },
   },
   {
-    source: { fr: "Binance, clôtures quotidiennes", en: "Binance, daily closes" },
+    source: { fr: "Binance, toutes les paires", en: "Binance, every pair" },
     gives: {
-      fr: "Clôtures de vingt paires en USDT depuis leur cotation",
-      en: "Closes of twenty USDT pairs since listing",
+      fr: "Cours de toutes les paires au comptant, deux ans de clôtures, secteurs ; achats et ventes par heure",
+      en: "Prices of every spot pair, two years of closes, sectors; buys and sells by hour",
     },
-    screens: "SAISON",
-    rhythm: { fr: "Chaque jour, à minuit UTC", en: "Every day, at midnight UTC" },
+    screens:
+      "LISTE, MONDE, INDICES, ACTIFS, CARTE, INFO, COMPARE, AMPLEUR, ROTATION, SCAN, SAISON, CORREL, CRYPTO, ARBITRAGE, AGREGE",
+    rhythm: {
+      fr: "Cours chaque seconde ; clôtures chaque jour, à minuit UTC",
+      en: "Prices every second; closes every day, at midnight UTC",
+    },
     terms: { fr: "Sans clé ; usage personnel", en: "No key; personal use" },
+  },
+  {
+    source: same("OKX"),
+    gives: {
+      fr: "Environ 550 contrats perpétuels, cryptos, actions, or et pétrole compris : carnet de 400 niveaux, transactions, barres ; positions ouvertes, financement, achats et ventes, liquidations",
+      en: "About 550 perpetual contracts, coins, shares, gold and oil included: 400-level book, trades, bars; open interest, funding, buys and sells, liquidations",
+    },
+    screens:
+      "GRAPH, FLOW, HEAT, DOM, TAPE, CVD, PROFIL, SIGFLUX, LISTE, MONDE, ACTIFS, SCAN, INFO, COMPARE, METAUX, ENERGIE, MATIERES, CRYPTO, BASE, LIQUID, ARBITRAGE, AGREGE",
+    rhythm: {
+      fr: "Marché en direct ; cours toutes les 2 s ; statistiques chaque heure. Transactions passées : 250 000 par contrat au plus",
+      en: "Live market; prices every 2 s; statistics hourly. Past trades: at most 250,000 per contract",
+    },
+    terms: {
+      fr: "Sans clé ; usage personnel et non commercial, sans redistribution",
+      en: "No key; personal, non-commercial use, no redistribution",
+    },
+  },
+  {
+    source: same("Hyperliquid"),
+    gives: {
+      fr: "Environ 320 contrats perpétuels, dont S&P 500, Nasdaq 100, Nikkei, or, pétrole, gaz, euro, livre et yen ; financement prévu chez Binance et Bybit",
+      en: "About 320 perpetual contracts, S&P 500, Nasdaq 100, Nikkei, gold, oil, gas, euro, pound and yen included; predicted funding at Binance and Bybit",
+    },
+    screens:
+      "GRAPH, FLOW, HEAT, DOM, TAPE, CVD, PROFIL, SIGFLUX, LISTE, MONDE, INDICES, ACTIFS, SCAN, INFO, COMPARE, METAUX, ENERGIE, MATIERES, CRYPTO, BASE",
+    rhythm: {
+      fr: "Marché en direct : 20 niveaux, puis des groupes de prix ; cours toutes les 5 s. Aucune transaction passée",
+      en: "Live market: 20 levels, then grouped prices; prices every 5 s. No past trades",
+    },
+    terms: { fr: "Sans clé ; usage personnel", en: "No key; personal use" },
+  },
+  {
+    source: same("Kraken, Kraken Futures"),
+    gives: {
+      fr: "Contrats perpétuels et datés, financement ; dix cryptos au comptant et leur carnet",
+      en: "Perpetual and dated contracts, funding; ten spot coins and their books",
+    },
+    screens: "CRYPTO, BASE, ARBITRAGE, AGREGE",
+    rhythm: { fr: "Toutes les 30 s", en: "Every 30 s" },
+    terms: { fr: "Sans clé ; usage personnel", en: "No key; personal use" },
+  },
+  {
+    source: same("Coinbase"),
+    gives: {
+      fr: "Dix cryptos au comptant et leur carnet ; clôtures du bitcoin par heure",
+      en: "Ten spot coins and their books; hourly bitcoin closes",
+    },
+    screens: "ARBITRAGE, AGREGE",
+    rhythm: { fr: "Toutes les 30 s ; clôtures chaque heure", en: "Every 30 s; closes hourly" },
+    terms: { fr: "Sans clé ; usage personnel", en: "No key; personal use" },
+  },
+  {
+    source: same("CoinGecko"),
+    gives: {
+      fr: "Capitalisation et offre en circulation des cryptomonnaies",
+      en: "Market cap and circulating supply of coins",
+    },
+    screens: "CARTE, INFO, ACTIFS, SCAN, ROTATION",
+    rhythm: { fr: "Toutes les heures", en: "Every hour" },
+    terms: { fr: "Sans clé ; « Powered by CoinGecko »", en: "No key; “Powered by CoinGecko”" },
   },
   {
     source: { fr: "Réserve fédérale", en: "Federal Reserve" },
@@ -159,18 +224,21 @@ const ASKED: Asked[] = [
 /** Sources prévues par la section 4 de SPEC.md, pas encore connectées. */
 const ROWS: Row[] = [
   {
-    market: { fr: "Autres bourses crypto", en: "Other crypto exchanges" },
-    free: same("Bybit, OKX, Coinbase, Hyperliquid"),
+    market: same("Binance Futures, Bybit"),
+    free: { fr: "Leurs API publiques", en: "Their public APIs" },
     pro: { fr: "Historique L2/L3", en: "L2/L3 history" },
     limit: {
-      fr: "L'historique du carnet doit être enregistré ou acheté",
-      en: "Order book history must be recorded or bought",
+      fr: "Refusent les adresses américaines, dont celle des essais : à brancher depuis ton ordinateur",
+      en: "Refuse US addresses, the test server's included: to connect from your own computer",
     },
-    phase: 2,
+    phase: 4,
   },
   {
-    market: { fr: "Futures, or, énergie, indices", en: "Futures, gold, energy, indices" },
-    free: { fr: "Données différées", en: "Delayed data" },
+    market: { fr: "Futures officiels : CME, ICE, Eurex", en: "Official futures: CME, ICE, Eurex" },
+    free: {
+      fr: "Aucune en direct ; les contrats perpétuels d'OKX et d'Hyperliquid suivent leurs cours",
+      en: "None live; perpetual contracts of OKX and Hyperliquid follow their prices",
+    },
     pro: same("Databento, Rithmic, dxFeed, CQG"),
     limit: {
       fr: "Le L3 dépend de l'offre et de la licence",

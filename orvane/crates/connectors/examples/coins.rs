@@ -5,7 +5,7 @@
 use std::time::{Duration, Instant};
 
 use orvane_connectors::official::{Official, Query};
-use orvane_connectors::quotes::Quotes;
+use orvane_connectors::quotes::{Quotes, Venue};
 use serde_json::Value;
 
 type Failure = Box<dyn std::error::Error>;
@@ -17,10 +17,10 @@ async fn main() -> Result<(), Failure> {
     let quotes = Quotes::default();
 
     let start = Instant::now();
-    let mut board = quotes.ask(0);
+    let mut board = quotes.ask(Venue::Binance, 0);
     while board.quotes.is_empty() && start.elapsed() < Duration::from_secs(20) {
         tokio::time::sleep(Duration::from_millis(100)).await;
-        board = quotes.ask(0);
+        board = quotes.ask(Venue::Binance, 0);
     }
     let first = start.elapsed();
     println!(
@@ -30,13 +30,18 @@ async fn main() -> Result<(), Failure> {
     );
     for _ in 0..5 {
         tokio::time::sleep(Duration::from_secs(1)).await;
-        let next = quotes.ask(board.rank);
+        let next = quotes.ask(Venue::Binance, board.rank);
         println!("  {} changés, rang {}", next.quotes.len(), next.rank);
         board.rank = next.rank;
     }
 
     let mut queries = vec![("paires", Query::Pairs), ("capitalisations", Query::Coins)];
-    queries.push(("historique", Query::Tracks));
+    queries.push((
+        "historique",
+        Query::Tracks {
+            venue: Venue::Binance,
+        },
+    ));
     for (name, query) in queries {
         let start = Instant::now();
         let mut page = official.ask(query.clone(), -1.0).await;

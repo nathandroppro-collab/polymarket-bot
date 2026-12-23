@@ -17,6 +17,9 @@ const ZONE_MS = 1000;
 /** Largeur maximale du profil d'une zone, en pixels. */
 const PROFILE_WIDTH = 260;
 
+/** Volume d'une barre, que la part des achats et des ventes soit connue ou non. */
+const total = (bars: Bars, i: number) => bars.at(i, BUY) + (bars.at(i, SELL) || 0);
+
 export class ChartView extends BarSurface {
   private readonly bars = new Bars();
   private marks: Marks = NO_MARKS;
@@ -102,7 +105,7 @@ export class ChartView extends BarSurface {
     for (let i = first; i <= last; i++) {
       high = Math.max(high, bars.at(i, HIGH));
       low = Math.min(low, bars.at(i, LOW));
-      volume = Math.max(volume, bars.at(i, BUY) + bars.at(i, SELL));
+      volume = Math.max(volume, total(bars, i));
     }
     const margin = Math.max(1, (high - low) * 0.06);
     high += margin;
@@ -130,7 +133,11 @@ export class ChartView extends BarSurface {
     const body = wide > 2 && wide % 2 === 0 ? wide - 1 : wide;
     const wick = Math.max(1, Math.round(s));
     const inks = { buy: this.color("buy"), sell: this.color("sell") };
-    const soft = { buy: this.color("buy", 0.6), sell: this.color("sell", 0.6) };
+    const soft = {
+      buy: this.color("buy", 0.6),
+      sell: this.color("sell", 0.6),
+      none: this.color("muted", 0.6),
+    };
     for (let i = first; i <= last; i++) {
       const center = Math.round(this.x(i) * s);
       const left = center - Math.floor(body / 2);
@@ -145,11 +152,12 @@ export class ChartView extends BarSurface {
       if (body > wick) batch.add(left, from, body, Math.max(1, to - from), ink);
       if (volume > 0) {
         const unit = ((bottom - volumeTop - 4) * s) / volume;
-        const sell = Math.round(bars.at(i, SELL) * unit);
+        const isSplit = !Number.isNaN(bars.at(i, SELL));
+        const sell = isSplit ? Math.round(bars.at(i, SELL) * unit) : 0;
         const buy = Math.round(bars.at(i, BUY) * unit);
         const base = Math.round(bottom * s);
         batch.add(left, base - sell, body, sell, soft.sell);
-        batch.add(left, base - sell - buy, body, buy, soft.buy);
+        batch.add(left, base - sell - buy, body, buy, isSplit ? soft.buy : soft.none);
       }
     }
     this.averages(first, last, y, volumeTop - 6);
@@ -182,7 +190,10 @@ export class ChartView extends BarSurface {
     const quantity = (ticks: number) => formatQuantity(ticks * info.qtyStep, settings, 3);
     const at = (field: number) => bars.at(index, field);
     const price = (field: number) => this.price(at(field), info);
-    const vwap = Number.isNaN(at(VWAP)) ? "" : `   VWAP ${price(VWAP)}`;
+    const vwap = Number.isNaN(at(VWAP))
+      ? ""
+      : `   VWAP ${price(VWAP)}${bars.estimated ? ` ${dictionary().quality.estimated}` : ""}`;
+    const delta = at(BUY) - at(SELL);
     const zone = this.profile;
     const inZone = zone
       ? `   ${dictionary().flow.zone} : Vol ${quantity(sum(zone))}   POC ` +
@@ -194,8 +205,8 @@ export class ChartView extends BarSurface {
       : "";
     this.events.onReadout(
       `${formatTime(at(START), settings, "full")}   O ${price(OPEN)}   H ${price(HIGH)}` +
-        `   L ${price(LOW)}   C ${price(CLOSE)}   Vol ${quantity(at(BUY) + at(SELL))}` +
-        `   Δ ${quantity(at(BUY) - at(SELL))}${vwap}${inZone}`,
+        `   L ${price(LOW)}   C ${price(CLOSE)}   Vol ${quantity(total(bars, index))}` +
+        `   Δ ${Number.isNaN(delta) ? "–" : quantity(delta)}${vwap}${inZone}`,
     );
     renderer.draw(batch, this.color("panel"));
   }

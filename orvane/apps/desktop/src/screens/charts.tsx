@@ -29,7 +29,7 @@ export function Plot({
   data,
 }: {
   block: PlotBlock;
-  data: { x: string[]; values: (number | null)[][]; marks?: [number, string][] } | null;
+  data: Omit<Extract<BlockData, { type: "plot" }>, "type"> | null;
 }) {
   const { ref, width, height } = useSize<HTMLDivElement>();
   const settings = useApp((s) => s.settings);
@@ -176,6 +176,16 @@ export function Plot({
                   );
                 }),
               )}
+            {data?.gaps?.map(([a, b]) => (
+              <rect
+                key={a}
+                className="band"
+                x={px(a) - slot / 2}
+                width={(b - a + 1) * slot}
+                y={TOP}
+                height={h}
+              />
+            ))}
             {low < 0 && high > 0 && (
               <line x1={LEFT} x2={LEFT + w} y1={y(0)} y2={y(0)} className="zero" />
             )}
@@ -263,8 +273,8 @@ export function Scatter({
   /** Chaque nom prend la première place libre autour de son point ; sans place, le survol le donne. */
   const placed: { x: number; y: number; w: number }[] = [];
   const labels = list.map((p) => {
-    if (!block.names) return null;
-    const text = tr(p.label, language);
+    const text = tr(p.short ?? p.label, language);
+    if (!block.names || !text) return null;
     const size = text.length * 6;
     const [cx, cy] = [px(p.x), py(p.y)];
     for (const [x, y] of [
@@ -281,116 +291,139 @@ export function Scatter({
     return null;
   });
   return (
-    <div
-      className="plot"
-      ref={ref}
-      onPointerMove={(e) => {
-        const box = e.currentTarget.getBoundingClientRect();
-        const [mx, my] = [e.clientX - box.left, e.clientY - box.top];
-        const far = list.map((p) => Math.hypot(px(p.x) - mx, py(p.y) - my));
-        setAt(far.length ? far.indexOf(Math.min(...far)) : null);
-      }}
-      onPointerLeave={() => setAt(null)}
-      onClick={() => near && pick?.on(near.label)}
-      style={pick && { cursor: "pointer" }}
-    >
-      {width > 0 && (
-        <svg width={width} height={height} role="img" aria-label={tr(block.title, language)}>
-          {ticks(y0, y1, h / 34).map((v) => (
-            <g key={v}>
-              <line x1={LEFT} x2={LEFT + w} y1={py(v)} y2={py(v)} className="grid" />
-              {points && (
-                <text x={width - 6} y={py(v) + 4} textAnchor="end">
-                  {write(v)}
-                </text>
-              )}
-            </g>
-          ))}
-          {ticks(x0, x1, w / 84).map((v) => (
-            <g key={v}>
-              <line x1={px(v)} x2={px(v)} y1={24} y2={24 + h} className="grid" />
-              {points && (
-                <text x={px(v)} y={height - 21} textAnchor="middle">
-                  {write(v)}
-                </text>
-              )}
-            </g>
-          ))}
-          <text x={width - 6} y={14} textAnchor="end">
-            {tr(block.y, language)}
-          </text>
-          <text x={LEFT + w} y={height - 5} textAnchor="end">
-            {tr(block.x, language)}
-          </text>
-          {near && (
-            <>
-              <line x1={px(near.x)} x2={px(near.x)} y1={24} y2={24 + h} className="zero" />
-              <line x1={LEFT} x2={LEFT + w} y1={py(near.y)} y2={py(near.y)} className="zero" />
-            </>
-          )}
-          {cross && (
-            <>
-              <line x1={px(cross[0])} x2={px(cross[0])} y1={24} y2={24 + h} className="zero" />
-              <line x1={LEFT} x2={LEFT + w} y1={py(cross[1])} y2={py(cross[1])} className="zero" />
-            </>
-          )}
-          {line && (
-            <path
-              d={cut(line, [x0, x1], [y0, y1])
-                .map(([x, y], i) => `${i ? "L" : "M"}${px(x)},${py(y)}`)
-                .join("")}
-              className="fit"
-            />
-          )}
-          {list.map(
-            (p, i) =>
-              p.trail && (
-                <path
-                  key={`${p.label} trace`}
-                  d={[...p.trail, [p.x, p.y] as const]
-                    .map(([x, y], k) => `${k ? "L" : "M"}${px(x)},${py(y)}`)
-                    .join("")}
-                  className="trail"
-                  data-on={i === at || (pick?.is(p.label) ?? false)}
-                />
+    <>
+      {data?.tones && (
+        <p className="legend">
+          {data.tones.map(
+            (name, i) =>
+              name && (
+                <span key={name}>
+                  <i style={{ background: SERIES[i] }} />
+                  {tr(name, language)}
+                </span>
               ),
           )}
-          {list.map((p, i) => (
-            <g key={i}>
-              <circle
-                cx={px(p.x)}
-                cy={py(p.y)}
-                r={i === at || pick?.is(p.label) ? 6 : 4}
-                fill={SERIES[p.tone ?? 0]}
-                stroke="var(--panel)"
-                strokeWidth="1"
+        </p>
+      )}
+      <div
+        className="plot"
+        ref={ref}
+        onPointerMove={(e) => {
+          const box = e.currentTarget.getBoundingClientRect();
+          const [mx, my] = [e.clientX - box.left, e.clientY - box.top];
+          const far = list.map((p) => Math.hypot(px(p.x) - mx, py(p.y) - my));
+          setAt(far.length ? far.indexOf(Math.min(...far)) : null);
+        }}
+        onPointerLeave={() => setAt(null)}
+        onClick={() => near && pick?.on(near.label)}
+        style={pick && { cursor: "pointer" }}
+      >
+        {width > 0 && (
+          <svg width={width} height={height} role="img" aria-label={tr(block.title, language)}>
+            {ticks(y0, y1, h / 34).map((v) => (
+              <g key={v}>
+                <line x1={LEFT} x2={LEFT + w} y1={py(v)} y2={py(v)} className="grid" />
+                {points && (
+                  <text x={width - 6} y={py(v) + 4} textAnchor="end">
+                    {write(v)}
+                  </text>
+                )}
+              </g>
+            ))}
+            {ticks(x0, x1, w / 84).map((v) => (
+              <g key={v}>
+                <line x1={px(v)} x2={px(v)} y1={24} y2={24 + h} className="grid" />
+                {points && (
+                  <text x={px(v)} y={height - 21} textAnchor="middle">
+                    {write(v)}
+                  </text>
+                )}
+              </g>
+            ))}
+            <text x={width - 6} y={14} textAnchor="end">
+              {tr(block.y, language)}
+            </text>
+            <text x={LEFT + w} y={height - 5} textAnchor="end">
+              {tr(block.x, language)}
+            </text>
+            {near && (
+              <>
+                <line x1={px(near.x)} x2={px(near.x)} y1={24} y2={24 + h} className="zero" />
+                <line x1={LEFT} x2={LEFT + w} y1={py(near.y)} y2={py(near.y)} className="zero" />
+              </>
+            )}
+            {cross && (
+              <>
+                <line x1={px(cross[0])} x2={px(cross[0])} y1={24} y2={24 + h} className="zero" />
+                <line
+                  x1={LEFT}
+                  x2={LEFT + w}
+                  y1={py(cross[1])}
+                  y2={py(cross[1])}
+                  className="zero"
+                />
+              </>
+            )}
+            {line && (
+              <path
+                d={cut(line, [x0, x1], [y0, y1])
+                  .map(([x, y], i) => `${i ? "L" : "M"}${px(x)},${py(y)}`)
+                  .join("")}
+                className="fit"
               />
-              {labels[i] && (
-                <text x={labels[i].x} y={labels[i].y}>
-                  {labels[i].text}
-                </text>
-              )}
-            </g>
-          ))}
-        </svg>
-      )}
-      {near && (
-        <div
-          className="tip"
-          style={
-            px(near.x) > width / 2 ? { right: width - px(near.x) + 10 } : { left: px(near.x) + 10 }
-          }
-        >
-          <b>{tr(near.label, language)}</b>
-          <span>
-            {tr(block.x, language)} <b>{formatNumber(near.x, settings, 2)}</b>
-          </span>
-          <span>
-            {tr(block.y, language)} <b>{formatNumber(near.y, settings, 2)}</b>
-          </span>
-        </div>
-      )}
-    </div>
+            )}
+            {list.map(
+              (p, i) =>
+                p.trail && (
+                  <path
+                    key={`${p.label} trace`}
+                    d={[...p.trail, [p.x, p.y] as const]
+                      .map(([x, y], k) => `${k ? "L" : "M"}${px(x)},${py(y)}`)
+                      .join("")}
+                    className="trail"
+                    data-on={i === at || (pick?.is(p.label) ?? false)}
+                  />
+                ),
+            )}
+            {list.map((p, i) => (
+              <g key={i}>
+                <circle
+                  cx={px(p.x)}
+                  cy={py(p.y)}
+                  r={i === at || pick?.is(p.label) ? 6 : 4}
+                  fill={SERIES[p.tone ?? 0]}
+                  stroke="var(--panel)"
+                  strokeWidth="1"
+                />
+                {labels[i] && (
+                  <text x={labels[i].x} y={labels[i].y}>
+                    {labels[i].text}
+                  </text>
+                )}
+              </g>
+            ))}
+          </svg>
+        )}
+        {near && (
+          <div
+            className="tip"
+            style={
+              px(near.x) > width / 2
+                ? { right: width - px(near.x) + 10 }
+                : { left: px(near.x) + 10 }
+            }
+          >
+            <b>{tr(near.label, language)}</b>
+            <span>
+              {tr(block.x, language)} <b>{formatNumber(near.x, settings, 2)}</b>
+            </span>
+            <span>
+              {tr(block.y, language)} <b>{formatNumber(near.y, settings, 2)}</b>
+            </span>
+          </div>
+        )}
+      </div>
+    </>
   );
 }
 

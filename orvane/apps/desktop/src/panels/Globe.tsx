@@ -12,7 +12,7 @@ import { Origins } from "../macro/Frame";
 import { layer, type Layer } from "../macro/layers";
 import { last, monthOf, yearOf } from "../macro/math";
 import { MEASURES, type Measure, type MeasureId } from "../macro/measures";
-import { ORIGINS, useSources, type Query, type Source } from "../macro/source";
+import { originOf, useSources, type Query, type Source } from "../macro/source";
 import { Pick } from "../market/MarketPanel";
 import { MODULES, type ModuleCode, type PanelProps } from "../modules";
 import { useSize } from "../screens/size";
@@ -491,7 +491,7 @@ function Globe({ id, params: raw }: PanelProps) {
         {waiting.length > 0 && (
           <figure className="scale">
             {backend.engine
-              ? t.market.connecting(tr(ORIGINS[waiting[0]!.query.kind][0]))
+              ? t.market.connecting(tr(originOf(waiting[0]!.query)[0]))
               : t.market.desktopOnly}
           </figure>
         )}

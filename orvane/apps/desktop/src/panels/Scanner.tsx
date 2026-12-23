@@ -6,7 +6,7 @@ import { months } from "../macro/season";
 import { LINKS } from "../market/instruments";
 import { Pick } from "../market/MarketPanel";
 import type { PanelModule, PanelProps } from "../modules";
-import { inClass, type ClassId } from "../pairs/assets";
+import { CLASSES, classesOf, inClass, type ClassId } from "../pairs/assets";
 import {
   activity,
   capOf,
@@ -18,7 +18,7 @@ import {
   sparkCell,
 } from "../pairs/cells";
 import { Open, Star } from "../pairs/Details";
-import { ClassPick, LinkPick, PairFrame } from "../pairs/Frame";
+import { ClassPick, LinkPick, PairFrame, VenuePick } from "../pairs/Frame";
 import { slashed } from "../pairs/registry";
 import {
   FIELD_IDS,
@@ -36,11 +36,21 @@ import { average, correlation, drawdown, paired, place, regress, rsi } from "../
 import { SymbolPick } from "../pairs/SymbolPick";
 import { useBook } from "../pairs/useBook";
 import { useUniverse } from "../pairs/universe";
+import { VENUE_KINDS, venueOf, VENUES, type Venue } from "../pairs/venue";
 import { facts, matrix, table, type Cell, type Text } from "../screens/model";
 import { Line, Put, Section } from "../screens/Screen";
 
 const SHOWN = 120;
-const SCAN = { tab: 0, kind: "all", rules: PRESETS[0]![1], link: 1, chosen: "" };
+/** Le bitcoin de chaque plateforme, pour les corrélations. */
+const BITCOIN = ["BTCUSDT", "BTC-USDT-SWAP", "hl:BTC"];
+const SCAN = {
+  tab: 0,
+  venue: "binance",
+  kind: "all",
+  rules: PRESETS[0]![1],
+  link: 1,
+  chosen: "",
+};
 
 function Rules(props: {
   rules: Rule[];
@@ -106,13 +116,14 @@ function Rules(props: {
 function Scan(props: PanelProps) {
   const desk = useDesk(props, SCAN, {
     tab: [0],
-    kind: ["all", "coins", "shares", "funds"],
+    venue: VENUES,
+    kind: Object.keys(CLASSES),
     link: LINKS,
   });
   const { params, change: set, tr } = desk;
-  const universe = useUniverse();
+  const universe = useUniverse([params.venue as Venue]);
   const rules = parseRules(params.rules);
-  const bitcoin = universe.bases.get("BTCUSDT");
+  const bitcoin = BITCOIN.map((s) => universe.bases.get(s)).find(Boolean);
   const pool = universe.rows.filter((r) => inClass(r.asset, params.kind as ClassId));
   const found = pool
     .flatMap((row) => {
@@ -129,8 +140,9 @@ function Scan(props: PanelProps) {
       note="Une paire doit respecter toutes les règles. Mesures quotidiennes, le cours en direct tenant lieu de clôture du jour. Un filtre n'est pas un conseil : aucun de ces modèles n'a été testé.|A pair must meet every rule. Daily measures, with the live price as today's close. A filter is not advice: none of these presets was tested."
       controls={
         <>
+          <VenuePick value={params.venue} onChange={(venue) => set({ venue, kind: "all" })} />
           <ClassPick
-            options={["all", "coins", "shares", "funds"]}
+            options={classesOf(universe.assets)}
             value={params.kind as ClassId}
             onChange={(kind) => set({ kind })}
           />
@@ -201,6 +213,8 @@ function Scan(props: PanelProps) {
   );
 }
 
+/** Jours d'historique lus au plus : voir `crates/connectors/src/official.rs`. */
+const LONGEST: Record<Venue, number> = { binance: 999, okx: 599, hyperliquid: 399 };
 const INFO = { tab: 0, symbol: "BTCUSDT", range: 12 };
 const MONTHS: Text[] = (
   "janv.|Jan févr.|Feb mars|Mar avr.|Apr mai|May juin|Jun juil.|Jul août|Aug " +
@@ -210,12 +224,13 @@ const MONTHS: Text[] = (
 function Info(props: PanelProps) {
   const desk = useDesk(props, INFO, { tab: [0] });
   const { params, change: set, tr, number } = desk;
-  const universe = useUniverse();
+  const venue = venueOf(params.symbol);
+  const universe = useUniverse([venue]);
   const row = universe.rows.find((r) => r.asset.symbol === params.symbol);
   const asset = universe.bySymbol.get(params.symbol);
   const book = useBook(params.symbol);
   const base = row?.base;
-  const bitcoin = universe.bases.get("BTCUSDT");
+  const bitcoin = BITCOIN.map((s) => universe.bases.get(s)).find(Boolean);
   const series = base && seriesOf(base, row.quote.last);
   const last = series?.days.at(-1);
   const link = base && bitcoin && base !== bitcoin ? paired(base, bitcoin, 90) : null;
@@ -265,7 +280,7 @@ function Info(props: PanelProps) {
             <Put
               width={3}
               block={facts(
-                `${name} · ${slashed(asset.symbol)} · ${tr(SECTORS[asset.sector])}`,
+                `${name} · ${slashed(asset.symbol)} · ${tr(SECTORS[asset.sector])} · ${tr(VENUE_KINDS[venue])}`,
                 "Cours|Price:t;Achat|Bid:t;Vente|Ask:t;Écart, pb|Spread, bp:n2;Achats à 0,5 %|Bids within 0.5%:amount;Ventes à 0,5 %|Asks within 0.5%:amount;Plus haut 24 h|24h high:t;Plus bas 24 h|24h low:t;Échangé en 24 h|Traded in 24h:amount;Contre l'habitude|Versus usual:n1",
               )}
               data={{
@@ -277,8 +292,9 @@ function Info(props: PanelProps) {
                   book ? (book.ask / book.bid - 1) * 10_000 : null,
                   book?.bids ?? null,
                   book?.asks ?? null,
-                  number(row.quote.high, digits),
-                  number(row.quote.low, digits),
+                  // Hyperliquid ne les donne pas.
+                  row.quote.high ? number(row.quote.high, digits) : null,
+                  row.quote.low ? number(row.quote.low, digits) : null,
                   row.quote.volume,
                   activity(row),
                 ],
@@ -288,7 +304,7 @@ function Info(props: PanelProps) {
               width={2}
               block={facts(
                 "Règles de la bourse|Exchange rules",
-                "Pas de cotation|Tick size:t;Pas de quantité|Quantity step:t;Ordre minimal|Smallest order:t;Marge|Margin:t;Cotée depuis|Listed since:t",
+                `Pas de cotation|Tick size:t;Pas de quantité|Quantity step:t;Ordre minimal|Smallest order:t;${asset.lever ? "Levier permis|Allowed leverage" : "Marge|Margin"}:t;Cotée depuis|Listed since:t`,
               )}
               data={{
                 type: "facts",
@@ -298,11 +314,12 @@ function Info(props: PanelProps) {
                   asset.pair.least === null
                     ? null
                     : `${number(asset.pair.least, 0)} ${asset.quote}`,
-                  tr(asset.pair.margin ? "permise|allowed" : "non|no"),
-                  // L'historique lu s'arrête à mille jours.
+                  asset.lever
+                    ? `× ${number(asset.lever, 0)}`
+                    : tr(asset.pair.margin ? "permise|allowed" : "non|no"),
                   base
-                    ? base.closes.length >= 999
-                      ? tr("plus de 1000 jours|over 1000 days")
+                    ? base.closes.length >= LONGEST[venue]
+                      ? `${tr("plus de|over")} ${LONGEST[venue]} ${tr("jours|days")}`
                       : desk.date(base.first)
                     : null,
                 ],
@@ -412,6 +429,16 @@ function Info(props: PanelProps) {
                   ],
                 }}
               />
+            ) : venue !== "binance" ? (
+              <Section width={3} title="Contrat perpétuel|Perpetual contract">
+                <div className="prose">
+                  <p>
+                    {tr(
+                      "Ce contrat sans échéance suit le cours de ce qu'il cote, jour et nuit. Un paiement régulier entre acheteurs et vendeurs, le financement, l'en rapproche. Ce n'est pas le marché officiel : volumes et carnet sont ceux de la plateforme.|This contract has no expiry and follows the price of what it quotes, day and night. A regular payment between buyers and sellers, the funding, pulls it back. It is not the official market: volumes and book are those of the platform.",
+                    )}
+                  </p>
+                </div>
+              </Section>
             ) : (
               asset.share && (
                 <Section width={3} title="Jeton d'action|Share token">

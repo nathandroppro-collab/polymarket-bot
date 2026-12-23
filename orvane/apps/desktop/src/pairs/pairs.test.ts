@@ -1,8 +1,18 @@
 import { describe as suite, expect, test } from "vitest";
-import type { Coin, Pair } from "../macro/source";
+import type { Coin, Contract, Pair } from "../macro/source";
 import { breadth, histogram, previousMost } from "./breadth";
 import { compact } from "./format";
-import { findSymbol, isSymbolName, learn, shortOf, slashed } from "./registry";
+import { baseOf, describeContract, goodOf } from "./contracts";
+import {
+  findSymbol,
+  isSymbolName,
+  learn,
+  learnContracts,
+  nameOf,
+  shortOf,
+  slashed,
+  unitOf,
+} from "./registry";
 import { groupIndex, quadrant, rotation } from "./rotation";
 import { coinSector, SECTOR_LISTS } from "./sectors";
 import { match, parseRules, writeRules } from "./scan";
@@ -22,6 +32,7 @@ import {
 } from "./stats";
 import { coinOf, describe, digitsOf, inClass, unit } from "./assets";
 import { parseWatch } from "./lists";
+import { venueOf, venuesOf } from "./venue";
 
 const track = (closes: (number | null)[], more: Partial<Track> = {}): Track => ({
   key: "AUSDT",
@@ -202,14 +213,14 @@ suite("ce que cote une paire", () => {
       { ...{ total: 1, volume: 1, bitcoin: 1, ether: 1 }, list: [coin("USDC", 1, 9)] },
       new Map([["USDCUSDT", quote(1)]]),
     );
-    const kinds = ["coins", "shares", "funds", "gold"] as const;
+    const kinds = ["coins", "shares", "funds", "goods"] as const;
     const of = (code: string) => {
       const a = assets.find((x) => x.code === code)!;
       return kinds.filter((k) => inClass(a, k));
     };
     expect(of("NVDA")).toEqual(["shares"]);
     expect(of("SPY")).toEqual(["funds"]);
-    expect(of("PAXG")).toEqual(["gold"]);
+    expect(of("PAXG")).toEqual(["goods"]);
     expect(of("USDC")).toEqual([]);
     expect(of("SOL")).toEqual(["coins"]);
     // Titre inconnu : il garde son code, parmi les actions.
@@ -245,6 +256,52 @@ suite("ce que cote une paire", () => {
     expect(slashed("NVDABUSDT")).toBe("NVDA/USDT");
     expect(["币安人生USDT", "BTCUSDT"].every(isSymbolName)).toBe(true);
     expect(["", "A&B=CDEF", "../USDT", 5].some(isSymbolName)).toBe(false);
+  });
+});
+
+suite("contrats perpétuels", () => {
+  test("la plateforme se lit dans le symbole", () => {
+    const symbols = ["xyz:SP500", "hl:BTC", "XAU-USDT-SWAP", "BTCUSDT"];
+    expect(symbols.map(venueOf)).toEqual(["hyperliquid", "hyperliquid", "okx", "binance"]);
+    expect(venuesOf(symbols)).toEqual(["binance", "okx", "hyperliquid"]);
+    expect(symbols.map(baseOf)).toEqual(["SP500", "BTC", "XAU", "BTCUSDT"]);
+    expect(symbols.every(isSymbolName)).toBe(true);
+    expect(["xyz:", "autre:BTC", "-SWAP", "xyz:A B"].some(isSymbolName)).toBe(false);
+  });
+  test("une matière première porte le même nom partout, une cryptomonnaie jamais le sien", () => {
+    const codes = ["XAU-USDT-SWAP", "xyz:GOLD", "CL-USDT-SWAP", "xyz:CL"];
+    expect(codes.map((s) => describeContract(s, "goods").code)).toEqual([
+      "XAU",
+      "XAU",
+      "WTI",
+      "WTI",
+    ]);
+    // Un jeton dont le code est aussi celui du pétrole.
+    expect(describeContract("hl:CL")).toEqual({ code: "CL perp", name: "CL", sector: null });
+    expect(describeContract("BTC-USDT-SWAP", "coin").code).toBe("BTC perp");
+    expect(describeContract("NVDA-USDT-SWAP", "share").sector).toBe(
+      describeContract("xyz:NVDA").sector,
+    );
+  });
+  test("se trouvent par leurs noms, sans prendre celui d'une paire de Binance", () => {
+    expect(["or", "brent", "SP500", "nasdaq", "usdjpy"].map(findSymbol)).toEqual(
+      ["XAU", "BRENT", "SPX", "NDX", "YEN"].map(goodOf),
+    );
+    const contract = (symbol: string, base: string, group: Contract["group"]): Contract => ({
+      ...{ symbol, base, quote: "USDT", tick: 0.1, step: 1 },
+      ...{ lever: 50, listed: null, group },
+    });
+    learn([pair("BTCUSDT", "BTC")]);
+    learnContracts([
+      contract("BTC-USDT-SWAP", "BTC", "coin"),
+      contract("ZZZ-USDT-SWAP", "ZZZ", "coin"),
+    ]);
+    expect(findSymbol("BTC")).toBe("BTCUSDT");
+    expect(findSymbol("zzz")).toBe("ZZZ-USDT-SWAP");
+    expect(findSymbol("BTC-USDT-SWAP")).toBe("BTC-USDT-SWAP");
+    expect([shortOf("BTC-USDT-SWAP"), slashed("xyz:SP500")]).toEqual(["BTC perp", "S&P 500"]);
+    expect([unitOf("XAU-USDT-SWAP"), unitOf("NVDABUSDT")]).toEqual(["XAU", "NVDAB"]);
+    expect(nameOf("xyz:SILVER")).toBe("Argent|Silver");
   });
 });
 

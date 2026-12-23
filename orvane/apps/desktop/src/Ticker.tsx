@@ -3,6 +3,8 @@ import { openPanel } from "./dock";
 import { formatNumber } from "./format";
 import { subscribe } from "./market/feed";
 import { BAR, type Quality } from "./market/frame";
+import { change } from "./pairs/quote";
+import { useQuotes } from "./pairs/quotes";
 import { MAIN, shortOf } from "./pairs/registry";
 import { instrument } from "./market/status";
 import { useApp, useT } from "./state";
@@ -70,12 +72,49 @@ function Price({ symbol }: { symbol: string }) {
   );
 }
 
+/** Marchés mondiaux par les contrats d'Hyperliquid, dont un seul flux léger les donne tous. */
+const WORLD = ["xyz:SP500", "xyz:GOLD", "xyz:XYZ100", "xyz:CL", "xyz:EUR"] as const;
+
+function World() {
+  const t = useT();
+  const settings = useApp((s) => s.settings);
+  const { quotes, live } = useQuotes("hyperliquid");
+  return WORLD.map((symbol) => {
+    const quote = quotes.get(symbol);
+    if (!quote) return null;
+    const { last, way, turn } = quote;
+    const digits = last >= 10_000 ? 0 : last >= 1000 ? 1 : last >= 10 ? 2 : 4;
+    const day = Number(change(quote).toFixed(2)) || 0;
+    const quality = live ? t.quality.live : t.quality.interrupted;
+    return (
+      <button
+        key={symbol}
+        className="price"
+        title={`${t.dayTurn} Hyperliquid, ${quality}`}
+        onClick={() => openPanel("GRAPH", { symbol })}
+      >
+        <span>{shortOf(symbol)}</span>
+        <b key={turn} className={way ? `tick ${way > 0 ? "rise" : "fall"}` : undefined}>
+          {formatNumber(last, settings, digits)}
+        </b>
+        <span className={day > 0 ? "up" : day < 0 ? "down" : ""}>
+          {day > 0 && "+"}
+          {formatNumber(day, settings, 2)} %
+        </span>
+        {!live && <small className="alert">{t.quality.interrupted}</small>}
+      </button>
+    );
+  });
+}
+
+/** Ce qui ne tient pas dans l'en-tête passe à une seconde ligne, cachée. */
 export function Ticker() {
   return (
     <div className="ticker">
       {MAIN.map((s) => (
         <Price key={s} symbol={s} />
       ))}
+      <World />
     </div>
   );
 }

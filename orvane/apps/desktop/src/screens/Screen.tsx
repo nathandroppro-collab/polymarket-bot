@@ -279,13 +279,24 @@ export function Content(props: {
   }
 }
 
-/** Une rangée de blocs ; `fixed` : pas plus haute que son contenu. */
-export function Line(props: { weight?: number; fixed?: boolean; children: ReactNode }) {
+/**
+ * Une rangée de blocs ; `fixed` : pas plus haute que son contenu ; `stack` : l'un sous l'autre
+ * dans un panneau étroit.
+ */
+export function Line(props: {
+  weight?: number;
+  fixed?: boolean;
+  stack?: boolean;
+  children: ReactNode;
+}) {
   return (
     <div
       {...(props.fixed
         ? { className: "line fixed" }
-        : { className: "line", style: { flexGrow: props.weight ?? 1 } })}
+        : {
+            className: props.stack ? "line stack" : "line",
+            style: { flexGrow: props.weight ?? 1 },
+          })}
     >
       {props.children}
     </div>

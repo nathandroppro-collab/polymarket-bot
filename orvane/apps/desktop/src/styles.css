@@ -841,7 +841,7 @@ input[type="range"]::-webkit-slider-thumb {
   margin: 0;
   padding: 2px var(--pad) 8px;
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(128px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(118px, 1fr));
   gap: 6px var(--pad);
 }
 .figures .long {
@@ -1042,6 +1042,12 @@ input[type="range"]::-webkit-slider-thumb {
 @container (max-width: 760px) {
   .column.aside {
     display: none;
+  }
+  .line.stack {
+    flex-direction: column;
+  }
+  .line.stack > section {
+    min-height: 190px;
   }
 }
 .column > section {
@@ -1462,9 +1468,13 @@ main {
 
 /* Prix de l'en-tête */
 .ticker {
-  display: flex;
+  flex: 1 1 0;
+  min-width: 0;
   height: 100%;
-  margin-left: auto;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  overflow: hidden;
 }
 .price {
   display: flex;
@@ -2008,7 +2018,7 @@ nav button[aria-current]::before {
 }
 .finder li {
   display: grid;
-  grid-template-columns: 5.5em minmax(0, 1fr) 6.5em 5.2em 4.6em;
+  grid-template-columns: 6.6em minmax(0, 1fr) 5.8em 6.5em 5.2em 4.6em;
   gap: 8px;
   align-items: center;
   height: calc(var(--row) + 2px);
@@ -2098,4 +2108,14 @@ nav button[aria-current]::before {
 }
 .rule input {
   width: 5.5em;
+}
+/* Frais d'une plateforme, à côté de son nom. */
+.fee {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--muted);
+}
+.fee input {
+  width: 4.6em;
 }

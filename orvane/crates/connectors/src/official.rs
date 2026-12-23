@@ -14,6 +14,12 @@
 //! | Polymarket | <https://docs.polymarket.com/> |
 //! | Binance (clôtures quotidiennes, règles des paires) | <https://developers.binance.com/docs/binance-spot-api-docs/rest-api> |
 //! | CoinGecko (capitalisations) | <https://docs.coingecko.com/docs/keyless-public-api> |
+//! | OKX (contrats) | <https://www.okx.com/docs-v5/en/> |
+//! | Hyperliquid (contrats) | <https://hyperliquid.gitbook.io/hyperliquid-docs/for-developers/api/info-endpoint> |
+//! | Kraken Futures | <https://docs.kraken.com/api/docs/futures-api/trading/get-tickers> |
+//! | Deribit (futures) | <https://docs.deribit.com/> |
+//! | Kraken (comptant) | <https://docs.kraken.com/api/docs/rest-api/get-ticker-information> |
+//! | Coinbase Exchange | <https://docs.cdp.coinbase.com/exchange/reference> |
 //!
 //! Rien n'est demandé tant qu'aucun écran ne le montre. Chaque réponse est gardée sur le
 //! disque avec son heure : elle s'affiche tout de suite, puis se renouvelle à son rythme.
@@ -33,10 +39,14 @@ use tokio::time::sleep;
 
 use crate::binance::REST as BINANCE;
 use crate::explain;
+use crate::quotes::Venue;
 
 mod coins;
+mod crypto;
 mod read;
+mod venues;
 use read::{CONTRACT, Content, REPORTED, REPORTS, Turn, civil, day};
+pub use venues::Place;
 
 const FED: &str = "https://www.federalreserve.gov";
 const NEW_YORK: &str = "https://markets.newyorkfed.org/api";
@@ -51,6 +61,8 @@ const POLYMARKET: &str = "https://gamma-api.polymarket.com/events";
 /// Premier jour de cotation sur Binance : 17 août 2017.
 const BINANCE_OPENED: i32 = 17_395;
 
+const TEN_SECONDS: Duration = Duration::from_secs(10);
+const HALF_MINUTE: Duration = Duration::from_secs(30);
 const MINUTE: Duration = Duration::from_secs(60);
 const HOUR: Duration = Duration::from_secs(3600);
 const DAY: Duration = Duration::from_secs(86_400);
@@ -163,15 +175,58 @@ pub enum Query {
     },
     /// Toutes les paires de Binance en cotation, et leurs règles.
     Pairs,
-    /// Mille jours de clôtures de chaque paire contre USDT.
-    Tracks,
+    /// Clôtures quotidiennes : mille jours de chaque paire de Binance contre USDT, jusqu'à
+    /// 600 de chaque contrat d'OKX, 400 des contrats d'Hyperliquid les plus échangés.
+    Tracks {
+        venue: Venue,
+    },
     /// Capitalisation des 750 plus grosses cryptomonnaies.
     Coins,
+    /// Règles de tous les contrats perpétuels d'une bourse : OKX ou Hyperliquid.
+    Contracts {
+        venue: Place,
+    },
+    /// Cours de référence, indice, position ouverte et financement de tous les contrats.
+    Derivatives {
+        venue: Place,
+    },
+    /// Financement prévu chez Binance et Bybit, relayé par Hyperliquid.
+    Predicted,
+    /// Positions ouvertes et montants échangés chez OKX : un mois par heure, six par jour.
+    Interest {
+        coin: String,
+    },
+    /// Comptes acheteurs pour un compte vendeur chez OKX, par heure.
+    Ratio {
+        coin: String,
+    },
+    /// Financement payé depuis trois mois sur quatre plateformes, en taux annuel.
+    Fundings {
+        coin: String,
+    },
+    /// Achats et ventes agressifs de chaque heure, chez Binance et OKX.
+    Flows {
+        coin: String,
+    },
+    /// Clôtures quotidiennes de l'indice et de chaque future daté d'OKX.
+    Basis {
+        coin: String,
+    },
+    /// Meilleurs prix au comptant de dix cryptomonnaies sur quatre plateformes.
+    Spots,
+    /// Profondeur des carnets au comptant de quatre plateformes.
+    Depths {
+        coin: String,
+    },
+    /// Bitcoin chez Coinbase et chez Binance, heure par heure.
+    Premium,
 }
 
 struct Call {
     url: String,
     body: Option<Value>,
+    /// Ce que la réponse décrit, quand elle ne le dit pas.
+    key: String,
     /// Jeton d'action : un fractionnement peut couper son histoire en deux.
     share: bool,
 }
@@ -180,6 +235,7 @@ impl From<String> for Call {
         Self {
             url,
             body: None,
+            key: String::new(),
             share: false,
         }
     }
@@ -190,6 +246,8 @@ struct Plan {
     name: String,
     rhythm: Rhythm,
     calls: Vec<Call>,
+    /// Une plateforme qui refuse laisse une réponse vide, sans priver des autres.
+    partial: bool,
     follow: Option<Follow>,
     read: Read,
 }
@@ -200,7 +258,7 @@ enum Rhythm {
     /// Jusqu'à la clôture suivante, à minuit UTC.
     Close,
 }
-type Deduce = fn(&[Vec<u8>]) -> Result<Vec<Call>, Error>;
+type Deduce = fn(&[Vec<u8>], i32) -> Result<Vec<Call>, Error>;
 type Shorten = fn(&Call, &[u8], i32) -> Result<Vec<u8>, Error>;
 /// Longue série de demandes, déduite des premières réponses et envoyée une à une pour
 /// respecter les limites de la source. Un refus isolé laisse une réponse vide.
@@ -218,12 +276,21 @@ enum Paced {
     Binance,
     /// Sans clé, environ cinq demandes par minute.
     CoinGecko,
+    /// Vingt demandes par seconde ; les panneaux ouverts en gardent une part.
+    Okx,
+    /// Un appel pèse 27 sur les 1200 permis par minute : la moitié reste aux autres demandes.
+    Hyperliquid,
+    /// Une dizaine d'appels à OKX, qui n'attendent pas la fin d'une longue série.
+    OkxShort,
 }
 impl Paced {
     const fn pause(self) -> Duration {
         match self {
             Self::Binance => Duration::from_millis(200),
             Self::CoinGecko => Duration::from_secs(15),
+            Self::Okx => Duration::from_millis(70),
+            Self::OkxShort => Duration::from_millis(100),
+            Self::Hyperliquid => Duration::from_millis(2700),
         }
     }
 }
@@ -349,13 +416,23 @@ impl Query {
         let now = today();
         let (year, month, date) = civil(now);
         let since = |years: i32| iso(day(year - years, month, date.min(28)));
+        // Le code va dans une adresse.
+        let known = |coin: &'_ str| crypto::is_coin(coin).then(|| coin.to_owned());
         let plan = |name: &str, every: Duration, calls: Vec<Call>, read: Read| {
             Some(Plan {
                 name: name.to_owned(),
                 rhythm: Rhythm::Every(every),
                 calls,
+                partial: false,
                 follow: None,
                 read,
+            })
+        };
+        // Plusieurs plateformes à la fois, et rien à garder sur le disque.
+        let several = |every: Duration, calls: Vec<Call>, read: Read| {
+            Some(Plan {
+                partial: true,
+                ..plan("", every, calls, read)?
             })
         };
         match self {
@@ -610,14 +687,13 @@ impl Query {
                 "emploi",
                 12 * HOUR,
                 vec![Call {
-                    url: BLS.to_owned(),
                     // La version sans clé accepte dix années par demande.
                     body: Some(json!({
                         "seriesid": LABOR,
                         "startyear": (year - 9).to_string(),
                         "endyear": year.to_string(),
                     })),
-                    share: false,
+                    ..BLS.to_owned().into()
                 }],
                 |b| Ok(Content::Series(read::labor(&b[0])?)),
             ),
@@ -660,21 +736,127 @@ impl Query {
             Self::Pairs => plan("paires", 6 * HOUR, vec![coins::pairs_call()], |b| {
                 Ok(Content::Pairs(coins::pairs(&b[0])?))
             }),
-            Self::Tracks => Some(Plan {
-                name: "historique-paires".into(),
-                rhythm: Rhythm::Close,
-                calls: vec![coins::pairs_call()],
+            Self::Tracks { venue } => {
+                let (name, calls, follow, read): (_, _, _, Read) = match venue {
+                    Venue::Binance => (
+                        "historique-paires",
+                        vec![coins::pairs_call()],
+                        Follow {
+                            source: Paced::Binance,
+                            calls: coins::track_calls,
+                            shorten: coins::shorten,
+                        },
+                        |b| Ok(Content::Tracks(coins::tracks(b)?)),
+                    ),
+                    Venue::Okx => (
+                        "historique-okx",
+                        venues::contracts_calls(Place::Okx),
+                        Follow {
+                            source: Paced::Okx,
+                            calls: venues::okx_track_calls,
+                            shorten: venues::okx_days,
+                        },
+                        |b| Ok(Content::Tracks(venues::tracks(&b[1..])?)),
+                    ),
+                    Venue::Hyperliquid => (
+                        "historique-hyperliquid",
+                        venues::contracts_calls(Place::Hyperliquid),
+                        Follow {
+                            source: Paced::Hyperliquid,
+                            calls: venues::hyperliquid_track_calls,
+                            shorten: venues::hyperliquid_days,
+                        },
+                        |b| Ok(Content::Tracks(venues::tracks(&b[2..])?)),
+                    ),
+                };
+                Some(Plan {
+                    name: name.into(),
+                    rhythm: Rhythm::Close,
+                    calls,
+                    partial: false,
+                    follow: Some(follow),
+                    read,
+                })
+            }
+            Self::Contracts { venue } => {
+                let (name, read): (_, Read) = match venue {
+                    Place::Okx => ("contrats-okx", |b| {
+                        Ok(Content::Contracts(venues::okx_contracts(b)?))
+                    }),
+                    Place::Hyperliquid => ("contrats-hyperliquid", |b| {
+                        Ok(Content::Contracts(venues::hyperliquid_contracts(b)?))
+                    }),
+                    Place::Kraken | Place::Deribit => return None,
+                };
+                plan(name, 6 * HOUR, venues::contracts_calls(*venue), read)
+            }
+            Self::Derivatives { venue } => {
+                let read: Read = match venue {
+                    Place::Okx => |b| Ok(Content::Derivatives(venues::okx_state(b)?)),
+                    Place::Hyperliquid => {
+                        |b| Ok(Content::Derivatives(venues::hyperliquid_state(b)?))
+                    }
+                    Place::Kraken => |b| Ok(Content::Derivatives(venues::kraken_state(b)?)),
+                    Place::Deribit => |b| Ok(Content::Derivatives(venues::deribit_state(b)?)),
+                };
+                plan("", HALF_MINUTE, venues::state_calls(*venue), read)
+            }
+            Self::Predicted => plan("", 5 * MINUTE, venues::predicted_calls(), |b| {
+                Ok(Content::Predicted(venues::predicted(b)?))
+            }),
+            Self::Interest { coin } => {
+                let calls = crypto::interest_calls(&known(coin)?);
+                plan("", 5 * MINUTE, calls, |b| {
+                    Ok(Content::Curves(crypto::interest(b)?))
+                })
+            }
+            Self::Ratio { coin } => {
+                let calls = crypto::ratio_calls(&known(coin)?);
+                plan("", 5 * MINUTE, calls, |b| {
+                    Ok(Content::Curves(crypto::ratio(b)?))
+                })
+            }
+            Self::Fundings { coin } => {
+                let calls = crypto::funding_calls(&known(coin)?, now_ns() / 1_000_000);
+                several(15 * MINUTE, calls, |b| {
+                    Ok(Content::Curves(crypto::funding(b)?))
+                })
+            }
+            Self::Flows { coin } => {
+                let calls = crypto::flow_calls(&known(coin)?, now_ns() / 1_000_000);
+                several(2 * MINUTE, calls, |b| {
+                    Ok(Content::Curves(crypto::flows(b)?))
+                })
+            }
+            Self::Basis { coin } => Some(Plan {
+                name: String::new(),
+                rhythm: Rhythm::Every(HOUR),
+                calls: crypto::basis_first(&known(coin)?),
+                partial: false,
                 follow: Some(Follow {
-                    source: Paced::Binance,
-                    calls: coins::track_calls,
-                    shorten: coins::shorten,
+                    source: Paced::OkxShort,
+                    calls: crypto::basis_calls,
+                    shorten: crypto::basis_keep,
                 }),
-                read: |b| Ok(Content::Tracks(coins::tracks(b)?)),
+                read: |b| Ok(Content::Curves(crypto::basis(b)?)),
+            }),
+            Self::Spots => several(TEN_SECONDS, crypto::spot_calls(), |b| {
+                Ok(Content::Spots(crypto::spots(b)?))
+            }),
+            Self::Depths { coin } => {
+                let calls = crypto::depth_calls(&known(coin)?);
+                several(HALF_MINUTE, calls, |b| {
+                    Ok(Content::Depths(crypto::depth(b)?))
+                })
+            }
+            Self::Premium => plan("", 5 * MINUTE, crypto::premium_calls(), |b| {
+                Ok(Content::Curves(crypto::premium(b)?))
             }),
             Self::Coins => Some(Plan {
                 name: "capitalisations".into(),
                 rhythm: Rhythm::Every(HOUR),
                 calls: Vec::new(),
+                partial: false,
                 follow: Some(Follow {
                     source: Paced::CoinGecko,
                     calls: coins::coins_calls,
@@ -768,7 +950,7 @@ struct Hub {
     http: reqwest::Client,
     slots: Semaphore,
     /// Une série à la fois, dans l'ordre de [`Paced`].
-    lanes: [tokio::sync::Mutex<()>; 2],
+    lanes: [tokio::sync::Mutex<()>; 5],
     desks: Mutex<HashMap<Query, Desk>>,
 }
 #[derive(Clone)]
@@ -874,15 +1056,30 @@ impl Hub {
         for (i, call) in plan.calls.iter().enumerate() {
             let hub = Arc::clone(self);
             let (url, body) = (call.url.clone(), call.body.clone());
-            calls.spawn(async move { (i, hub.call(&url, body.as_ref()).await) });
+            // Le départ d'une longue série attend son tour ; le reste échoue tout de suite.
+            let tries = if plan.follow.is_some() { TRIES } else { 1 };
+            calls.spawn(async move {
+                let _slot = hub.slots.acquire().await;
+                (i, hub.patiently(&url, body.as_ref(), tries).await)
+            });
         }
         let mut bodies = vec![Vec::new(); plan.calls.len()];
+        let mut last = None;
         while let Some(done) = calls.join_next().await {
             let (i, body) = done.map_err(|e| Error::Refused(e.to_string()))?;
-            bodies[i] = body?;
+            match body {
+                Ok(body) => bodies[i] = body,
+                Err(e) if plan.partial => last = Some(e),
+                Err(e) => return Err(e),
+            }
+        }
+        if let Some(e) = last
+            && bodies.iter().all(Vec::is_empty)
+        {
+            return Err(e);
         }
         if let Some(follow) = plan.follow {
-            let calls = (follow.calls)(&bodies)?;
+            let calls = (follow.calls)(&bodies, today())?;
             bodies.extend(self.one_by_one(calls, follow).await?);
         }
         let read = plan.read;
@@ -910,16 +1107,7 @@ impl Hub {
             }
             let hub = Arc::clone(self);
             running.spawn(async move {
-                let mut tries = 1;
-                let body = loop {
-                    match hub.twice(&call.url, call.body.as_ref()).await {
-                        Err(Error::Status(429)) if tries < TRIES => {
-                            tries += 1;
-                            sleep(NEXT_MINUTE).await;
-                        }
-                        done => break done,
-                    }
-                };
+                let body = hub.patiently(&call.url, call.body.as_ref(), TRIES).await;
                 (i, body.and_then(|b| (follow.shorten)(&call, &b, today())))
             });
         }
@@ -939,9 +1127,19 @@ impl Hub {
             _ => Ok(bodies),
         }
     }
-    /// Une place parmi les demandes ouvertes en même temps, puis deux tentatives.
-    async fn call(&self, url: &str, body: Option<&Value>) -> Result<Vec<u8>, Error> {
-        let _slot = self.slots.acquire().await;
+    /// Après un refus pour excès de demandes, attend la minute suivante, `tries` fois au plus.
+    async fn patiently(
+        &self,
+        url: &str,
+        body: Option<&Value>,
+        tries: usize,
+    ) -> Result<Vec<u8>, Error> {
+        for _ in 1..tries {
+            match self.twice(url, body).await {
+                Err(Error::Status(429)) => sleep(NEXT_MINUTE).await,
+                done => return done,
+            }
+        }
         self.twice(url, body).await
     }
     /// Une seconde tentative si la source ne répond pas ou répond par une panne.

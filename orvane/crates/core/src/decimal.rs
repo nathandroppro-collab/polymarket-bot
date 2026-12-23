@@ -43,6 +43,11 @@ impl Scale {
         })
     }
 
+    /// Même pas, écrit avec le moins de décimales possible.
+    pub fn simplified(&self) -> Result<Self, ScaleError> {
+        Self::from_step(&self.step_text())
+    }
+
     pub fn parse(&self, text: &str) -> Result<i64, ScaleError> {
         let value = units(text, self.decimals)?;
         if value % self.step == 0 {

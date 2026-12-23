@@ -36,7 +36,7 @@ for (let part = 0; part < PARTS; part++)
     page.on("console", (m) => m.type() === "error" && errors.push(m.text()));
     await open(page);
     const all = await page.locator(".menu .waiting kbd").allTextContents();
-    expect(all.length).toBe(78);
+    expect(all.length).toBe(70);
     for (const code of all.filter((_, i) => i % PARTS === part)) {
       await command(page, code);
       const screen = panel(page, code).filter({ visible: true });
@@ -136,14 +136,17 @@ test("les courbes de mêmes dates partagent leur repère", async ({ page }) => {
 test("les pages prêtes ne montrent que des écrans qui marchent ; supprimée, une page ne revient pas", async ({
   page,
 }) => {
-  test.setTimeout(90_000);
+  test.setTimeout(120_000);
   const errors: string[] = [];
   page.on("pageerror", (e) => errors.push(e.message));
   page.on("console", (m) => m.type() === "error" && errors.push(m.text()));
   await page.setViewportSize({ width: 1280, height: 800 });
   await open(page, "/?donnees-de-test");
   const nav = page.locator("nav button");
-  const names = ["Principal", "Marchés", "Order flow", "Options", "Économie", "Devises"];
+  const names = [
+    ...["Principal", "Marchés", "Order flow", "Options"],
+    ...["Économie", "Devises", "Perpétuels", "Matières premières"],
+  ];
   await expect(nav).toHaveText(names);
   const screens = page.locator("[data-panel]").filter({ visible: true });
   for (const name of names) {
@@ -163,7 +166,7 @@ test("les pages prêtes ne montrent que des écrans qui marchent ; supprimée, u
   expect((await title.boundingBox())!.width).toBeGreaterThan(150);
 
   await command(page, "ESPACES");
-  const row = panel(page, "ESPACES").locator("tbody tr", { hasText: "Devises" });
+  const row = panel(page, "ESPACES").locator("tbody tr", { hasText: names.at(-1)! });
   await row.getByRole("button", { name: "Supprimer" }).click();
   await page.getByRole("button", { name: "Confirmer la suppression" }).click();
   await expect(nav).toHaveText(names.slice(0, -1));

@@ -1,5 +1,6 @@
 import { heatColor, heatLevel, type Color } from "@orvane/renderer";
 import { formatNumber, formatTime } from "../format";
+import { unitOf } from "../pairs/registry";
 import { app, dictionary } from "../state";
 import { short } from "./FlowView";
 import {
@@ -475,7 +476,7 @@ export class HeatView extends GpuSurface {
     if (params.last && this.right === null) this.lastPrice(y(middle), x(this.tip));
     const pointed = this.volumes(f, x, y, quantity, info.priceStep * info.qtyStep);
     this.missing(f.from, a, b, step, x, bottom);
-    if (ready) this.legend(tones, quantity, params.symbol.replace(/USDT$/, ""));
+    if (ready) this.legend(tones, quantity, unitOf(params.symbol));
     ctx.restore();
 
     const { traded, book } = this.sides;

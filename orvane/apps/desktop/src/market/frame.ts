@@ -126,6 +126,8 @@ export const CVD = 13;
 export class Bars {
   epoch = -1;
   data = new Float64Array(0);
+  /** Un VWAP est calculé au cours moyen des barres, faute du montant échangé. */
+  estimated = false;
 
   constructor(private readonly stride = BAR) {}
 
@@ -145,8 +147,10 @@ export class Bars {
     const last = this.lastStart;
     const incoming = body.subarray(2);
     this.epoch = body[0]!;
+    const flags = body[1]!;
+    this.estimated = flags >= 2;
     let keep = 0;
-    if (body[1] === 0) {
+    if (flags % 2 === 0) {
       keep = before;
       while (keep > 0 && this.at(keep - 1, 0) >= (incoming[0] ?? Infinity)) keep -= 1;
     }

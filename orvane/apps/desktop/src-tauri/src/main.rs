@@ -71,6 +71,7 @@ fn main() {
             commands::options,
             commands::statistics,
             commands::quotes,
+            commands::liquidations,
             commands::diagnostics,
             commands::uptime_ms,
             commands::channel_benchmark,

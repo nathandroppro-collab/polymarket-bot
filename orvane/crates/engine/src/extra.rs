@@ -1,14 +1,15 @@
-//! Paires ouvertes à la demande. Chacune a sa liaison, son calcul et son état ; elle se ferme
-//! seule quand plus aucun panneau ne la lit. Elles ne sont pas enregistrées sur le disque.
+//! Paires et contrats ouverts à la demande. Chacun a sa liaison, son calcul et son état ; il se
+//! ferme seul quand plus aucun panneau ne le lit. Ils ne sont pas enregistrés sur le disque.
 
 use std::collections::HashMap;
+use std::ops::RangeInclusive;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use crossbeam_channel::{Receiver, RecvTimeoutError, bounded};
-use orvane_connectors::binance;
-use orvane_core::{Event, InstrumentId};
+use orvane_connectors::{binance, hyperliquid, okx};
+use orvane_core::{Event, InstrumentId, Source};
 use tokio::sync::mpsc::{self, UnboundedSender};
 
 use crate::{BATCH, CALM_SILENCE, State, lock};
@@ -34,9 +35,21 @@ pub struct Extras {
     allowed: bool,
 }
 
-/// Un nom qui peut aller dans une adresse. Binance en a quelques-uns en chinois.
-fn is_name(symbol: &str) -> bool {
-    (5..=24).contains(&symbol.chars().count()) && symbol.chars().all(char::is_alphanumeric)
+/// Bourse d'un nom, s'il peut en être un et aller dans une adresse.
+fn source_of(symbol: &str) -> Option<Source> {
+    let plain = |t: &str, extra: char, sizes: RangeInclusive<usize>| {
+        sizes.contains(&t.chars().count()) && t.chars().all(|c| c.is_alphanumeric() || c == extra)
+    };
+    // « XAU-USDT-SWAP » chez OKX, « xyz:SP500 » chez Hyperliquid.
+    if let Some(name) = symbol.strip_suffix("-SWAP") {
+        plain(name, '-', 5..=24).then_some(Source::OkxSwap)
+    } else if let Some((market, name)) = symbol.split_once(':') {
+        let is_known = matches!(market, "hl" | "xyz") && plain(name, '_', 1..=20);
+        is_known.then_some(Source::HyperliquidPerp)
+    } else {
+        // Binance a quelques noms en chinois.
+        plain(symbol, 'A', 5..=24).then_some(Source::BinanceSpot)
+    }
 }
 
 impl Extras {
@@ -55,9 +68,7 @@ impl Extras {
             *lock(&e.read) = Instant::now();
             return Some(Arc::clone(&e.state));
         }
-        if !self.allowed || !is_name(symbol) {
-            return None;
-        }
+        let source = source_of(symbol).filter(|_| self.allowed)?;
         if open.len() >= MOST {
             let age = |e: &Extra| lock(&e.read).elapsed();
             let oldest = open.iter().max_by_key(|(_, e)| age(e))?;
@@ -69,7 +80,7 @@ impl Extras {
                 e.closed.store(true, Ordering::Relaxed);
             }
         }
-        let extra = start(symbol.to_owned()).ok()?;
+        let extra = start(symbol.to_owned(), source).ok()?;
         let state = Arc::clone(&extra.state);
         open.insert(symbol.to_owned(), extra);
         Some(state)
@@ -95,7 +106,7 @@ impl Extras {
     }
 }
 
-fn start(symbol: String) -> std::io::Result<Extra> {
+fn start(symbol: String, source: Source) -> std::io::Result<Extra> {
     let (tx, events) = bounded(QUEUE);
     let (resync, wanted) = mpsc::unbounded_channel();
     let runtime = tokio::runtime::Builder::new_current_thread()
@@ -114,8 +125,15 @@ fn start(symbol: String) -> std::io::Result<Extra> {
     let name = symbol.to_lowercase();
     // Ce fil s'arrête seul quand le suivant ne lit plus.
     std::thread::Builder::new().name(name).spawn(move || {
-        if let Ok(http) = binance::client() {
-            runtime.block_on(binance::run(http, &[&symbol], tx, wanted));
+        let Ok(http) = orvane_connectors::client() else {
+            return;
+        };
+        match source {
+            Source::BinanceSpot => runtime.block_on(binance::run(http, &[&symbol], tx, wanted)),
+            Source::OkxSwap => runtime.block_on(okx::run(http, &symbol, tx, wanted)),
+            Source::HyperliquidPerp => {
+                runtime.block_on(hyperliquid::run(http, &symbol, tx, wanted));
+            }
         }
     })?;
     std::thread::Builder::new()
@@ -156,8 +174,15 @@ mod tests {
 
     #[test]
     fn only_names_of_pairs_are_opened() {
-        for name in ["SOLUSDT", "1INCHUSDT", "币安人生USDT", "NVDABUSDT"] {
-            assert!(is_name(name), "{name}");
+        for (name, source) in [
+            ("SOLUSDT", Source::BinanceSpot),
+            ("1INCHUSDT", Source::BinanceSpot),
+            ("币安人生USDT", Source::BinanceSpot),
+            ("XAU-USDT-SWAP", Source::OkxSwap),
+            ("xyz:SP500", Source::HyperliquidPerp),
+            ("hl:BTC", Source::HyperliquidPerp),
+        ] {
+            assert_eq!(source_of(name), Some(source), "{name}");
         }
         let long = "A".repeat(25);
         for name in [
@@ -167,9 +192,15 @@ mod tests {
             "BTC USDT",
             "A&b=cUSDT",
             "../USDT",
+            "XAU-USDT",
+            "A/B-USDT-SWAP",
+            "-SWAP",
+            "xyz:",
+            "autre:SP500",
+            "xyz:SP/500",
             &long,
         ] {
-            assert!(!is_name(name), "{name}");
+            assert_eq!(source_of(name), None, "{name}");
         }
         assert!(Extras::new(false).get("SOLUSDT").is_none());
         assert!(Extras::new(true).get("BTC/USDT").is_none());

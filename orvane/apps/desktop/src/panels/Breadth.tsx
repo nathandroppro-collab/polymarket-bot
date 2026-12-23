@@ -7,16 +7,17 @@ import type { PanelModule, PanelProps } from "../modules";
 import { inClass, type ClassId, type Row } from "../pairs/assets";
 import { breadth, histogram } from "../pairs/breadth";
 import { moveOf } from "../pairs/cells";
-import { ClassPick, FLOORS, FloorPick, PairFrame } from "../pairs/Frame";
+import { ClassPick, FLOORS, FloorPick, PairFrame, VenuePick } from "../pairs/Frame";
 import { groupIndex, quadrant, rotation, type Rotation } from "../pairs/rotation";
 import { isShareSector, SECTORS, type SectorId } from "../pairs/sectors";
 import { average, type Base } from "../pairs/stats";
 import { useUniverse } from "../pairs/universe";
+import { VENUES, type Venue } from "../pairs/venue";
 import { facts, plot, scatter, table, type Cell, type Text } from "../screens/model";
 import { Line, Put, Section } from "../screens/Screen";
 
 const KINDS = ["all", "coins", "shares"] as const satisfies readonly ClassId[];
-const BREADTH = { tab: 0, kind: "coins", floor: 1e6, months: 12 };
+const BREADTH = { tab: 0, venue: "binance", kind: "coins", floor: 1e6, months: 12 };
 const EDGES = [-20, -10, -5, -2, 0, 2, 5, 10, 20];
 const BINS: Text[] = [
   "≤ −20",
@@ -31,7 +32,7 @@ const BINS: Text[] = [
   "≥ 20",
 ];
 const NOTE =
-  "Calculé par Orvane sur les paires de Binance contre dollar en cotation aujourd'hui : celles qui ont disparu manquent au passé.|Computed by Orvane from Binance dollar pairs listed today: those since removed are missing from the past.";
+  "Calculé par Orvane sur les paires contre dollar ou les contrats en cotation aujourd'hui : ceux qui ont disparu manquent au passé.|Computed by Orvane from the dollar pairs or contracts listed today: those since removed are missing from the past.";
 
 const series = (key: string, days: readonly number[], values: readonly number[]): Series => {
   const kept = days.map((d, i) => [d, values[i]!] as const).filter(([, v]) => !Number.isNaN(v));
@@ -56,9 +57,14 @@ function usePast(bases: ReadonlyMap<string, Base>, names: string) {
 }
 
 function BreadthPanel(props: PanelProps) {
-  const desk = useDesk(props, BREADTH, { tab: [0], kind: KINDS, floor: FLOORS });
+  const desk = useDesk(props, BREADTH, {
+    tab: [0],
+    venue: VENUES,
+    kind: KINDS,
+    floor: FLOORS,
+  });
   const { params, change: set, tr } = desk;
-  const universe = useUniverse();
+  const universe = useUniverse([params.venue as Venue]);
   const rows = universe.rows.filter(
     (r) => inClass(r.asset, params.kind as ClassId) && r.quote.volume >= params.floor,
   );
@@ -86,6 +92,7 @@ function BreadthPanel(props: PanelProps) {
       note={NOTE}
       controls={
         <>
+          <VenuePick value={params.venue} onChange={(venue) => set({ venue })} />
           <ClassPick
             options={KINDS}
             value={params.kind as ClassId}
@@ -192,7 +199,7 @@ function BreadthPanel(props: PanelProps) {
   );
 }
 
-const ROTATION = { tab: 0, kind: "coins", against: "bitcoin", chosen: "" };
+const ROTATION = { tab: 0, venue: "binance", kind: "coins", against: "bitcoin", chosen: "" };
 const AGAINST: readonly (readonly [string, Text])[] = [
   ["bitcoin", "Contre le bitcoin|Versus bitcoin"],
   ["market", "Contre l'ensemble|Versus all"],
@@ -210,18 +217,21 @@ const ROTATION_NOTE =
 function RotationPanel(props: PanelProps) {
   const desk = useDesk(props, ROTATION, {
     tab: [0],
+    venue: VENUES,
     kind: ["coins", "shares"],
     against: AGAINST.map(([a]) => a),
   });
   const { params, change: set, tr } = desk;
-  const universe = useUniverse();
+  const universe = useUniverse([params.venue as Venue]);
   const { assets, bases } = universe;
   const isShares = params.kind === "shares";
   const against = isShares ? "market" : params.against;
   const found = useMemo(() => {
     const groups = new Map<SectorId, Base[]>();
     for (const a of assets) {
-      if (a.quote !== "USDT" || !inClass(a, isShares ? "shares" : "coins")) continue;
+      // Chez Binance, une même cryptomonnaie se cote aussi en euros ou en bitcoins.
+      if (a.venue === "binance" && a.quote !== "USDT") continue;
+      if (!inClass(a, isShares ? "shares" : "coins")) continue;
       const base = bases.get(a.symbol);
       if (base) groups.set(a.sector, [...(groups.get(a.sector) ?? []), base]);
     }
@@ -229,7 +239,7 @@ function RotationPanel(props: PanelProps) {
     const end = Math.max(...all.map((b) => b.first + b.closes.length - 1));
     // Les jetons d'actions n'existent que depuis l'été 2026.
     const length = isShares ? 150 : LENGTH;
-    const bitcoin = bases.get("BTCUSDT");
+    const bitcoin = ["BTCUSDT", "BTC-USDT-SWAP", "hl:BTC"].map((s) => bases.get(s)).find(Boolean);
     const reference = groupIndex(against === "bitcoin" && bitcoin ? [bitcoin] : all, end, length);
     return [...groups]
       .filter(([id, own]) => own.length >= 3 && isShareSector(id) === isShares)
@@ -252,6 +262,7 @@ function RotationPanel(props: PanelProps) {
       note={ROTATION_NOTE}
       controls={
         <>
+          <VenuePick value={params.venue} onChange={(venue) => set({ venue, chosen: "" })} />
           <ClassPick
             options={["coins", "shares"]}
             value={params.kind as ClassId}

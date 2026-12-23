@@ -1,5 +1,50 @@
 # État réel du projet
 
+## Contrats perpétuels et plusieurs plateformes — 23 décembre 2026
+
+Deuxième bloc des sources gratuites. Le menu compte **162 fonctions** : 92 utilisables et 70 qui attendent une source.
+
+### Ce qui fonctionne
+
+- **Order flow de l'or, du pétrole, des indices et des devises, sans abonnement** : `GRAPH`, `DOM`, `TAPE`, `FLOW`, `HEAT`, `PROFIL`, `CVD` et `SIGFLUX` s'ouvrent sur près de 900 contrats perpétuels d'OKX et d'Hyperliquid. `OR FLOW` ou `SP500 HEAT` suffit.
+- **`CRYPTO`** : positions ouvertes, financement et flux par plateforme ; tous les contrats ; liquidations probables, `ESTIMÉ`. **`BASE`** : futures datés et financement comparé.
+- **`LIQUID`** : liquidations d'OKX, notées tant qu'Orvane est ouvert. **`ARBITRAGE`** : écarts entre quatre plateformes, frais réglables. **`AGREGE`** : flux et profondeur réunis.
+- **`METAUX`**, **`ENERGIE`**, **`MATIERES`** : contrats en direct, ce qui porte l'or, marges, positions des fonds.
+- **`MONDE`** et **`INDICES`** montrent maintenant le niveau des indices et trois devises en direct. Les listes, `ACTIFS`, `SCAN`, `CARTE`, `INFO`, `COMPARE` et `AMPLEUR` acceptent les trois plateformes.
+- **En-tête** : S&P 500, or, Nasdaq 100, pétrole et euro à côté de BTC et ETH, selon la largeur.
+- **Deux pages de plus** : « Perpétuels » et « Matières premières ».
+
+### Défauts trouvés et corrigés
+
+- **Le débit du moteur était tombé à 160 000 événements par seconde**, sous l'objectif de 200 000, depuis la phase 2 : je ne l'avais pas remesuré. L'image du carnet relisait une à une toutes les modifications des cinq dernières secondes. Elles sont maintenant réunies par dixième de seconde : 1,13 million d'événements par seconde, et une image en 1 ms au lieu de 24.
+- Le contrat sur l'euro se coupait de temps en temps : Hyperliquid envoie parfois des sommes comme « 1104708.6000000001 ».
+- La prime de Coinbase affichait un faux écart de 17 points de base : Coinbase publie l'heure en cours avec retard.
+- Dans la recherche, « or » donnait Oracle d'abord et « pétrole » rien.
+- Le S&P 500 n'avait pas de delta cumulé, faute de connaître le début du jour. Il part maintenant de la première transaction connue, et le titre le dit.
+- Une plateforme muette vidait tout un écran. Les autres s'affichent maintenant sans l'attendre.
+
+### Tests
+
+| Suite                         | Résultat                                                                                  |
+| ----------------------------- | ----------------------------------------------------------------------------------------- |
+| Rust                          | 168 réussis, clippy sans avertissement                                                    |
+| Unitaires TypeScript          | 280 réussis                                                                               |
+| Interface dans Chromium       | 81 réussis, dont les huit pages prêtes à 1280 × 800                                       |
+| Navigateur sur le vrai marché | réussi : or chez OKX, S&P 500 chez Hyperliquid, liquidations et quatorze sources          |
+| Débit du moteur               | 1,13 million d'événements par seconde, écriture comprise, sans perte (objectif : 200 000) |
+| Ouverture d'un contrat        | carnet affiché en 0,5 à 0,8 s pour l'or, le S&P 500, l'euro et le yen                     |
+
+- Première lecture des clôtures : une minute pour les 558 contrats d'OKX, six minutes et demie pour 145 contrats d'Hyperliquid. Elles sont ensuite gardées, et les cours s'affichent sans les attendre.
+
+### Limites
+
+- **Ce sont des contrats perpétuels** : ils suivent le marché officiel, mais leurs volumes et leur carnet sont ceux d'OKX ou d'Hyperliquid, pas ceux du CME.
+- Transactions passées : la journée pour l'or, environ une heure pour le bitcoin chez OKX, rien chez Hyperliquid. Le footprint et la heatmap commencent donc à l'ouverture du panneau.
+- Binance Futures et Bybit refusent les adresses américaines, dont celle des essais : non branchés.
+- Les liquidations n'existent que pendant qu'Orvane est ouvert, et OKX prévient qu'elles ne sont pas complètes.
+- L'adresse européenne d'OKX est prévue mais n'a pas pu être essayée d'ici.
+- Aucune source gratuite pour la courbe à terme du pétrole, ni pour les matières agricoles en direct.
+
 ## Toutes les paires de Binance — 23 décembre 2026
 
 Premier bloc des sources gratuites, demandées par l'utilisateur. Le menu compte **162 fonctions** : 84 utilisables et 78 qui attendent une source.

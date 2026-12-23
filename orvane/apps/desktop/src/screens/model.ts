@@ -120,6 +120,8 @@ export type BlockData =
       values: (number | null)[][];
       /** Repères verticaux : rang sur l'axe, éventuellement entre deux catégories. */
       marks?: [number, Text][];
+      /** Rangs grisés, du premier au dernier compris : rien n'y a été mesuré. */
+      gaps?: (readonly [number, number])[];
     }
   | { type: "matrix"; values: (number | null)[][] }
   | { type: "tree"; items: Leaf[] }
@@ -133,9 +135,13 @@ export type BlockData =
       line?: readonly [number, number];
       /** Deux axes qui séparent le nuage en quatre. */
       cross?: readonly [number, number];
+      /** Ce que dit chaque couleur ; vide : couleur absente du nuage. */
+      tones?: readonly Text[];
     };
 export interface ScatterPoint {
   label: string;
+  /** Écrit à côté du repère à la place de `label` ; vide : rien. */
+  short?: string;
   x: number;
   y: number;
   /** Rang d'une couleur de série. */

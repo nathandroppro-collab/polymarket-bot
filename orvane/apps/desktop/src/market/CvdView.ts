@@ -40,6 +40,29 @@ export class CvdView extends BarSurface {
     this.added(this.bars.receive(body));
   }
 
+  /**
+   * Cumul de chaque barre. Quand aucun ne remonte à l'ancre, faute de transactions passées, il
+   * part de la première barre dont le delta est connu, dont le rang est rendu avec lui.
+   */
+  private totals(): { values: Float64Array; since: number } {
+    const values = new Float64Array(this.count);
+    let [known, since] = [false, -1];
+    for (let i = 0; i < this.count; i++) {
+      values[i] = this.bars.at(i, TOTAL);
+      known ||= !Number.isNaN(values[i]);
+    }
+    if (known) return { values, since };
+    let sum = NaN;
+    for (let i = 0; i < this.count; i++) {
+      const delta = this.bars.at(i, DELTA);
+      if (Number.isNaN(delta)) sum = NaN;
+      else if (Number.isNaN(sum)) [sum, since] = [delta, i];
+      else sum += delta;
+      values[i] = sum;
+    }
+    return { values, since };
+  }
+
   /** Cumul de chaque tranche de taille depuis minuit UTC. */
   private sizes(first: number, last: number): Float64Array[] {
     const day = (i: number) => Math.floor(this.bars.at(i, START) / DAY);
@@ -120,13 +143,14 @@ export class CvdView extends BarSurface {
     );
 
     // CVD : barres avec leurs extrêmes, ou une ligne par tranche de taille
+    const { values: totals, since } = this.totals();
     const values: number[] = [];
     const parts = params.split ? this.sizes(first, last) : [];
     if (params.split) for (const p of parts) values.push(...p);
     else
       each((i) => {
-        const start = bars.at(i, TOTAL) - bars.at(i, DELTA);
-        values.push(bars.at(i, TOTAL), start);
+        const start = totals[i]! - bars.at(i, DELTA);
+        values.push(totals[i]!, start);
         if (!Number.isNaN(bars.at(i, LOW)))
           values.push(start + bars.at(i, LOW), start + bars.at(i, HIGH));
       });
@@ -138,7 +162,7 @@ export class CvdView extends BarSurface {
     });
     if (!params.split)
       each((i) => {
-        const end = bars.at(i, TOTAL);
+        const end = totals[i]!;
         if (Number.isNaN(end)) return;
         const start = end - bars.at(i, DELTA);
         const ink = end >= start ? "buy" : "sell";
@@ -154,11 +178,12 @@ export class CvdView extends BarSurface {
 
     // Delta de chaque barre
     let most = 1;
-    each((i) => (most = Math.max(most, Math.abs(bars.at(i, DELTA)))));
+    each((i) => (most = Math.max(most, Math.abs(bars.at(i, DELTA)) || 0)));
     const zero = (totalEnd + bottom) / 2;
     const unit = ((bottom - totalEnd) / 2 - 3) / most;
     each((i) => {
       const d = bars.at(i, DELTA);
+      if (Number.isNaN(d)) return;
       const h = Math.abs(d) * unit;
       this.box(this.x(i) - body / 2, d >= 0 ? zero - h : zero, body, h, d >= 0 ? "buy" : "sell");
     });
@@ -176,10 +201,16 @@ export class CvdView extends BarSurface {
       this.text(quantity(v), right, total.y(v), "muted", "right");
     this.text(`±${quantity(most)}`, right, totalEnd + 10, "muted", "right");
     this.text(t.market.price, 6, 10, "muted");
-    this.text(params.split ? t.flow.sizesSince : t.title.CVD, 6, priceEnd + 10, "muted");
+    const title =
+      since < 0 ? t.title.CVD : t.flow.cvdSince(formatTime(this.start(since), settings, "minute"));
+    this.text(params.split ? t.flow.sizesSince : title, 6, priceEnd + 10, "muted");
     this.text(t.flow.delta, 6, totalEnd + 10, "muted");
     if (params.split)
       t.flow.sizes.forEach((name, k) => this.text(name, 6, priceEnd + 10 + (k + 1) * 15, INKS[k]!));
+
+    let known = 0;
+    each((i) => (known += Number(!Number.isNaN(bars.at(i, DELTA)))));
+    if (known === 0) this.text(t.flow.unsplit, 6, (priceEnd + totalEnd) / 2, "muted");
 
     const { index, inside } = this.pointed(bottom);
     if (inside) this.cross(index, bottom);
@@ -192,7 +223,7 @@ export class CvdView extends BarSurface {
     const at = (field: number) => bars.at(index, field);
     this.events.onReadout(
       `${formatTime(at(START), settings, "full")}   O ${this.price(at(OPEN), info)}` +
-        `   C ${this.price(at(CLOSE), info)}   Δ ${quantity(at(DELTA))}   CVD ${quantity(at(TOTAL))}` +
+        `   C ${this.price(at(CLOSE), info)}   Δ ${quantity(at(DELTA))}   CVD ${quantity(totals[index]!)}` +
         `   Δ min ${quantity(at(LOW))}   Δ max ${quantity(at(HIGH))}`,
     );
     renderer.draw(batch, this.color("panel"));

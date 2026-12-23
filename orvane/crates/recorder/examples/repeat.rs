@@ -51,7 +51,7 @@ async fn main() -> Result<(), AnyError> {
         return Err("le dossier de sortie existe déjà".into());
     }
     let sources: Vec<PathBuf> = args.collect();
-    let http = binance::client()?;
+    let http = orvane_connectors::client()?;
     let instruments = binance::instruments(&http, &["BTCUSDT", "ETHUSDT"]).await?;
     let until = now_ns();
     for i in &instruments {

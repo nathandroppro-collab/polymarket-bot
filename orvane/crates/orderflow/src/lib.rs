@@ -23,21 +23,32 @@ const RECENT_TRADES: usize = 20_000;
 #[derive(Debug)]
 pub struct Series {
     interval: Interval,
+    /// Les barres de la bourse disent leur dernière transaction. Sinon, elles arrivent
+    /// entières chaque seconde et les transactions n'y apportent que le prix, puis le partage
+    /// entre achats et ventes dès qu'elles sont toutes connues.
+    numbered: bool,
     bars: VecDeque<Bar>,
     recent: VecDeque<Trade>,
     /// Dernière transaction incluse ; `None` tant que la bourse n'a pas donné la barre en cours.
     included: Option<u64>,
+    /// Dernière transaction reçue sans interruption depuis.
+    last: Option<u64>,
     /// Change quand des barres anciennes changent : l'affichage doit tout relire.
     epoch: u64,
 }
 
 impl Series {
     pub fn new(interval: Interval) -> Self {
+        Self::numbered(interval, true)
+    }
+    pub fn numbered(interval: Interval, numbered: bool) -> Self {
         Self {
             interval,
+            numbered,
             bars: VecDeque::new(),
             recent: VecDeque::new(),
             included: None,
+            last: None,
             epoch: 0,
         }
     }
@@ -63,7 +74,13 @@ impl Series {
     /// jusqu'à la prochaine barre envoyée par la bourse.
     pub fn interrupt(&mut self) {
         self.included = None;
+        self.last = None;
         self.recent.clear();
+        if !self.numbered
+            && let Some(b) = self.bars.back_mut()
+        {
+            *b = b.unsplit(b.volume());
+        }
     }
 
     /// Barres closes venues de la bourse ; elles remplacent les nôtres.
@@ -77,6 +94,10 @@ impl Series {
 
     /// Barre en cours (ou tout juste close) selon la bourse.
     pub fn on_bar(&mut self, bar: Bar) {
+        if !self.numbered {
+            self.on_whole_bar(bar);
+            return;
+        }
         if let Some(ours) = self.bars.iter().rev().find(|b| b.start_ns == bar.start_ns)
             && self.included.is_some()
             && ours.meta.sequence > bar.meta.sequence
@@ -102,8 +123,77 @@ impl Series {
         }
     }
 
+    /// Barre entière. La nôtre est gardée si elle compte au moins autant : elle est plus récente.
+    fn on_whole_bar(&mut self, bar: Bar) {
+        self.included = Some(bar.meta.sequence);
+        let at = self.bars.partition_point(|b| b.start_ns < bar.start_ns);
+        let is_last = at + 1 >= self.bars.len();
+        match self.bars.get_mut(at).filter(|b| b.start_ns == bar.start_ns) {
+            Some(b) if b.split && agrees(b.volume(), bar.volume(), is_last) => {
+                b.open = bar.open;
+                b.high = b.high.max(bar.high);
+                b.low = b.low.min(bar.low);
+                b.meta.ts_received_ns = bar.meta.ts_received_ns;
+            }
+            Some(b) => *b = bar,
+            None => self.bars.insert(at, bar),
+        }
+        self.trim();
+    }
+
+    /// Prix d'une transaction, et son volume si la barre est faite de nos transactions.
+    fn follow_price(&mut self, t: &Trade) -> bool {
+        let follows = self.last.replace(t.meta.sequence) == t.meta.sequence.checked_sub(1);
+        let start_ns = self.interval.start_of(t.meta.ts_exchange_ns);
+        let (true, Some(last)) = (self.included.is_some(), self.bars.back_mut()) else {
+            return false;
+        };
+        if last.start_ns != start_ns || last.split {
+            let is_new = last.start_ns < start_ns;
+            let added = self.include(t);
+            // Sans la transaction précédente, rien ne prouve que la barre commence ici.
+            if is_new
+                && !follows
+                && let Some(b) = self.bars.back_mut()
+            {
+                *b = b.unsplit(b.volume());
+            }
+            return added;
+        }
+        last.high = last.high.max(t.price);
+        last.low = last.low.min(t.price);
+        last.close = t.price;
+        last.meta.ts_received_ns = t.meta.ts_received_ns;
+        true
+    }
+
+    /// Partage entre achats et ventes des barres dont `known` connaît toutes les transactions,
+    /// de la plus récente à la plus ancienne : `(achats, ventes, Σ prix × quantité, nombre)`.
+    /// Il n'est retenu que s'il redonne le volume de la bourse.
+    pub fn refine(&mut self, known: impl Fn(i64, i64) -> Option<(i64, i64, i64, u64)>) {
+        let length = self.interval.nanos();
+        let mut is_last = true;
+        for b in self.bars.iter_mut().rev() {
+            let is_last = std::mem::replace(&mut is_last, false);
+            if b.split {
+                continue;
+            }
+            let Some((buy, sell, notional, trades)) = known(b.start_ns, b.start_ns + length) else {
+                return;
+            };
+            if agrees(buy + sell, b.volume(), is_last) {
+                (b.buy, b.sell) = (Qty(buy), Qty(sell));
+                (b.notional, b.trades) = (notional, trades);
+                (b.split, b.valued) = (true, true);
+            }
+        }
+    }
+
     /// Renvoie vrai si les barres ont changé.
     pub fn on_trade(&mut self, trade: &Trade) -> bool {
+        if !self.numbered {
+            return self.follow_price(trade);
+        }
         if self.recent.len() == RECENT_TRADES {
             self.recent.pop_front();
         }
@@ -139,7 +229,9 @@ impl Series {
                 close: t.price,
                 buy: Qty(0),
                 sell: Qty(0),
+                split: true,
                 notional: 0,
+                valued: true,
                 trades: 0,
             });
             self.trim();
@@ -165,6 +257,12 @@ impl Series {
             self.bars.pop_front();
         }
     }
+}
+
+/// Volume de nos transactions face à celui de la bourse. Dans la barre en cours, nous pouvons
+/// avoir reçu une transaction qu'elle n'a pas encore comptée.
+fn agrees(ours: i64, theirs: i64, is_last: bool) -> bool {
+    ours == theirs || is_last && ours > theirs
 }
 
 #[cfg(test)]
@@ -205,7 +303,9 @@ mod testing {
             close,
             buy: Qty(buy),
             sell: Qty(sell),
+            split: true,
             notional: 0,
+            valued: true,
             trades,
         }
     }
@@ -286,5 +386,76 @@ mod tests {
         s.on_history(&[bar(0, 0, [3; 4], 1, 0, 1), bar(0, MINUTE, [4; 4], 1, 0, 1)]);
         let starts: Vec<_> = s.bars().iter().map(|b| b.start_ns / MINUTE).collect();
         assert_eq!(starts, [0, 1, 2]);
+    }
+
+    /// Barre entière de la bourse, sans partage entre achats et ventes.
+    fn whole(start: i64, ohlc: [i64; 4], volume: i64) -> Bar {
+        bar(0, start, ohlc, 0, 0, 0).unsplit(volume)
+    }
+    fn volumes(s: &Series) -> Vec<(i64, bool)> {
+        s.bars().iter().map(|b| (b.volume(), b.split)).collect()
+    }
+
+    #[test]
+    fn a_whole_bar_is_split_once_every_trade_is_known() {
+        let mut s = Series::numbered(Interval::M1, false);
+        assert!(!s.on_trade(&trade(1, 1, 100, 3, Buy)), "aucune barre");
+        s.on_bar(whole(0, [100, 101, 99, 100], 10));
+        // Le prix suit la transaction ; le volume attend la bourse.
+        assert!(s.on_trade(&trade(2, 5, 103, 4, Buy)));
+        assert_eq!((s.bars()[0].high.0, s.bars()[0].close.0), (103, 103));
+        assert_eq!(volumes(&s), [(10, false)]);
+        s.on_bar(whole(0, [100, 103, 99, 103], 14));
+        s.refine(|start, end| {
+            assert_eq!((start, end), (0, MINUTE));
+            Some((8, 6, 1_400, 5))
+        });
+        assert_eq!(shape(&s.bars()[0]), (0, [100, 103, 99, 103], 8, 6, 5));
+        // Ensuite chaque transaction s'ajoute, et une barre en retard ne retire rien.
+        s.on_trade(&trade(3, 9, 102, 1, Sell));
+        s.on_bar(whole(0, [100, 103, 99, 103], 14));
+        assert_eq!(shape(&s.bars()[0]), (0, [100, 103, 99, 102], 8, 7, 6));
+        // La bourse en compte davantage : il nous en manque, le partage n'est plus sûr.
+        s.on_bar(whole(0, [100, 103, 99, 102], 20));
+        assert_eq!(volumes(&s), [(20, false)]);
+    }
+
+    #[test]
+    fn a_split_that_does_not_add_up_is_refused() {
+        let mut s = Series::numbered(Interval::M1, false);
+        s.on_history(&[0, 1, 2, 3].map(|i| whole(i * MINUTE, [1; 4], 10)));
+        s.on_bar(whole(4 * MINUTE, [1; 4], 10));
+        // La première minute est juste, mais une transaction manque dans la deuxième.
+        s.refine(|start, _| match start / MINUTE {
+            0 | 2 => Some((5, 5, 10, 2)),
+            3 => Some((6, 5, 11, 2)),
+            // Dans la barre en cours, nous pouvons être en avance sur la bourse.
+            4 => Some((9, 3, 12, 4)),
+            _ => None,
+        });
+        assert_eq!(
+            volumes(&s),
+            [
+                (10, false),
+                (10, false),
+                (10, true),
+                (10, false),
+                (12, true)
+            ]
+        );
+    }
+
+    #[test]
+    fn a_new_bar_is_ours_only_if_no_trade_is_missing() {
+        let mut s = Series::numbered(Interval::M1, false);
+        s.on_bar(whole(0, [100; 4], 5));
+        s.on_trade(&trade(1, 9, 100, 1, Buy));
+        s.on_trade(&trade(2, MINUTE, 101, 3, Buy));
+        s.on_trade(&trade(5, 2 * MINUTE, 102, 2, Sell));
+        assert_eq!(volumes(&s), [(5, false), (3, true), (2, false)]);
+        s.on_trade(&trade(6, 3 * MINUTE, 103, 7, Buy));
+        s.interrupt();
+        assert_eq!(volumes(&s)[3], (7, false), "la suite manquera");
+        assert!(!s.on_trade(&trade(9, 3 * MINUTE + 1, 104, 1, Buy)));
     }
 }

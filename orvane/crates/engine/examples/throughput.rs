@@ -38,6 +38,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         symbol: "BTCUSDT".into(),
         price: Scale::from_step("0.01")?,
         qty: Scale::from_step("0.00001")?,
+        coarse: 1,
     }]))?;
     tx.send(Event::Connection(
         Source::BinanceSpot,

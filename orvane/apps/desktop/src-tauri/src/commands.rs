@@ -1,7 +1,8 @@
 use std::sync::MutexGuard;
 
 use orvane_engine::{
-    Answer, Board, Page as StatisticsPage, Query, Recording, StatisticsQuery, Status, View,
+    Answer, Board, Liquidated, Page as StatisticsPage, Query, Recording, StatisticsQuery, Status,
+    Venue, View,
 };
 use orvane_storage::{State as StoredState, Store, Workspace};
 use serde::Serialize;
@@ -80,10 +81,16 @@ pub async fn statistics(
     Ok(app.engine.statistics(query, known).await)
 }
 
-/// Cours de toutes les paires, changés depuis `after`.
+/// Cours d'une plateforme, changés depuis `after`.
 #[tauri::command]
-pub async fn quotes(app: State<'_, App>, after: u64) -> Reply<Board> {
-    Ok(app.engine.quotes(after).await)
+pub async fn quotes(app: State<'_, App>, venue: Venue, after: u64) -> Reply<Board> {
+    Ok(app.engine.quotes(venue, after).await)
+}
+
+/// Liquidations notées après `after` ; 0 : toutes celles des derniers jours.
+#[tauri::command]
+pub async fn liquidations(app: State<'_, App>, after: u64) -> Reply<Liquidated> {
+    Ok(app.engine.liquidations(after).await)
 }
 
 #[tauri::command]

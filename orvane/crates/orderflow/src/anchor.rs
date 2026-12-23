@@ -48,6 +48,8 @@ fn sums(b: &Bar) -> Sums {
         notional: i128::from(b.notional),
         squares: 0,
         delta: b.delta(),
+        split: b.split,
+        valued: b.valued,
     }
 }
 

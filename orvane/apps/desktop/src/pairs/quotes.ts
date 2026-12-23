@@ -1,20 +1,23 @@
 import { useSyncExternalStore } from "react";
 import { backend } from "../backend";
 import type { Quote, RawBoard } from "./quote";
+import type { Venue } from "./venue";
 
 export interface Board {
   quotes: ReadonlyMap<string, Quote>;
   receivedMs: number;
   error: string | null;
-  /** Le flux est présumé vivant : un message est arrivé il y a moins de dix secondes. */
+  /** Le flux est présumé vivant : un message est arrivé il y a moins de quinze secondes. */
   live: boolean;
 }
-/** Binance envoie une mise à jour par seconde. */
+/** Binance envoie une mise à jour par seconde ; OKX est relu toutes les deux secondes, et
+ * Hyperliquid envoie ses cours toutes les cinq. */
 const EVERY_MS = 1000;
 const FIRST_MS = 250;
-const SILENCE_MS = 10_000;
+const SILENCE_MS = 15_000;
 
 class Feed {
+  constructor(private readonly venue: Venue) {}
   value: Board = { quotes: new Map(), receivedMs: 0, error: null, live: false };
   private rank = 0;
   private readonly readers = new Set<() => void>();
@@ -36,7 +39,7 @@ class Feed {
     this.asking = true;
     clearTimeout(this.timer);
     try {
-      const board = await backend.quotes(this.rank);
+      const board = await backend.quotes(this.venue, this.rank);
       if (board) this.keep(board);
     } catch (e) {
       const error = e instanceof Error ? e.message : String(e);
@@ -67,7 +70,15 @@ class Feed {
     this.value = { ...state, quotes, live };
   }
 }
-const feed = new Feed();
+const feeds: Record<Venue, Feed> = {
+  binance: new Feed("binance"),
+  okx: new Feed("okx"),
+  hyperliquid: new Feed("hyperliquid"),
+};
+const NONE: Board = { quotes: new Map(), receivedMs: 0, error: null, live: false };
+const none = () => NONE;
+const nothing = () => () => undefined;
 
-/** Cours en direct de toutes les paires, tant qu'un écran les affiche. */
-export const useQuotes = (): Board => useSyncExternalStore(feed.subscribe, feed.read);
+/** Cours en direct d'une plateforme, tant qu'un écran les affiche ; `null` : aucune. */
+export const useQuotes = (venue: Venue | null): Board =>
+  useSyncExternalStore(venue ? feeds[venue].subscribe : nothing, venue ? feeds[venue].read : none);
