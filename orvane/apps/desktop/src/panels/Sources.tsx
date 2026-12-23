@@ -110,6 +110,55 @@ const ASKED: Asked[] = [
     terms: { fr: "Sans clé ; « Powered by CoinGecko »", en: "No key; “Powered by CoinGecko”" },
   },
   {
+    source: same("Coin Metrics"),
+    gives: {
+      fr: "Réseaux Bitcoin depuis 2011 et Ethereum depuis 2015 : activité, frais, cours réalisé, avoirs et flux des plateformes",
+      en: "Bitcoin network since 2011 and Ethereum since 2015: activity, fees, realised price, exchange holdings and flows",
+    },
+    screens: "ONCHAIN, SENTIMENT",
+    rhythm: {
+      fr: "Chaque matin pour la veille ; chiffres provisoires quelques jours",
+      en: "Each morning for the day before; provisional for a few days",
+    },
+    terms: {
+      fr: "CC BY-NC 4.0 : usage non commercial, source à citer",
+      en: "CC BY-NC 4.0: non-commercial use, cite the source",
+    },
+  },
+  {
+    source: same("mempool.space"),
+    gives: {
+      fr: "Transactions bitcoin en attente, frais, difficulté, puissance de calcul et groupes de mineurs",
+      en: "Waiting bitcoin transactions, fees, difficulty, hash rate and mining pools",
+    },
+    screens: "ONCHAIN",
+    rhythm: { fr: "Chaque minute ; mineurs chaque heure", en: "Every minute; miners hourly" },
+    terms: { fr: "Service public, sans clé", en: "Public service, no key" },
+  },
+  {
+    source: same("DefiLlama"),
+    gives: {
+      fr: "Stablecoins, dépôts par réseau et par protocole, frais, bourses décentralisées et placements",
+      en: "Stablecoins, deposits by chain and protocol, fees, decentralised exchanges and yields",
+    },
+    screens: "STABLES, DEFI, SENTIMENT",
+    rhythm: { fr: "Toutes les heures ou les 3 h", en: "Every hour or every 3 h" },
+    terms: { fr: "Sans clé ; source à citer", en: "No key; cite the source" },
+  },
+  {
+    source: same("alternative.me"),
+    gives: {
+      fr: "Indice « peur et avidité » du marché crypto depuis février 2018",
+      en: "Crypto fear and greed index since February 2018",
+    },
+    screens: "SENTIMENT",
+    rhythm: { fr: "Une valeur par jour", en: "One value a day" },
+    terms: {
+      fr: "Sans clé ; source à citer à côté du chiffre",
+      en: "No key; cite the source next to the figure",
+    },
+  },
+  {
     source: { fr: "Réserve fédérale", en: "Federal Reserve" },
     gives: {
       fr: "Rendements du Trésor depuis 1962, cours des devises, bilan, masse monétaire, agenda et discours",
@@ -175,7 +224,7 @@ const ASKED: Asked[] = [
       fr: "Positions des grands intervenants sur 42 contrats à terme",
       en: "Positions of large traders in 42 futures contracts",
     },
-    screens: "COT",
+    screens: "COT, METAUX, ENERGIE, MATIERES, SENTIMENT",
     rhythm: {
       fr: "Deux rapports par semaine depuis décembre 2026, publiés quelques jours après",
       en: "Two reports a week since December 2026, published a few days later",

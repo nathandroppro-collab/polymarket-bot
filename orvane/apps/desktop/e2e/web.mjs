@@ -146,17 +146,26 @@ try {
       ARBITRAGE: "Coinbase",
       AGREGE: "Kraken",
       ENERGIE: "CFTC",
+      ONCHAIN: "Coin Metrics",
+      STABLES: "DefiLlama, stablecoins",
+      DEFI: "DefiLlama, dépôts",
+      SENTIMENT: "alternative.me",
     };
     for (const [code, source] of Object.entries(asked)) {
       await page.keyboard.press("Control+k");
       await page.locator(".command input").fill(code);
       await page.keyboard.press("Enter");
       const desk = page.locator(`[data-panel=${code}]`);
-      const origin = desk.locator(".origins .quality").filter({ hasText: source }).first();
-      await origin.filter({ hasText: "lu à" }).waitFor({ timeout: 60_000 });
+      // Une étiquette « estimé » peut citer la source sans donner d'heure de lecture.
+      const named = desk.locator(".origins .quality").filter({ hasText: source });
+      const origin = named.filter({ hasText: "lu à" }).first();
+      await origin.waitFor({ timeout: 60_000 });
       const said = await origin.textContent();
       assert.doesNotMatch(said, /INTERROMPU/, code);
-      const cell = desk.locator("tbody td, tbody th").filter({ hasText: /\d/ }).first();
+      const cell = desk
+        .locator("tbody td, tbody th, .figures dd")
+        .filter({ hasText: /\d/ })
+        .first();
       await cell.waitFor({ timeout: 10_000 });
       console.log(`${code} :`, said);
       await page.keyboard.press("Control+w");

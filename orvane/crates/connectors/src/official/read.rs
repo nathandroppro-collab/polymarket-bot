@@ -8,6 +8,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use super::Error;
+use super::chain::{Chains, Mempool, Mining, Placement, Protocols, Ranking, Stables};
 use super::coins::{Coins, Pair, Track};
 use super::crypto::{Curve, Depth, Spot};
 use super::venues::{Contract, Derivative, Predicted};
@@ -47,6 +48,13 @@ pub enum Content {
     Curves(Vec<Curve>),
     Spots(Vec<Spot>),
     Depths(Vec<Depth>),
+    Mempool(Mempool),
+    Mining(Mining),
+    Chains(Chains),
+    Protocols(Protocols),
+    Exchanges(Ranking),
+    Stables(Stables),
+    Placements(Vec<Placement>),
 }
 
 /// Une adjudication du Trésor américain. Parts en fraction de ce que les offres

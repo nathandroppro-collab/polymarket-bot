@@ -160,6 +160,99 @@ export interface Predicted {
   hours: number;
   next: number | null;
 }
+/** Bloc que les mineurs composeraient maintenant ; `fees` en satoshis, le reste par octet. */
+export interface NextBlock {
+  transactions: number;
+  fees: number;
+  median: number;
+  range: number[];
+}
+export interface Mempool {
+  /** Frais conseillés, en satoshis par octet virtuel : bloc suivant, demi-heure, heure. */
+  advised: number[];
+  waiting: number;
+  size: number;
+  next: NextBlock[];
+  /** Ajustement de la difficulté ; variations et avancement en %, `average` en ms. */
+  adjustment: {
+    progress: number;
+    change: number;
+    previous: number;
+    blocks: number;
+    ms: number;
+    average: number;
+  };
+}
+export interface Mining {
+  curves: Curve[];
+  pools: { name: string; blocks: number }[];
+}
+/** Dépôts de la finance décentralisée, en dollars. */
+export interface Chains {
+  list: { name: string; code: string | null; tvl: number }[];
+  /** `total`, puis les plus gros réseaux sous leur nom. */
+  curves: Curve[];
+}
+export interface Protocol {
+  name: string;
+  category: string;
+  chain: string;
+  chains: number;
+  tvl: number;
+  day: number | null;
+  week: number | null;
+  cap: number | null;
+  fees: number | null;
+  fees_month: number | null;
+  kept_month: number | null;
+}
+/** Ce qu'un protocole a encaissé ou échangé, en dollars. */
+export interface Ranked {
+  name: string;
+  category: string;
+  chain: string;
+  chains: number;
+  day: number | null;
+  week: number | null;
+  month: number;
+  before: number | null;
+}
+export interface Ranking {
+  total: (number | null)[];
+  curve: Curve;
+  list: Ranked[];
+}
+export interface Stable {
+  code: string;
+  name: string;
+  peg: string;
+  backing: "fiat" | "crypto" | "algorithmic";
+  price: number | null;
+  now: number;
+  day: number | null;
+  week: number | null;
+  month: number | null;
+  chains: [string, number][];
+}
+export interface Stables {
+  list: Stable[];
+  chains: [string, number][];
+  /** `total`, puis les plus gros sous leur code. */
+  curves: Curve[];
+}
+/** Un placement en cryptomonnaies ; rendements en % par an. */
+export interface Placement {
+  project: string;
+  chain: string;
+  symbol: string;
+  tvl: number;
+  base: number | null;
+  reward: number | null;
+  total: number | null;
+  mean: number | null;
+  stable: boolean;
+  exposure: string | null;
+}
 export interface Contents {
   series: Series[];
   auctions: Auction[];
@@ -175,6 +268,13 @@ export interface Contents {
   curves: Curve[];
   spots: Spot[];
   depths: Depth[];
+  mempool: Mempool;
+  mining: Mining;
+  chains: Chains;
+  protocols: { list: Protocol[]; fees: Ranking };
+  exchanges: Ranking;
+  stables: Stables;
+  placements: Placement[];
 }
 export interface Page {
   /** 0 : rien n'a encore été reçu. */
@@ -210,12 +310,23 @@ type Whole =
   | "coins"
   | "predicted"
   | "spots"
-  | "premium";
+  | "premium"
+  | "fear"
+  | "mempool"
+  | "mining"
+  | "chains"
+  | "protocols"
+  | "exchanges"
+  | "stables"
+  | "placements";
 /** Demandes sur une cryptomonnaie. */
 type OfCoin = "interest" | "ratio" | "fundings" | "flows" | "basis" | "depths";
 /** Bourses de contrats à terme. */
 export const PLACES = ["okx", "hyperliquid", "kraken", "deribit"] as const;
 export type Place = (typeof PLACES)[number];
+/** Réseaux suivis par Coin Metrics jusque dans les plateformes. */
+export const NETWORKS = ["btc", "eth"] as const;
+export type Network = (typeof NETWORKS)[number];
 export type Query =
   | { kind: Whole }
   | { kind: "curve"; year: number; real: boolean }
@@ -225,6 +336,7 @@ export type Query =
   | { kind: "contracts"; venue: "okx" | "hyperliquid" }
   | { kind: "derivatives"; venue: Place }
   | { kind: OfCoin; coin: string }
+  | { kind: "network"; chain: Network }
   | { kind: "questions"; topic: Topic };
 type Kind = Query["kind"];
 
@@ -267,6 +379,16 @@ const ORIGINS: Record<Kind, readonly [Text, "live" | "endOfDay" | "delayed"]> = 
     "Financement prévu, relayé par Hyperliquid|Predicted funding, relayed by Hyperliquid",
     "delayed",
   ],
+  network: ["Coin Metrics", "endOfDay"],
+  // Ses conditions demandent de la citer à côté du chiffre.
+  fear: ["alternative.me", "endOfDay"],
+  mempool: ["mempool.space", "live"],
+  mining: ["mempool.space, mineurs|mempool.space, miners", "delayed"],
+  chains: ["DefiLlama, dépôts|DefiLlama, deposits", "delayed"],
+  protocols: ["DefiLlama, protocoles|DefiLlama, protocols", "delayed"],
+  exchanges: ["DefiLlama, échanges|DefiLlama, volumes", "delayed"],
+  stables: ["DefiLlama, stablecoins", "delayed"],
+  placements: ["DefiLlama, placements|DefiLlama, yields", "delayed"],
   // La mention est demandée par ses conditions.
   coins: ["Powered by CoinGecko", "delayed"],
 };
@@ -308,6 +430,7 @@ const PERIODS: Partial<Record<Kind, number>> = {
   spots: 10_000,
   depths: 30_000,
   flows: 120_000,
+  mempool: 60_000,
 };
 
 /** Une source partagée par tous les panneaux, demandée tant qu'un seul l'affiche. */

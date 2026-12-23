@@ -38,7 +38,7 @@ pub const SPOTS: [&str; 10] = [
 const DEPTHS: [f64; 4] = [0.1, 0.5, 1.0, 2.0];
 
 /// Une série datée à la milliseconde. Un manque est `null`.
-#[derive(Debug, Clone, Default, PartialEq, Serialize)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct Curve {
     pub key: String,
     pub ms: Vec<f64>,
@@ -46,7 +46,7 @@ pub struct Curve {
 }
 impl Curve {
     /// Du plus ancien au plus récent, quel que soit l'ordre reçu.
-    fn new(key: &str, points: impl IntoIterator<Item = (f64, f64)>) -> Self {
+    pub(super) fn new(key: &str, points: impl IntoIterator<Item = (f64, f64)>) -> Self {
         let mut points: Vec<_> = points
             .into_iter()
             .filter(|(ms, v)| ms.is_finite() && v.is_finite())

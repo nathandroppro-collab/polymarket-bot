@@ -2,6 +2,7 @@
  * Statistiques fabriquées pour tester l'interface, avec « ?donnees-de-test » dans l'adresse.
  * L'écran porte en permanence le bandeau « DONNÉES DE TEST ».
  */
+import * as chain from "../chain/testData";
 import { curves, depths, derivatives, predicted, spots } from "../derivs/testData";
 import { contents as fabricated } from "../pairs/testData";
 import { venueOf } from "../pairs/venue";
@@ -299,6 +300,18 @@ function answer(q: Query): Partial<Contents> {
       return { spots };
     case "depths":
       return { depths: depths(q.coin) };
+    case "network":
+      return list(chain.network(q.chain));
+    case "fear":
+      return list(chain.fear);
+    case "mempool":
+    case "mining":
+    case "chains":
+    case "protocols":
+    case "exchanges":
+    case "stables":
+    case "placements":
+      return { [q.kind]: chain[q.kind] };
     case "closes": {
       const days = Array.from({ length: 2600 }, (_, i) => end - 2599 + i);
       return list([

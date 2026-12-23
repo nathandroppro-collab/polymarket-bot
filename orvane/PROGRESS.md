@@ -1,5 +1,30 @@
 # État réel du projet
 
+## Réseaux, stablecoins, finance décentralisée et sentiment — 23 décembre 2026
+
+Troisième bloc des sources gratuites, qui termine la crypto. Le menu compte **162 fonctions** : 96 utilisables et 66 qui attendent une source.
+
+### Ce qui fonctionne
+
+- **`ONCHAIN`** : Bitcoin depuis 2011 et Ethereum depuis 2015. Activité, avoirs et flux des plateformes, cours réalisé, MVRV, mineurs, frais et prochains blocs.
+- **`STABLES`** : 217 stablecoins, leur offre, leurs réseaux, et ceux qui s'écartent du dollar.
+- **`DEFI`** : 116 réseaux, 300 protocoles, frais, bourses décentralisées et plus de 700 placements.
+- **`SENTIMENT`** : peur et avidité depuis 2018, ce que le bitcoin a fait ensuite, huit jauges replacées dans leur histoire, et les positions des fonds sur quatorze marchés.
+- **Page « Crypto »** dans la barre du haut, avec les neuf écrans du domaine.
+
+### Défauts trouvés et corrigés
+
+- **254 000 bitcoins semblaient avoir quitté les plateformes en une semaine.** Les données brutes se contredisaient : c'était sans doute une plateforme qui change de portefeuille. Ces jours sont maintenant grisés et écartés du calcul ; le vrai flux est d'environ −10 000.
+- `SENTIMENT` s'arrêtait si on l'ouvrait avant l'arrivée de ses données. Un test ouvre maintenant chaque onglet de sept écrans avant toute réponse.
+- Un essai de la heatmap dépendait des chiffres affichés à l'heure du test. Il mesure maintenant le texte lui-même.
+
+### Limites
+
+- Les avoirs des plateformes sont une estimation de Coin Metrics, provisoire quelques jours.
+- `DEFI` ne donne l'histoire que des neuf plus gros réseaux.
+- `FLUXBTC` (fonds cotés) et `DEBLOCAGES` (calendrier des jetons) n'ont pas de source gratuite autorisée.
+- VIX, put / call des actions et sondage AAII : pas encore de source.
+
 ## Contrats perpétuels et plusieurs plateformes — 23 décembre 2026
 
 Deuxième bloc des sources gratuites. Le menu compte **162 fonctions** : 92 utilisables et 70 qui attendent une source.

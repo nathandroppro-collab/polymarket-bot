@@ -20,6 +20,10 @@
 //! | Deribit (futures) | <https://docs.deribit.com/> |
 //! | Kraken (comptant) | <https://docs.kraken.com/api/docs/rest-api/get-ticker-information> |
 //! | Coinbase Exchange | <https://docs.cdp.coinbase.com/exchange/reference> |
+//! | Coin Metrics (réseaux) | <https://docs.coinmetrics.io/api/v4/> |
+//! | mempool.space (bitcoin) | <https://mempool.space/docs/api/rest> |
+//! | DefiLlama (réseaux, protocoles, stablecoins, placements) | <https://api-docs.defillama.com/> |
+//! | alternative.me (peur et avidité) | <https://alternative.me/crypto/fear-and-greed-index/> |
 //!
 //! Rien n'est demandé tant qu'aucun écran ne le montre. Chaque réponse est gardée sur le
 //! disque avec son heure : elle s'affiche tout de suite, puis se renouvelle à son rythme.
@@ -41,10 +45,12 @@ use crate::binance::REST as BINANCE;
 use crate::explain;
 use crate::quotes::Venue;
 
+mod chain;
 mod coins;
 mod crypto;
 mod read;
 mod venues;
+pub use chain::Chain;
 use read::{CONTRACT, Content, REPORTED, REPORTS, Turn, civil, day};
 pub use venues::Place;
 
@@ -220,6 +226,25 @@ pub enum Query {
     },
     /// Bitcoin chez Coinbase et chez Binance, heure par heure.
     Premium,
+    /// Activité d'un réseau, prix auquel ses pièces ont bougé, avoirs des plateformes.
+    Network {
+        chain: Chain,
+    },
+    /// Indice « peur et avidité ».
+    Fear,
+    /// Transactions bitcoin en attente, frais et ajustement de la difficulté.
+    Mempool,
+    /// Puissance de calcul du bitcoin et groupes de mineurs.
+    Mining,
+    /// Dépôts de la finance décentralisée par réseau.
+    Chains,
+    /// Dépôts et frais de chaque protocole.
+    Protocols,
+    /// Montants échangés sur les bourses décentralisées.
+    Exchanges,
+    Stables,
+    /// Rendements des placements en cryptomonnaies de plus de dix millions de dollars.
+    Placements,
 }
 
 struct Call {
@@ -282,6 +307,8 @@ enum Paced {
     Hyperliquid,
     /// Une dizaine d'appels à OKX, qui n'attendent pas la fin d'une longue série.
     OkxShort,
+    /// Aucune limite publiée pour ses adresses libres : une dizaine d'appels, espacés.
+    Llama,
 }
 impl Paced {
     const fn pause(self) -> Duration {
@@ -290,6 +317,7 @@ impl Paced {
             Self::CoinGecko => Duration::from_secs(15),
             Self::Okx => Duration::from_millis(70),
             Self::OkxShort => Duration::from_millis(100),
+            Self::Llama => Duration::from_millis(200),
             Self::Hyperliquid => Duration::from_millis(2700),
         }
     }
@@ -433,6 +461,17 @@ impl Query {
             Some(Plan {
                 partial: true,
                 ..plan("", every, calls, read)?
+            })
+        };
+        // Une liste, puis l'histoire de ses premiers éléments.
+        let llama = |name: &str, first: Vec<Call>, (calls, shorten): (Deduce, Shorten), read| {
+            Some(Plan {
+                follow: Some(Follow {
+                    source: Paced::Llama,
+                    calls,
+                    shorten,
+                }),
+                ..plan(name, HOUR, first, read)?
             })
         };
         match self {
@@ -852,6 +891,42 @@ impl Query {
             Self::Premium => plan("", 5 * MINUTE, crypto::premium_calls(), |b| {
                 Ok(Content::Curves(crypto::premium(b)?))
             }),
+            Self::Network { chain } => plan(
+                &format!("reseau-{}", chain.code()),
+                3 * HOUR,
+                chain::network_calls(*chain),
+                |b| Ok(Content::Series(chain::network(b)?)),
+            ),
+            Self::Fear => plan("peur", HOUR, chain::fear_calls(), |b| {
+                Ok(Content::Series(chain::fear(b)?))
+            }),
+            Self::Mempool => plan("", MINUTE, chain::mempool_calls(), |b| {
+                Ok(Content::Mempool(chain::mempool(b)?))
+            }),
+            Self::Mining => plan("mineurs", HOUR, chain::mining_calls(), |b| {
+                Ok(Content::Mining(chain::mining(b)?))
+            }),
+            Self::Chains => llama(
+                "depots-reseaux",
+                chain::chains_first(),
+                (chain::chains_calls, chain::chains_keep),
+                |b| Ok(Content::Chains(chain::chains(b)?)),
+            ),
+            Self::Protocols => plan("protocoles", 3 * HOUR, chain::protocols_calls(), |b| {
+                Ok(Content::Protocols(chain::protocols(b)?))
+            }),
+            Self::Exchanges => plan("bourses", 3 * HOUR, chain::exchanges_calls(), |b| {
+                Ok(Content::Exchanges(chain::exchanges(b)?))
+            }),
+            Self::Stables => llama(
+                "stablecoins",
+                chain::stables_first(),
+                (chain::stables_calls, chain::stables_keep),
+                |b| Ok(Content::Stables(chain::stables(b)?)),
+            ),
+            Self::Placements => plan("placements", 3 * HOUR, chain::placements_calls(), |b| {
+                Ok(Content::Placements(chain::placements(b)?))
+            }),
             Self::Coins => Some(Plan {
                 name: "capitalisations".into(),
                 rhythm: Rhythm::Every(HOUR),
@@ -950,7 +1025,7 @@ struct Hub {
     http: reqwest::Client,
     slots: Semaphore,
     /// Une série à la fois, dans l'ordre de [`Paced`].
-    lanes: [tokio::sync::Mutex<()>; 5],
+    lanes: [tokio::sync::Mutex<()>; 6],
     desks: Mutex<HashMap<Query, Desk>>,
 }
 #[derive(Clone)]

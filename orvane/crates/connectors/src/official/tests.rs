@@ -52,6 +52,16 @@ fn every_query() -> Vec<Query> {
         Query::Depths { coin: coin() },
         Query::Spots,
         Query::Premium,
+        Query::Network { chain: Chain::Btc },
+        Query::Network { chain: Chain::Eth },
+        Query::Fear,
+        Query::Mempool,
+        Query::Mining,
+        Query::Chains,
+        Query::Protocols,
+        Query::Exchanges,
+        Query::Stables,
+        Query::Placements,
     ]);
     for venue in [
         Place::Okx,
@@ -91,8 +101,18 @@ fn addresses_are_valid_and_encrypted() {
                 {"filterType":"LOT_SIZE","stepSize":"1"}]"#;
             let named = ["BTC", "币安人生"]
                 .map(|b| format!(r#"{{"symbol":"{b}USDT","baseAsset":"{b}",{rules}}}"#));
-            let named = [format!(r#"{{"symbols":[{}]}}"#, named.join(",")).into_bytes()];
-            calls.extend((follow.calls)(&named, today()).unwrap());
+            let first = match query {
+                Query::Chains => {
+                    r#"[{"name":"Hyperliquid L1","tokenSymbol":"HYPE","tvl":2e9}]"#.into()
+                }
+                Query::Stables => r#"{"peggedAssets":[{"id":"1","name":"Tether","symbol":"USDT",
+                    "pegType":"peggedUSD","circulating":{"peggedUSD":1e9}}]}"#
+                    .into(),
+                _ => format!(r#"{{"symbols":[{}]}}"#, named.join(",")),
+            };
+            let more = (follow.calls)(&[first.into_bytes()], today()).unwrap();
+            assert!(!more.is_empty());
+            calls.extend(more);
         }
         assert!(!calls.is_empty());
         for call in &calls {

@@ -79,6 +79,24 @@ function clock(from: number, to: number, most: number, settings: Settings) {
   return out;
 }
 
+/** Repères d'une échelle logarithmique, bornes en puissances de dix : 1, 2, 5, 10… */
+function decades(low: number, high: number, height: number): number[] {
+  const out: number[] = [];
+  const wide = (steps: readonly number[]) => (high - low) * steps.length * 22 > height;
+  const steps = [
+    [1, 1.5, 2, 3, 4, 5, 6, 8],
+    [1, 2, 3, 5],
+    [1, 2, 5],
+    [1, 3],
+  ].find((s) => !wide(s)) ?? [1];
+  for (let k = Math.floor(low); k <= high; k++)
+    for (const s of steps) {
+      const at = k + Math.log10(s);
+      if (at >= low && at <= high) out.push(s * 10 ** k);
+    }
+  return out;
+}
+
 /** Tracé : par colonne de pixels, l'entrée, les extrêmes et la sortie suffisent à l'œil. */
 function trace(
   s: Series,
@@ -136,6 +154,8 @@ export function History(props: {
   fill?: boolean;
   /** Les dates sont précises à l'heure, et se lisent dans le fuseau de l'utilisateur. */
   hours?: boolean;
+  /** Une même hauteur vaut un même pourcentage : pour un cours sur plusieurs années. */
+  log?: boolean;
 }) {
   const { curves, digits = 2, unit = "", bands = [], rebased = false } = props;
   const { ref, width, height } = useSize<HTMLDivElement>();
@@ -160,7 +180,8 @@ export function History(props: {
     [curves, rebased, from],
   );
   const [w, h] = [Math.max(1, width - LEFT - RIGHT), Math.max(1, height - TOP - BOTTOM)];
-  const { hours = false } = props;
+  const { hours = false, log = false } = props;
+  const up = (v: number) => (log ? Math.log10(Math.max(v, 1e-12)) : v);
   const px = (day: number) => LEFT + ((day - from) / Math.max(hours ? 0.01 : 1, to - from)) * w;
   const round = (day: number) => (hours ? Math.round(day * 24) / 24 : Math.round(day));
   const range = useMemo(() => {
@@ -169,20 +190,23 @@ export function History(props: {
       if (!s) continue;
       const first = Math.max(0, rank(s.days, from));
       for (let i = first; i <= Math.max(first, rank(s.days, to)) && i < s.values.length; i++) {
+        if (log && s.values[i]! <= 0) continue;
         low = Math.min(low, s.values[i]!);
         high = Math.max(high, s.values[i]!);
       }
     }
-    if (props.zero) [low, high] = [Math.min(low, 0), Math.max(high, 0)];
+    if (log && low <= high) [low, high] = [Math.log10(low), Math.log10(high)];
+    if (props.zero && !log) [low, high] = [Math.min(low, 0), Math.max(high, 0)];
     if (low > high) return null;
     const margin = (high - low || Math.abs(high) || 1) * 0.05;
     return { low: low - margin, high: high + margin };
-  }, [shown, from, to, props.zero]);
+  }, [shown, from, to, props.zero, log]);
   const { low, high } = range ?? { low: 0, high: 1 };
-  const py = (v: number) => TOP + h - ((v - low) / (high - low)) * h;
+  const py = (v: number) => TOP + h - ((up(v) - low) / (high - low)) * h;
   const step = niceStep((high - low) / Math.max(1, h / 34));
   const ticks: number[] = [];
-  for (let k = Math.ceil(low / step); k * step <= high; k++) ticks.push(k * step || 0);
+  if (log) ticks.push(...decades(low, high, h));
+  else for (let k = Math.ceil(low / step); k * step <= high; k++) ticks.push(k * step || 0);
   let decimals = 0;
   while (decimals < 6 && Math.abs(step * 10 ** decimals - Math.round(step * 10 ** decimals)) > 1e-6)
     decimals += 1;
@@ -294,7 +318,7 @@ export function History(props: {
                 <line x1={LEFT} x2={LEFT + w} y1={py(v)} y2={py(v)} className="grid" />
                 {range && chips.every((c) => Math.abs(c.y - py(v)) >= 13) && (
                   <text x={width - 6} y={py(v) + 4} textAnchor="end">
-                    {formatNumber(v, settings, decimals)}
+                    {formatNumber(v, settings, log ? Math.max(0, -Math.floor(up(v))) : decimals)}
                   </text>
                 )}
               </g>
@@ -309,7 +333,7 @@ export function History(props: {
                 )}
               </g>
             ))}
-            {low < 0 && high > 0 && (
+            {!log && low < 0 && high > 0 && (
               <line x1={LEFT} x2={LEFT + w} y1={py(0)} y2={py(0)} className="zero" />
             )}
             <g clipPath={`url(#cut-${width}-${height})`}>

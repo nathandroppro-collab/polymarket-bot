@@ -1,12 +1,14 @@
 import { useMemo } from "react";
 import { showPair } from "../dock";
-import { CONTRACTS, HOLDERS, net, placed, weekly, type Group } from "../macro/contracts";
-import { RangePick, start } from "../macro/controls";
+import { CONTRACTS, net, type Group } from "../macro/contracts";
+import { RangePick } from "../macro/controls";
 import { useDesk } from "../macro/Frame";
-import { History, type Curve } from "../macro/History";
-import { combine, last, today } from "../macro/math";
+import { FUNDS, FUNDS_TITLE, fundsRows } from "../macro/funds";
+import type { Curve } from "../macro/History";
+import { combine, last } from "../macro/math";
+import { Past } from "../macro/Past";
 import { months, summary } from "../macro/season";
-import { useSources, type Derivative, type Series, type Source } from "../macro/source";
+import { useSources, type Derivative, type Series } from "../macro/source";
 import { LINKS } from "../market/instruments";
 import type { PanelModule, PanelProps } from "../modules";
 import type { Row } from "../pairs/assets";
@@ -19,8 +21,8 @@ import { correlation, paired } from "../pairs/stats";
 import { useUniverse } from "../pairs/universe";
 import { VENUE_NAMES } from "../pairs/venue";
 import { yearly } from "../derivs/math";
-import { facts, matrix, plot, table, type Cell, type Text } from "../screens/model";
-import { Line, Put, Section, type RowPick } from "../screens/Screen";
+import { facts, matrix, plot, table, type Cell } from "../screens/model";
+import { Line, Put, type RowPick } from "../screens/Screen";
 
 const PERPETUAL =
   "Contrats perpétuels d'OKX et d'Hyperliquid : ils suivent le marché officiel jour et nuit, mais leurs volumes et leurs positions sont les leurs, pas ceux du CME ou du LME.|Perpetual contracts of OKX and Hyperliquid: they follow the official market day and night, but volumes and positions are their own, not those of the CME or the LME.";
@@ -84,52 +86,7 @@ const closesOf = (r: Row | undefined): Series | undefined =>
 const ratio = (a: Series | undefined, b: Series | undefined, key: string): Series =>
   combine(key, [a, b], (x, y) => (y ? x / y : null));
 
-/** Une courbe sous son titre, sur la période choisie. */
-function Past(props: {
-  title: Text;
-  curves: readonly Curve[];
-  range: number;
-  digits?: number;
-  unit?: string;
-  zero?: boolean;
-  rebased?: boolean;
-  width?: number;
-}) {
-  const known = props.curves.filter((c) => c.series?.days.length);
-  const first = Math.min(...known.map((c) => c.series!.days[0]!));
-  const { title, curves, range, width = 1, ...rest } = props;
-  const end = today();
-  return (
-    <Section title={title} width={width}>
-      <History
-        title={title}
-        curves={curves}
-        from={known.length ? start(range, end, first) : end - 30}
-        to={end}
-        fill={curves.length === 1}
-        {...rest}
-      />
-    </Section>
-  );
-}
-
-/** Position nette des fonds spéculatifs sur les marchés à terme officiels. */
-function funds(source: Source, group: Group): Cell[][] {
-  return CONTRACTS.filter((c) => c.group === group).map((c): Cell[] => {
-    const s = net(source.series, c.code, "fund");
-    const place = s && last(placed(s))?.value;
-    return [
-      c.name,
-      last(s)?.value ?? null,
-      weekly(s),
-      place === undefined ? null : place / 100,
-      s ? s.values.slice(-52) : null,
-    ];
-  });
-}
-const FUNDS =
-  "Marché officiel|Official market;Position nette, contrats|Net position, contracts:c0;Semaine|Week:c0;Place sur 3 ans|Place over 3 years:part;Un an|One year:spark";
-const fundsTitle: Text = `${HOLDERS.fund.split("|")[0]!}, rapport de la CFTC|${HOLDERS.fund.split("|")[1]!}, CFTC report`;
+const marketsOf = (group: Group) => CONTRACTS.filter((c) => c.group === group);
 
 const YEAR = new Date().getUTCFullYear();
 const METALS = { tab: 0, chosen: goodOf("XAU")!, range: 12, link: 1 };
@@ -217,8 +174,8 @@ function Metals(props: PanelProps) {
                 pick={pickOf(desk, chosen)}
               />
               <Put
-                block={table(fundsTitle, FUNDS)}
-                data={{ type: "table", rows: funds(positions!, "metal") }}
+                block={table(FUNDS_TITLE, FUNDS)}
+                data={{ type: "table", rows: fundsRows(positions!, marketsOf("metal")) }}
               />
             </div>
             <div className="column aside" style={{ flexGrow: 4 }}>
@@ -359,8 +316,8 @@ function Energy(props: PanelProps) {
             pick={pickOf(desk, chosen)}
           />
           <Put
-            block={table(fundsTitle, FUNDS)}
-            data={{ type: "table", rows: funds(positions!, "energy") }}
+            block={table(FUNDS_TITLE, FUNDS)}
+            data={{ type: "table", rows: fundsRows(positions!, marketsOf("energy")) }}
           />
         </div>
         <div className="column aside" style={{ flexGrow: 4 }}>
@@ -430,7 +387,7 @@ function Goods(props: PanelProps) {
               "Agriculture : fonds spéculatifs, rapport de la CFTC|Farm goods: hedge funds, CFTC report",
               FUNDS,
             )}
-            data={{ type: "table", rows: funds(positions!, "farm") }}
+            data={{ type: "table", rows: fundsRows(positions!, marketsOf("farm")) }}
           />
         </div>
         <div className="column aside" style={{ flexGrow: 4 }}>
