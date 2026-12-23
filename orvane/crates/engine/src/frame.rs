@@ -2,12 +2,13 @@
 //! flottante de 64 bits, petit-boutiste. Les prix et quantités y sont des
 //! entiers, exacts jusqu'à 2^53 ; les heures sont en millisecondes.
 //!
-//! `[heure, plus ancien événement non affiché, vue, vue…]`, une vue étant
-//! `[longueur, qualité, dernière mise à jour, contenu…]`. Le même format est
-//! lu par `apps/desktop/src/market/frame.ts`.
+//! `[heure du replay ou zéro, plus ancien événement non affiché, rang du replay, vue, vue…]`, une
+//! vue étant `[longueur, qualité, dernière mise à jour, contenu…]`. Le même format est lu par
+//! `apps/desktop/src/market/frame.ts`.
 
 use orvane_book::heat::{COARSE, Column, FINE};
 use orvane_core::{Aggressor, Interval, Price, Quality};
+use orvane_orderflow::hidden::State;
 use orvane_orderflow::profile::{self, Imbalance};
 use orvane_orderflow::{Anchor, Series, anchor, flow};
 use serde::Deserialize;
@@ -66,6 +67,8 @@ pub enum View {
         interval: String,
         area: i64,
     },
+    /// Niveaux qui se rechargent, voir [`hidden`]. `after` : rang du dernier connu.
+    Hidden { symbol: String, after: f64 },
     /// Bulles et absorptions seules, voir [`dots`].
     Dots { symbol: String, to: f64, dots: Dots },
     Profile {
@@ -155,6 +158,7 @@ impl View {
             | Self::Cvd { symbol, .. }
             | Self::Flow { symbol, .. }
             | Self::Marks { symbol, .. }
+            | Self::Hidden { symbol, .. }
             | Self::Dots { symbol, .. }
             | Self::Profile { symbol, .. }
             | Self::Heat { symbol, .. }
@@ -180,6 +184,8 @@ const fn code(q: Quality) -> f64 {
 
 /// Aucune donnée reçue pour cette vue.
 const NOTHING: f64 = 0.0;
+/// Donnée exacte d'un enregistrement rejoué : à jour, mais pour l'heure du replay.
+const REPLAYED: f64 = 6.0;
 
 /// Contenu à jour, heure de sa dernière mise à jour, et qualité si elle n'est pas « LIVE ».
 struct Shown {
@@ -188,7 +194,13 @@ struct Shown {
     estimated: bool,
 }
 
-pub fn encode(out: &mut Vec<f64>, market: Option<&Market>, live: bool, view: &View) {
+pub fn encode(
+    out: &mut Vec<f64>,
+    market: Option<&Market>,
+    live: bool,
+    replayed: bool,
+    view: &View,
+) {
     let start = out.len();
     out.extend([0.0, NOTHING, 0.0]);
     let shown = market.and_then(|m| content(out, m, view));
@@ -198,7 +210,11 @@ pub fn encode(out: &mut Vec<f64>, market: Option<&Market>, live: bool, view: &Vi
             (true, true) => Quality::Estimated,
             (true, false) => Quality::Live,
         };
-        out[start + 1] = code(quality);
+        out[start + 1] = if replayed && quality == Quality::Live {
+            REPLAYED
+        } else {
+            code(quality)
+        };
         out[start + 2] = ms(s.updated_ns);
     }
     out[start] = (out.len() - start) as f64;
@@ -242,6 +258,14 @@ fn content(out: &mut Vec<f64>, m: &Market, view: &View) -> Option<Shown> {
         View::Marks { interval, area, .. } => {
             marks::encode(out, m, Interval::from_code(interval)?, *area);
             exact(true, m.trade_ts_ns)
+        }
+        View::Hidden { after, .. } => {
+            hidden(out, m, *after)?;
+            Some(Shown {
+                complete: m.book.is_some(),
+                updated_ns: m.book_ts_ns,
+                estimated: true,
+            })
         }
         View::Dots { to, dots: d, .. } => {
             dots(out, m, d, ns(*to));
@@ -664,6 +688,42 @@ fn pack(out: &mut Vec<f64>, values: impl Iterator<Item = f32>) {
         let bits = u64::from(low.to_bits()) | u64::from(high.to_bits()) << 32;
         out.push(f64::from_bits(bits));
     }
+}
+
+/// `[relecture en cours, dernier rang, périodes suivies, début et fin de chacune…, niveau…]`, un
+/// niveau étant `[rang ou 0 s'il tient encore, première et dernière exécutions, prix, acheteurs au repos,
+/// affiché au plus, échangé, touches, recharges, taille habituelle, recharges de cette taille,
+/// état, score]`. États : 0 tient, 1 épuisé, 2 retiré, 3 plus touché, 4 perdu de vue.
+fn hidden(out: &mut Vec<f64>, m: &Market, after: f64) -> Option<()> {
+    let h = &m.hidden;
+    let spans = Some(h.spans()).filter(|s| !s.is_empty())?;
+    out.extend([f64::from(u8::from(m.reading)), h.rank() as f64]);
+    out.push(spans.len() as f64);
+    out.extend(spans.iter().flat_map(|(from, to)| [ms(*from), ms(*to)]));
+    for r in h.list(after as u64) {
+        out.extend([
+            r.rank as f64,
+            ms(r.first_ns),
+            ms(r.last_ns),
+            r.price as f64,
+            f64::from(u8::from(r.buys)),
+            r.most as f64,
+            r.executed as f64,
+            f64::from(r.hits),
+            f64::from(r.refills),
+            r.usual as f64,
+            f64::from(r.alike),
+            f64::from(match r.state {
+                State::Standing => 0,
+                State::Eaten => 1,
+                State::Pulled => 2,
+                State::Quiet => 3,
+                State::Lost => 4u8,
+            }),
+            r.score(),
+        ]);
+    }
+    Some(())
 }
 
 /// `[époque, hauteur d'un groupe, nombre de bulles, bulle…, nombre d'absorptions,

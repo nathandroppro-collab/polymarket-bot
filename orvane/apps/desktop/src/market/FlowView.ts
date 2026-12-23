@@ -1,5 +1,6 @@
 import { compact } from "../pairs/format";
 import { formatNumber, formatQuantity, formatTime } from "../format";
+import { nowOf } from "../replay/clock";
 import { app, dictionary } from "../state";
 import { OrderLines } from "../trading/OrderLines";
 import { BarSurface } from "./BarSurface";
@@ -56,7 +57,7 @@ export class FlowView extends BarSurface {
     () => {
       const { symbol, signals, absorption } = this.params;
       if (!signals || !absorption || this.width === 0 || this.count === 0) return null;
-      const now = Date.now();
+      const now = nowOf(symbol);
       const from = this.start(this.view.range(this.count, this.plot).first);
       const grid = { step: 0, group: 1 };
       const dots = this.absorbed.request(grid, from, now, now, absorption);
@@ -116,6 +117,7 @@ export class FlowView extends BarSurface {
     return this.prints.bars[index]!.start;
   }
   override configure(params: MarketParams): void {
+    if (params.symbol !== this.params.symbol) this.own.forget();
     if (params.symbol !== this.params.symbol || params.interval !== this.params.interval) {
       this.prints.forget();
       this.orders.forget();
@@ -140,7 +142,7 @@ export class FlowView extends BarSurface {
     const { symbol, interval, ratio, least, stack, area, big, cells } = this.params;
     const group = this.group || cells || 100;
     const key = [symbol, interval, group, ratio, least, stack, area].join();
-    const last = this.prints.bars.at(-1)?.start ?? Date.now();
+    const last = this.prints.bars.at(-1)?.start ?? nowOf(symbol);
     const visible = Math.ceil(this.plot / this.view.zoom + Math.max(0, this.view.offset)) + SPARE;
     let from = Math.floor(last / this.step - visible) * this.step;
     const fresh = key !== this.prints.key;

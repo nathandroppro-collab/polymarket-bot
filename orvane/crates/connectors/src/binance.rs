@@ -294,6 +294,40 @@ pub async fn snapshot(http: &reqwest::Client, i: &Instrument) -> Result<BookSnap
     })
 }
 
+/// Ouverture, o, h, l, c, volume, clôture, volume coté, transactions, achats agressifs…
+type Row = (
+    i64,
+    String,
+    String,
+    String,
+    String,
+    String,
+    i64,
+    String,
+    u64,
+    String,
+    String,
+    String,
+);
+fn bar_of(i: &Instrument, interval: Interval, r: &Row, now: i64) -> Result<Bar, Error> {
+    let buy = i.qty.parse_nearest(&r.9)?;
+    Ok(Bar {
+        meta: meta(i, r.6 * 1_000_000, now, 0),
+        interval,
+        start_ns: r.0 * 1_000_000,
+        open: Price(i.price.parse_nearest(&r.1)?),
+        high: Price(i.price.parse_nearest(&r.2)?),
+        low: Price(i.price.parse_nearest(&r.3)?),
+        close: Price(i.price.parse_nearest(&r.4)?),
+        buy: Qty(buy),
+        sell: Qty(i.qty.parse_nearest(&r.5)? - buy),
+        split: true,
+        notional: i.price.times(&i.qty)?.parse_nearest(&r.7)?,
+        valued: true,
+        trades: r.8,
+    })
+}
+
 /// Barres closes, puis la barre en cours s'il y en a une. Celle-ci arrive d'ordinaire par le
 /// flux ; elle ne sert que si rien ne s'échange.
 async fn history(
@@ -302,21 +336,6 @@ async fn history(
     interval: Interval,
     count: &str,
 ) -> Result<(Vec<Bar>, Option<Bar>), Error> {
-    // Ouverture, o, h, l, c, volume, clôture, volume coté, transactions, achats agressifs…
-    type Row = (
-        i64,
-        String,
-        String,
-        String,
-        String,
-        String,
-        i64,
-        String,
-        u64,
-        String,
-        String,
-        String,
-    );
     let query = [
         ("symbol", i.symbol.as_str()),
         ("interval", interval.code()),
@@ -327,26 +346,45 @@ async fn history(
     let current = interval.start_of(now);
     let mut bars = Vec::with_capacity(rows.len());
     for r in &rows {
-        let start_ns = r.0 * 1_000_000;
-        let buy = i.qty.parse_nearest(&r.9)?;
-        bars.push(Bar {
-            meta: meta(i, r.6 * 1_000_000, now, 0),
-            interval,
-            start_ns,
-            open: Price(i.price.parse_nearest(&r.1)?),
-            high: Price(i.price.parse_nearest(&r.2)?),
-            low: Price(i.price.parse_nearest(&r.3)?),
-            close: Price(i.price.parse_nearest(&r.4)?),
-            buy: Qty(buy),
-            sell: Qty(i.qty.parse_nearest(&r.5)? - buy),
-            split: true,
-            notional: i.price.times(&i.qty)?.parse_nearest(&r.7)?,
-            valued: true,
-            trades: r.8,
-        });
+        bars.push(bar_of(i, interval, r, now)?);
     }
     let open = bars.pop_if(|b| b.start_ns >= current);
     Ok((bars, open))
+}
+
+/// Barres closes qui commencent dans `[from, to)`, de la plus ancienne à la plus récente.
+pub async fn bars_between(
+    http: &reqwest::Client,
+    i: &Instrument,
+    interval: Interval,
+    from_ns: i64,
+    to_ns: i64,
+) -> Result<Vec<Bar>, Error> {
+    const PAGE: usize = 1000;
+    let now = now_ns();
+    let last = to_ns.min(interval.start_of(now));
+    let mut out: Vec<Bar> = Vec::new();
+    let mut from = from_ns;
+    while from < last {
+        let (start, end) = (from / 1_000_000, (last - 1) / 1_000_000);
+        let (start, end, limit) = (start.to_string(), end.to_string(), PAGE.to_string());
+        let query = [
+            ("symbol", i.symbol.as_str()),
+            ("interval", interval.code()),
+            ("startTime", start.as_str()),
+            ("endTime", end.as_str()),
+            ("limit", limit.as_str()),
+        ];
+        let rows: Vec<Row> = get(http, "klines", &query).await?;
+        for r in &rows {
+            out.push(bar_of(i, interval, r, now)?);
+        }
+        let Some(b) = out.last().filter(|_| rows.len() == PAGE) else {
+            break;
+        };
+        from = b.start_ns + interval.nanos();
+    }
+    Ok(out)
 }
 
 /// Numéro de la dernière transaction, si la paire en a eu une.
@@ -642,8 +680,11 @@ async fn session(
                 }
             }
             Some(event) = loaded.recv() => match event {
-                Event::BookSnapshot(s) => {
+                Event::BookSnapshot(mut s) => {
                     let id = s.meta.instrument;
+                    // Il entre dans le flux maintenant, après ce qui est déjà transmis : une
+                    // relecture le remettra au même rang.
+                    s.meta.ts_received_ns = now_ns();
                     let Some(book) = books.get_mut(&id) else { continue };
                     if let Some(next) = book.on_snapshot(&s) {
                         send(tx, Event::BookSnapshot(s))?;

@@ -29,7 +29,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             .as_chunks::<8>()
             .0
             .iter()
-            .skip(5)
+            .skip(6)
             .map(|b| f64::from_le_bytes(*b))
             .collect();
         Ok::<_, serde_json::Error>((numbers, took))
@@ -83,7 +83,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         let start = Instant::now();
         let bytes = engine.frame(&[view]);
         let took = start.elapsed();
-        let v = bytes.as_chunks::<8>().0.iter().skip(5);
+        let v = bytes.as_chunks::<8>().0.iter().skip(6);
         let v: Vec<f64> = v.map(|b| f64::from_le_bytes(*b)).collect();
         // Les bulles suivent l'en-tête et le carnet du moment.
         let at = 11 + 1;

@@ -3,8 +3,11 @@
 use std::collections::VecDeque;
 
 use orvane_book::{Book, Heat};
-use orvane_core::{Bar, Event, Fill, Instrument, Interval, Price, Stream, Trade};
-use orvane_orderflow::{Flow, Series};
+use orvane_core::{
+    Bar, BookSnapshot, Event, Fill, Instrument, Interval, Level, Meta, Price, Quality, Stream,
+    Trade,
+};
+use orvane_orderflow::{Flow, Hidden, Series};
 
 use orvane_execution::Depth;
 
@@ -39,6 +42,8 @@ pub struct Market {
     pub tape: VecDeque<Trade>,
     pub series: Vec<Series>,
     pub flow: Flow,
+    /// Niveaux qui se rechargent.
+    pub hidden: Hidden,
     pub heat: Heat,
     /// Variations du carnet des dernières secondes.
     pub changes: Changes,
@@ -70,6 +75,7 @@ impl Market {
                 .map(|i| Series::numbered(i, numbered))
                 .collect(),
             flow: Flow::new(unit),
+            hidden: Hidden::new(unit),
             heat: if coarse > 1 {
                 Heat::with_bin(coarse)
             } else {
@@ -95,6 +101,24 @@ impl Market {
         })
     }
 
+    /// Partie connue du carnet, telle qu'un instantané la donnerait.
+    pub fn mark(&self) -> Option<BookSnapshot> {
+        let (book, known) = (self.book.as_ref()?, self.known?);
+        let inside = |l: &Level| (known.low..=known.high).contains(&l.price);
+        Some(BookSnapshot {
+            meta: Meta {
+                instrument: self.instrument.id,
+                source: self.instrument.source,
+                ts_exchange_ns: self.book_ts_ns,
+                ts_received_ns: self.book_ts_ns,
+                sequence: book.sequence(),
+                quality: Quality::Live,
+            },
+            bids: book.bids().filter(inside).collect(),
+            asks: book.asks().filter(inside).collect(),
+        })
+    }
+
     pub fn on_event(&mut self, event: &Event) -> Result<(), NeedsBook> {
         let now = match event {
             Event::Trade(t) => t.meta.ts_received_ns,
@@ -116,6 +140,7 @@ impl Market {
         match event {
             Event::Trade(t) => self.on_trade(t),
             Event::BookSnapshot(s) => {
+                self.hidden.stop();
                 self.book = Book::from_snapshot(s).ok();
                 self.book_ts_ns = s.meta.ts_received_ns;
                 self.known = match (s.bids.last(), s.asks.last()) {
@@ -141,11 +166,14 @@ impl Market {
                 };
                 let ts_ns = d.meta.ts_exchange_ns;
                 self.heat.advance(ts_ns);
-                let (heat, changes) = (&mut self.heat, &mut self.changes);
-                let applied = book.apply_with(d, |price, delta| {
-                    heat.change(price, delta);
-                    changes.add(ts_ns, price, delta);
+                let (heat, changes, hidden) = (&mut self.heat, &mut self.changes, &mut self.hidden);
+                hidden.settle(|is_bid, price| book.shown(is_bid, Price(price)).0);
+                let applied = book.apply_with(d, |c| {
+                    heat.change(c.price, c.after - c.before);
+                    changes.add(ts_ns, c.price, c.after - c.before);
+                    hidden.change(c.is_bid, c.price.0, c.before);
                 });
+                hidden.advance(ts_ns);
                 if applied.is_err() {
                     self.lose_book();
                     return Err(NeedsBook);
@@ -227,19 +255,18 @@ impl Market {
         }
         self.lose_book();
         self.known = None;
-        self.lose_trades();
+        self.series.iter_mut().for_each(Series::cut);
     }
 
     fn lose_book(&mut self) {
         self.book = None;
         self.heat.stop();
+        self.hidden.stop();
         self.changes.clear();
     }
 
     fn lose_trades(&mut self) {
-        for s in &mut self.series {
-            s.interrupt();
-        }
+        self.series.iter_mut().for_each(Series::interrupt);
     }
 
     fn on_bar(&mut self, bar: &Bar) {
@@ -263,6 +290,7 @@ impl Market {
         self.trade_ts_ns = t.meta.ts_received_ns;
 
         self.flow.on_trade(t);
+        self.hidden.on_trade(t);
         // La veille reste lisible jusqu'à minuit suivant.
         let day = Interval::D1.start_of(t.meta.ts_exchange_ns);
         if day > self.kept_day {

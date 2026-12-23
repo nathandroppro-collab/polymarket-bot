@@ -372,32 +372,4 @@ export const SCREENS: readonly Screen[] = [
       ),
     ],
   },
-  // Bureau
-  {
-    code: "REPLAY",
-    aliases: ["REJOUER"],
-    needs: "Lecteur des enregistrements locaux|Local recording player",
-    phase: 3,
-    tabs: [
-      tab(
-        "Séances|Sessions",
-        row(
-          1,
-          table(
-            "Enregistrements disponibles|Available recordings",
-            "Jour|Day:date;Symbole|Symbol:t@BTCUSDT,ETHUSDT;Début|Start:time;Fin|End:time;Transactions|Trades:n0@900000;Carnet, Mo|Book, MB:n0@240;Trous|Gaps:n0@1",
-            12,
-          ),
-        ),
-        row(
-          2,
-          plot("Séance choisie|Selected session", "Prix|Price", {
-            style: "area",
-            around: 98000,
-            digits: 0,
-          }),
-        ),
-      ),
-    ],
-  },
 ];

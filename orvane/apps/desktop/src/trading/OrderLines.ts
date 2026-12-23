@@ -4,9 +4,10 @@ import { formatNumber } from "../format";
 import { errorText } from "../i18n";
 import { instrument, type InstrumentStatus } from "../market/status";
 import { slashed, unitOf } from "../pairs/registry";
+import { isReplay } from "../pairs/venue";
 import { tr as translate, type Text } from "../screens/model";
 import { app, dictionary, notify } from "../state";
-import { desk } from "./desk";
+import { deskOf, liveDesk, replayDesk } from "./desk";
 import { feeOf, KINDS, newKey, sizeOf, type Action, type Side, type Working } from "./model";
 import { loadPrefs, sizingOf, usePrefs } from "./prefs";
 
@@ -23,9 +24,9 @@ const tr = (text: Text) => translate(text, app.get().settings.language);
 const write = (v: number, digits: number) => formatNumber(v, app.get().settings, digits);
 const signed = (v: number, digits: number) => `${v > 0 ? "+" : ""}${write(v, digits)}`;
 
-/** Envoie une demande au compte simulé ; un refus s'affiche en haut de la fenêtre. */
-export function ask(action: Action): void {
-  desk
+/** Envoie une demande au compte qui traite ce marché ; un refus s'affiche en haut de la fenêtre. */
+function ask(symbol: string, action: Action): void {
+  deskOf(symbol)
     .act(action)
     .catch((e: unknown) =>
       notify("order", `${tr("Compte simulé|Simulated account")} : ${errorText(dictionary(), e)}`),
@@ -33,8 +34,8 @@ export function ask(action: Action): void {
 }
 
 /** Quantité d'un ordre rapide : celle du ticket. Sans stop, un risque ne donne pas de taille. */
-export function quickSize(symbol: string, price: number): number | null {
-  const account = desk.value;
+function quickSize(symbol: string, price: number): number | null {
+  const account = deskOf(symbol).value;
   const info = instrument(symbol);
   if (!account || !info) return null;
   const sizing = sizingOf(usePrefs.getState(), symbol);
@@ -64,7 +65,7 @@ export function quickOrder(
   const at = waits
     ? { kind: "stop" as const, stop: price }
     : { kind: "limit" as const, limit: price };
-  ask({ kind: "submit", orders: [{ key: newKey(), symbol, side, qty, origin, ...at }] });
+  ask(symbol, { kind: "submit", orders: [{ key: newKey(), symbol, side, qty, origin, ...at }] });
 }
 
 interface Line {
@@ -94,7 +95,7 @@ export class OrderLines {
   private readonly cleanup: (() => void)[] = [];
   private scale: PriceScale | null = null;
   private drag: { key: string; from: number; y: number } | null = null;
-  /** Marché des lignes affichées. */
+  /** Marché des lignes affichées ; vide tant que ses pas de cotation sont inconnus. */
   private drawn = "";
 
   constructor(
@@ -111,13 +112,25 @@ export class OrderLines {
     host.addEventListener("contextmenu", menu);
     this.cleanup.push(
       () => host.removeEventListener("contextmenu", menu),
-      desk.subscribe(() => this.drawn && this.update()),
+      ...[liveDesk, replayDesk].map((desk) =>
+        desk.subscribe(() => {
+          if (this.drawn && deskOf(this.symbol()) === desk) this.update();
+        }),
+      ),
     );
   }
   dispose(): void {
     for (const end of this.cleanup) end();
     closeMenu();
     this.layer.remove();
+  }
+
+  /** Le panneau change de marché : les lignes de l'ancien s'effacent aussitôt. */
+  forget(): void {
+    for (const { row } of this.shown.values()) row.remove();
+    this.shown.clear();
+    this.beyond.textContent = this.drawn = "";
+    this.drag = null;
   }
 
   /** Appelée à chaque dessin : les lignes suivent l'échelle. */
@@ -155,7 +168,7 @@ export class OrderLines {
 
   private lines(info: InstrumentStatus): Line[] {
     const symbol = this.symbol();
-    const { positions = [], orders = [] } = desk.value ?? {};
+    const { positions = [], orders = [] } = deskOf(symbol).value ?? {};
     const held = positions.find((p) => p.symbol === symbol);
     const out: Line[] = [];
     const digits = info.qtyDecimals;
@@ -241,8 +254,9 @@ export class OrderLines {
     for (const type of ["pointerdown", "pointermove", "pointerup", "dblclick", "wheel"] as const)
       row.addEventListener(type, (e) => e.stopPropagation());
     end.addEventListener("click", () => {
-      if (s.line.order) ask({ kind: "cancel", id: s.line.order.id });
-      else ask({ kind: "close", key: newKey(), symbol: this.symbol(), share: 1 });
+      const symbol = this.symbol();
+      if (s.line.order) ask(symbol, { kind: "cancel", id: s.line.order.id });
+      else ask(symbol, { kind: "close", key: newKey(), symbol, share: 1 });
     });
     if (line.order) this.draggable(s);
     return s;
@@ -283,10 +297,11 @@ export class OrderLines {
       const { order } = s.line;
       if (drag?.key !== s.line.key || !order) return;
       if (Math.abs(e.clientY - drag.from) > 3) {
-        const digits = instrument(this.symbol())!.priceDecimals;
-        const price = Number(at(drag.y).toFixed(digits));
+        const symbol = this.symbol();
+        const price = Number(at(drag.y).toFixed(instrument(symbol)!.priceDecimals));
         const waits = order.kind !== "limit" && !order.triggered;
-        ask({ kind: "change", id: order.id, ...(waits ? { stop: price } : { limit: price }) });
+        const moved = waits ? { stop: price } : { limit: price };
+        ask(symbol, { kind: "change", id: order.id, ...moved });
         // L'étiquette reste où elle a été posée jusqu'à la réponse du moteur.
         s.line = { ...s.line, price, busy: true };
       }
@@ -302,10 +317,11 @@ export class OrderLines {
     const info = instrument(symbol);
     const box = this.host.getBoundingClientRect();
     const y = e.clientY - box.top;
-    if (!scale || !info || !desk.value || y < 0 || y > scale.bottom) return;
+    const account = deskOf(symbol).value;
+    if (!scale || !info || !account || y < 0 || y > scale.bottom) return;
     e.preventDefault();
     const price = Number((Math.round(scale.price(y)) * info.priceStep).toFixed(info.priceDecimals));
-    const held = desk.value.positions.find((p) => p.symbol === symbol);
+    const held = account.positions.find((p) => p.symbol === symbol);
     const last = this.last();
     const qty = quickSize(symbol, price);
     const size = qty ? `${write(qty, info.qtyDecimals)} ${unitOf(symbol)}` : "";
@@ -324,14 +340,14 @@ export class OrderLines {
       const side = held.qty > 0 ? "sell" : "buy";
       const loses = (price - held.mark) * held.qty < 0;
       const kind = loses ? "stop" : "limit";
-      const guard = desk.value.orders.find((o) => o.symbol === symbol && o.role === "protection");
+      const guard = account.orders.find((o) => o.symbol === symbol && o.role === "protection");
       items.push({
         text: loses ? tr("Stop de la position ici|Position stop here") : tr("Sortir ici|Exit here"),
         detail: `${signed((price - held.entry) * held.qty, 2)} $`,
         run: () =>
           loses && guard
-            ? ask({ kind: "change", id: guard.id, stop: price })
-            : ask({
+            ? ask(symbol, { kind: "change", id: guard.id, stop: price })
+            : ask(symbol, {
                 kind: "submit",
                 orders: [
                   {
@@ -343,7 +359,8 @@ export class OrderLines {
               }),
       });
     }
-    if (last)
+    // Les alertes ne surveillent que le direct.
+    if (last && !isReplay(symbol))
       items.push({
         text: tr("Alerte à ce prix|Alert at this price"),
         run: () => void alertAt(symbol, price, price > last),

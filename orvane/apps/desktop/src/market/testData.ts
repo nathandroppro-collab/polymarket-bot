@@ -5,6 +5,8 @@
  */
 import { MAIN } from "../pairs/registry";
 import { contents } from "../pairs/testData";
+import { HIDDEN, isReplay, trueOf } from "../pairs/venue";
+import { rankOf, replayMs } from "../replay/testData";
 import { INTERVALS } from "./instruments";
 import type {
   DotsRequest,
@@ -19,6 +21,10 @@ import type { MarketStatus } from "./status";
 const MINUTES = [1, 5, 15, 60, 240, 1440];
 const COUNT = 1000;
 const start = Date.now();
+/** Heure du marché demandé : maintenant, ou celle du replay. */
+const timeOf = (symbol: string) => (isReplay(symbol) ? replayMs() : Date.now());
+let shown = start;
+const now = () => shown;
 
 /** Suite pseudo-aléatoire reproductible, de 0 à 1. */
 function noise(n: number): number {
@@ -32,6 +38,15 @@ const opened = new Map<string, { base: number; tick: number; step: number }>([
 ]);
 function open(symbol: string): boolean {
   if (opened.has(symbol)) return true;
+  if (symbol === HIDDEN) {
+    // Le même cours, à un autre ordre de grandeur.
+    opened.set(symbol, { base: 10_000_000, tick: 0.00001, step: 0.01 });
+    return true;
+  }
+  if (isReplay(symbol)) {
+    const real = trueOf(symbol);
+    return open(real) && !!opened.set(symbol, opened.get(real)!);
+  }
   const pair = [...contents.pairs, ...contents.contracts].find((p) => p.symbol === symbol);
   const close = contents.tracks.find((t) => t.key === symbol)?.closes.at(-1);
   if (!pair || !close) return false;
@@ -53,7 +68,7 @@ function priceAt(symbol: string, ms: number): number {
   return Math.round(base(symbol) * (1 + wave));
 }
 /** Meilleurs prix fabriqués d'un marché, en dollars, et ses pas de cotation. */
-export function bestOf(symbol: string, ms = Date.now()) {
+export function bestOf(symbol: string, ms = timeOf(symbol)) {
   if (!open(symbol)) return null;
   const steps = opened.get(symbol)!;
   const middle = priceAt(symbol, ms);
@@ -66,7 +81,7 @@ export function bestOf(symbol: string, ms = Date.now()) {
   };
 }
 /** Une transaction toutes les 100 ms. */
-const tick = () => Math.floor(Date.now() / 100);
+const tick = () => Math.floor(now() / 100);
 
 const decimals = (step: number) => Math.max(0, Math.round(-Math.log10(step)));
 const minutes = (interval: string) => MINUTES[INTERVALS.findIndex((i) => i === interval)]!;
@@ -80,7 +95,7 @@ interface Bar {
   sell: number;
 }
 function bar(symbol: string, step: number, n: number): Bar {
-  const current = n === Math.floor(Date.now() / step);
+  const current = n === Math.floor(now() / step);
   const open = priceAt(symbol, n * step);
   const close = priceAt(symbol, current ? tick() * 100 : (n + 1) * step);
   const wick = Math.round(base(symbol) * 0.00004 * Math.sqrt(step / 1000) * noise(n + 0.5));
@@ -97,7 +112,7 @@ function bar(symbol: string, step: number, n: number): Bar {
 /** Barres demandées, avec le VWAP et le CVD du jour. */
 function bars(v: GraphRequest, more: (b: Bar, vwap: number, cvd: number) => number[]): number[] {
   const step = minutes(v.interval) * 60_000;
-  const current = Math.floor(Date.now() / step);
+  const current = Math.floor(now() / step);
   const all = v.epoch !== v.anchor;
   const out: number[] = [];
   let [day, volume, notional, cvd] = [-1, 0, 0, 0];
@@ -115,7 +130,7 @@ function bars(v: GraphRequest, more: (b: Bar, vwap: number, cvd: number) => numb
 }
 const known = (v: GraphRequest) => [v.anchor, v.epoch === v.anchor ? 0 : 1];
 function graph(v: GraphRequest): number[] {
-  const p = priceAt(v.symbol, Date.now());
+  const p = priceAt(v.symbol, now());
   const none = v.anchor === 0;
   return [
     ...known(v),
@@ -134,7 +149,7 @@ function cvd(v: GraphRequest): number[] {
 }
 function orders(o: OrdersRequest, symbol: string): number[] {
   const out: number[] = [];
-  const last = Math.floor(Date.now() / 20_000);
+  const last = Math.floor(now() / 20_000);
   for (let n = last - 600; n <= last; n++) {
     if (o.epoch === 1 && n < o.after) continue;
     const amount = 60_000 + noise(n) ** 6 * 2_000_000;
@@ -150,7 +165,7 @@ function orders(o: OrdersRequest, symbol: string): number[] {
 }
 function flow(v: FlowRequest): number[] {
   const step = minutes(v.interval) * 60_000;
-  const current = Math.floor(Date.now() / step);
+  const current = Math.floor(now() / step);
   const out: number[] = [];
   let count = 0;
   for (let n = Math.max(current - COUNT, Math.floor(v.from / step)); n <= current; n++) {
@@ -195,7 +210,7 @@ function profile(v: Extract<ViewRequest, { kind: "profile" }>): number[] {
   });
   const volumes = lines.map(([a, b]) => a! + b!);
   const poc = volumes.indexOf(Math.max(...volumes));
-  const [from, to] = v.range ?? [Date.now() - 36_000_000, Date.now()];
+  const [from, to] = v.range ?? [now() - 36_000_000, now()];
   const at = (i: number) => low + i * group;
   const head = [group, from, to, 1, poc, Math.floor(poc * 0.6), Math.min(rows - 1, poc + 30)];
   head.push(at(Math.floor(rows * 0.6)), at(Math.floor(rows * 0.3)));
@@ -209,10 +224,10 @@ function profile(v: Extract<ViewRequest, { kind: "profile" }>): number[] {
 function marks(v: Extract<ViewRequest, { kind: "marks" }>): number[] {
   const p = priceAt(v.symbol, start);
   const at = (list: number[]) => list.map((x) => Math.round(p * x));
-  const today = Math.floor(Date.now() / 86_400_000) * 86_400_000;
+  const today = Math.floor(now() / 86_400_000) * 86_400_000;
   const step = minutes(v.interval) * 60_000;
   const developing: number[] = [];
-  for (let ms = today; ms <= Date.now(); ms += step) {
+  for (let ms = today; ms <= now(); ms += step) {
     const slow = Math.floor((ms - today) / 5_400_000) * 5_400_000 + today;
     developing.push(ms, priceAt(v.symbol, slow));
   }
@@ -231,9 +246,9 @@ function dots(d: DotsRequest, symbol: string, middle: (ms: number) => number, bi
   const step = Math.max(1, d.step) * 1000;
   const group = Math.ceil(d.group / bin) * bin;
   const out: number[] = [];
-  const now = Date.now();
+  const until = now();
   let count = 0;
-  for (let n = Math.ceil(d.from / step); d.step > 0 && n * step < now && count < 20_000; n++) {
+  for (let n = Math.ceil(d.from / step); d.step > 0 && n * step < until && count < 20_000; n++) {
     const path = [0, 0.25, 0.5, 0.75, 1].map((x) => middle((n + x) * step) / group);
     const spread = 0.3 + noise(n) ** 3 * 2 + (base(symbol) * 0.00004) / group;
     const low = Math.floor(Math.min(...path) - spread * noise(n + 0.2));
@@ -251,7 +266,7 @@ function dots(d: DotsRequest, symbol: string, middle: (ms: number) => number, bi
     }
   }
   const found: number[] = [];
-  for (let n = Math.ceil(d.from / 60_000); d.strength > 0 && n * 60_000 < now - 20_000; n++) {
+  for (let n = Math.ceil(d.from / 60_000); d.strength > 0 && n * 60_000 < until - 20_000; n++) {
     const strength = 1 + noise(n * 1.9) ** 4 * 16;
     if (strength < d.strength) continue;
     const bought = noise(n * 2.3) > 0.5;
@@ -264,8 +279,8 @@ function dots(d: DotsRequest, symbol: string, middle: (ms: number) => number, bi
 function heat(v: HeatRequest): number[] {
   const bin = v.symbol === "BTCUSDT" ? 100 : 10;
   const step = v.step * 1000;
-  const since = start - 8 * 3_600_000;
-  const now = Date.now();
+  const until = now();
+  const since = until - 8 * 3_600_000;
   const middle = (ms: number) => priceAt(v.symbol, ms);
   /** Un mur par tranche de prix, posé, retiré puis reposé ; il ne dépend pas du regroupement. */
   const slice = bin * 24;
@@ -301,14 +316,14 @@ function heat(v: HeatRequest): number[] {
   const columns: number[] = [];
   let count = 0;
   const first = Math.max(Math.ceil(v.from / step), Math.ceil(since / step));
-  for (let n = first; n * step < Math.min(v.to, now) && count < 96; n++) {
+  for (let n = first; n * step < Math.min(v.to, until) && count < 96; n++) {
     const p = Math.round(middle(n * step));
     columns.push(n * step, p - 1, p, 1, ...lines(n * step));
     count += 1;
   }
-  const p = Math.round(middle(now));
-  const head = [bin, v.group, v.low, v.rows, start - 3_600_000, since, 0, 420, p - 1, p, count];
-  return [...head, ...columns, ...lines(now), ...dots(v.dots, v.symbol, middle, bin)];
+  const p = Math.round(middle(until));
+  const head = [bin, v.group, v.low, v.rows, until - 3_600_000, since, 0, 420, p - 1, p, count];
+  return [...head, ...columns, ...lines(until), ...dots(v.dots, v.symbol, middle, bin)];
 }
 function tape(v: Extract<ViewRequest, { kind: "tape" }>): number[] {
   const out: number[] = [];
@@ -326,7 +341,7 @@ function dom(v: Extract<ViewRequest, { kind: "dom" }>): number[] {
   const floor = (p: number) => Math.floor(p / v.group) * v.group;
   const top = floor(v.top ?? bid + Math.floor(v.rows / 2) * v.group);
   const out = [top, v.group, bid, ask, bid, start, 1];
-  const beat = Math.floor(Date.now() / 200);
+  const beat = Math.floor(now() / 200);
   for (let r = 0; r < v.rows; r++) {
     const price = top - r * v.group;
     const far = Math.abs(price - bid) > 60 * v.group;
@@ -340,6 +355,38 @@ function dom(v: Extract<ViewRequest, { kind: "dom" }>): number[] {
       near ? Math.round(noise(price + beat) * 60_000) : 0,
       near ? Math.round(noise(price - beat) * 60_000) : 0,
     );
+  }
+  return out;
+}
+
+/** Niveaux rechargés : un toutes les vingt minutes environ, le dernier tient encore. */
+function hidden(v: Extract<ViewRequest, { kind: "hidden" }>): number[] {
+  const until = now();
+  const every = 20 * 60_000;
+  const last = Math.floor(until / every);
+  const first = last - 71;
+  // Orvane a été fermé deux heures.
+  const [closed, open] = [until - 15 * 3_600_000, until - 13 * 3_600_000];
+  const out = [0, last, 2, until - 24 * 3_600_000, closed, open, until];
+  for (let n = first; n <= last; n++) {
+    const isStanding = n === last;
+    if (!isStanding && n <= v.after) continue;
+    const from = isStanding ? until - 90_000 : (n + noise(n)) * every;
+    if (from > closed && from < open) continue;
+    const refills = 2 + Math.floor(noise(n * 1.7) ** 2 * 11);
+    const buys = noise(n * 2.3) > 0.5;
+    const most = Math.round(40_000 + noise(n * 3.1) * 160_000);
+    const ratio = 1.5 + noise(n * 4.7) ** 2 * 5;
+    const alike = Math.max(1, Math.round(refills * noise(n * 5.3)));
+    const score =
+      (0.45 * refills) / (refills + 2) +
+      0.35 * Math.min(1, (ratio - 1) / 3) +
+      (0.2 * (alike - 1)) / Math.max(1, refills - 1);
+    const price = priceAt(v.symbol, from) + (buys ? -1 : 1) * Math.round(base(v.symbol) * 0.0001);
+    const till = isStanding ? until - 2000 : from + 3000 + noise(n * 6.1) * 240_000;
+    out.push(isStanding ? 0 : n, from, till, price, buys ? 1 : 0, most, Math.round(most * ratio));
+    out.push(refills + 2, refills, Math.round(most * 0.6), alike);
+    out.push(isStanding ? 0 : 1 + Math.floor(noise(n * 7.7) * 3), score);
   }
   return out;
 }
@@ -362,6 +409,8 @@ function content(v: ViewRequest): number[] {
       const middle = (ms: number) => priceAt(v.symbol, ms);
       return dots(v.dots, v.symbol, middle, v.symbol === "BTCUSDT" ? 100 : 10);
     }
+    case "hidden":
+      return hidden(v);
     case "tape":
       return tape(v);
     case "dom":
@@ -369,15 +418,17 @@ function content(v: ViewRequest): number[] {
   }
 }
 export function frame(views: ViewRequest[]): Float64Array {
-  const out: number[] = [Date.now(), Date.now()];
+  const out: number[] = [replayMs(), Date.now(), rankOf()];
   for (const v of views) {
-    if (!open(v.symbol)) {
+    const isClosed = isReplay(v.symbol) && !replayMs();
+    if (isClosed || !open(v.symbol)) {
       out.push(3, 0, 0);
       continue;
     }
+    shown = timeOf(v.symbol);
     const body = content(v);
-    // Jamais « LIVE » : la qualité annoncée est « ESTIMÉ ».
-    out.push(body.length + 3, 4, Date.now(), ...body);
+    // Jamais « LIVE » : la qualité annoncée est « ESTIMÉ », ou « REPLAY ».
+    out.push(body.length + 3, isReplay(v.symbol) ? 6 : 4, now(), ...body);
   }
   return Float64Array.from(out);
 }
@@ -392,7 +443,7 @@ export function status(): MarketStatus {
     messagesPerSecond: 10,
     delayP50Ms: null,
     delayP95Ms: null,
-    events: tick(),
+    events: Math.floor(Date.now() / 100),
     interruptions: 0,
     lostTrades: 0,
     lostBookUpdates: 0,
@@ -406,7 +457,7 @@ export function status(): MarketStatus {
       qtyStep: steps.step,
       qtyDecimals: decimals(steps.step),
       bookSynced: true,
-      bookSequence: tick(),
+      bookSequence: Math.floor(Date.now() / 100),
       bookLevels: 120,
       coarse: 1,
     })),

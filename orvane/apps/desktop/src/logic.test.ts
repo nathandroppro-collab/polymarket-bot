@@ -6,8 +6,10 @@ import { formatNumber, formatQuantity, formatTime, zoneLabel, zoneOffset } from 
 import { DICTIONARIES } from "./i18n";
 import { Bars, parseFrame } from "./market/frame";
 import { parseMarketArgs, parseParams } from "./market/instruments";
+import type { Pair } from "./macro/source";
 import { crosses, niceStep, timeStep, Viewport } from "./market/scale";
 import { percentile } from "./measure";
+import { learn } from "./pairs/registry";
 import { DEFAULT_SETTINGS, parseSettings } from "./settings";
 import { ACTIONS, actionFor, comboFor, comboOf, isAssignable, type KeyInput } from "./shortcuts";
 
@@ -79,6 +81,21 @@ describe("lecture des commandes", () => {
     expect(parse("ETH 1h")).toEqual({ ...graph, args: "ETH 1h" });
     expect(parse("BTCUSDT")).toEqual({ ...graph, args: "BTCUSDT" });
     expect(parse("BTC zzz")).toEqual({ kind: "unknown", text: "BTC zzz" });
+  });
+  test("une cryptomonnaie qui porte le nom d'une fonction", () => {
+    learn(["FLOW", "FLUX"].map((base) => ({ base, symbol: `${base}USDT`, quote: "USDT" }) as Pair));
+    const own = [
+      ...commands,
+      { code: "FLOW", aliases: ["FOOTPRINT"], market: true },
+      { code: "FLUX", aliases: [] },
+    ];
+    const read = (s: string) => parseCommand(s, own, PLANNED);
+    const command = (code: string, args = "") => ({ kind: "command", code, args });
+    expect(read("flux")).toEqual(command("FLUX"));
+    expect(read("FLOW 5m")).toEqual(command("FLOW", "5m"));
+    expect(read("FLUX GRAPH 1h")).toEqual(command("GRAPH", "FLUX 1h"));
+    expect(read("FLOW FLOW")).toEqual(command("FLOW", "FLOW"));
+    expect(read("FLOW FLUX")).toEqual(command("FLOW", "FLUX"));
   });
   test("symbole et période", () => {
     expect(parseMarketArgs("eth 5M")).toEqual({ symbol: "ETHUSDT", interval: "5m" });
@@ -163,13 +180,13 @@ test("percentile au rang le plus proche, vérifié à la main", () => {
 
 describe("données de marché", () => {
   test("lecture d'une image d'état", () => {
-    const f = parseFrame(Float64Array.from([9, 4, 3, 0, 0, 5, 1, 77, 10, 20]));
-    expect(f.oldestMs).toBe(4);
+    const f = parseFrame(Float64Array.from([9, 4, 2, 3, 0, 0, 5, 1, 77, 10, 20]));
+    expect([f.replayMs, f.oldestMs, f.rank]).toEqual([9, 4, 2]);
     expect(f.views.map((v) => [v.quality, v.updatedMs, [...v.body]])).toEqual([
       ["none", 0, []],
       ["live", 77, [10, 20]],
     ]);
-    expect(() => parseFrame(Float64Array.from([9, 4, 6, 1, 0]))).toThrow("FRAME_FORMAT");
+    expect(() => parseFrame(Float64Array.from([9, 4, 2, 6, 1, 0]))).toThrow("FRAME_FORMAT");
   });
   test("les barres se complètent sans doublon", () => {
     const bar = (start: number, close: number) => [start, 1, 2, 0, close, 5, 6, 7];

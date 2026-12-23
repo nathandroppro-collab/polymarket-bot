@@ -4,7 +4,7 @@ import { errorText } from "../i18n";
 import { tr as translate, type Text } from "../screens/model";
 import { Line, Section } from "../screens/Screen";
 import { useApp, useT } from "../state";
-import { desk, type Account } from "./desk";
+import type { Account } from "./desk";
 import type { Action, Settings } from "./model";
 
 const VENUES: Record<keyof Settings["fees"], Text> = {
@@ -26,7 +26,7 @@ export function Rules({ account }: { account: Account }) {
   const set = (part: Partial<Settings>) => setDraft({ ...s, ...part });
   const limits = (part: Partial<Settings["limits"]>) => set({ limits: { ...s.limits, ...part } });
   const act = (action: Action) =>
-    desk
+    account.desk
       .act(action)
       .then(() => {
         setDraft(null);

@@ -11,7 +11,7 @@ import { SymbolPick } from "../pairs/SymbolPick";
 import { facts, plot, table, tr as translate, type Cell, type Text } from "../screens/model";
 import { Line, Put, Section } from "../screens/Screen";
 import { useApp, useT } from "../state";
-import { desk, useAccount, type Account } from "../trading/desk";
+import { deskOf, useAccount, type Account } from "../trading/desk";
 import { useGate } from "../trading/Gate";
 import { Orders, Positions } from "../trading/Lists";
 import {
@@ -63,7 +63,7 @@ function Panel({ id, params: raw }: PanelProps) {
   const { language } = settings;
   const tr = (text: Text) => translate(text, language);
   const params = parseParams(raw);
-  const account = useAccount();
+  const account = useAccount(deskOf(params.symbol));
   const gate = useGate(account);
   const [tab, setTab] = useState(0);
   useEffect(loadPrefs, []);
@@ -80,6 +80,7 @@ function Panel({ id, params: raw }: PanelProps) {
             label={t.market.symbol}
             value={params.symbol}
             onChange={(symbol) => updatePanel(id, { symbol })}
+            replay
           />
           <LinkPick value={params.link} onChange={(link) => updatePanel(id, { link })} />
           {account && <Panic account={account} />}
@@ -97,15 +98,12 @@ function Panel({ id, params: raw }: PanelProps) {
               </Section>
               <div className="column wide">
                 <Section title={`Positions, ${account.positions.length}`}>
-                  <Positions
-                    list={account.positions}
-                    onPick={(symbol) => updatePanel(id, { symbol })}
-                  />
+                  <Positions account={account} onPick={(symbol) => updatePanel(id, { symbol })} />
                 </Section>
                 <Section
                   title={`${tr("Ordres en cours|Working orders")}, ${account.orders.length}`}
                 >
-                  <Orders list={account.orders} marks={account.positions} />
+                  <Orders account={account} />
                 </Section>
               </div>
             </Line>
@@ -130,7 +128,7 @@ function Panic({ account }: { account: Account }) {
   const [refused, setRefused] = useState<string | null>(null);
   const act = (action: Action) => {
     setRefused(null);
-    desk.act(action).catch((e: unknown) => setRefused(errorText(t, e)));
+    account.desk.act(action).catch((e: unknown) => setRefused(errorText(t, e)));
   };
   return (
     <>
@@ -177,7 +175,9 @@ function Summary({ account }: { account: Account }) {
       <Line fixed>
         <Put
           block={facts(
-            "Compte simulé|Simulated account",
+            account.desk.isReplayed
+              ? "Compte du replay|Replay account"
+              : "Compte simulé|Simulated account",
             "Valeur, $|Value, $:n2;Résultat du jour, $|Day result, $:c2;Gain latent, $|Open gain, $:c2;Depuis le départ, %|Since the start, %:p2;Exposition, $|Exposure, $:n0;Exposition permise|Allowed exposure:part;Perte du jour restante, $|Daily loss left, $:n0",
           )}
           data={{

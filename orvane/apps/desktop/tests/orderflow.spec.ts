@@ -67,6 +67,26 @@ test("une zone tracée sur le graphique affiche son profil, se garde et s'efface
   await expect(readout).not.toContainText("Zone");
 });
 
+test("un clic pendant qu'une barre s'ajoute ne trace aucune zone", async ({ page }) => {
+  await page.clock.setFixedTime("2026-12-22T04:00:59Z");
+  await open(page, "GRAPH");
+  const chart = panel(page, "GRAPH");
+  await expect(chart.locator(".readout")).toContainText("O ");
+  const box = (await chart.locator(".surface").boundingBox())!;
+  const [x, y] = [box.x + 300, box.y + 100];
+  await page.keyboard.down("Shift");
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  const before = await chart.locator(".readout").innerText();
+  await page.clock.setFixedTime("2026-12-22T04:01:01Z");
+  // Toutes les barres se décalent d'un rang : une autre passe sous la souris immobile.
+  await expect(chart.locator(".readout")).not.toHaveText(before);
+  await page.mouse.move(x + 1, y);
+  await page.mouse.up();
+  await page.keyboard.up("Shift");
+  await expect(chart.getByRole("button", { name: "Effacer la zone" })).toHaveCount(0);
+});
+
 test("les niveaux et les POC se superposent au graphique", async ({ page }) => {
   // À cette heure, le POC tombe entre deux rangées de pixels : sans calage, sa ligne serait floue.
   await page.clock.setFixedTime("2026-12-22T04:00:00Z");
@@ -270,4 +290,31 @@ test("les profils couvrent la séance comme les vingt derniers jours", async ({ 
     await expect(profile.locator(".readout")).toContainText("TPO");
   }
   expect(errors).toEqual([]);
+});
+
+test("les niveaux rechargés se filtrent, et leur trace se voit sur la heatmap", async ({
+  page,
+}) => {
+  await page.goto("/?donnees-de-test");
+  await expect(page.locator(".dv-tab").first()).toBeVisible();
+  await page.keyboard.press("Control+k");
+  await page.locator(".command input").fill("ICEBERG");
+  await page.keyboard.press("Enter");
+  await page.keyboard.press("Alt+Enter");
+  const screen = page.locator("[data-panel=ICEBERG]").filter({ visible: true });
+  const rows = screen.locator("table.data tbody tr");
+  await expect(rows.nth(10)).toBeVisible();
+  await expect(screen.locator(".quality")).toContainText("ESTIMÉ");
+  await expect(rows.first()).toContainText("Tient");
+  const all = await rows.count();
+  await screen.getByRole("button", { name: "Vendeurs", exact: true }).click();
+  await expect.poll(() => rows.count()).toBeLessThan(all);
+  await expect(rows.filter({ hasText: "Acheteur" })).toHaveCount(0);
+  await screen.getByRole("button", { name: "Tous", exact: true }).click();
+  await screen.getByLabel("Score minimal").selectOption({ label: "score ≥ 75 %" });
+  await expect.poll(() => rows.count()).toBeLessThan(all / 2);
+  for (const text of await rows.locator(".part").allInnerTexts())
+    expect(Number.parseInt(text)).toBeGreaterThanOrEqual(75);
+  // Une heure où Orvane était fermé n'a pas de barre ; les autres en ont une, même vide.
+  await expect(screen.locator(".figures")).toContainText("22,0");
 });

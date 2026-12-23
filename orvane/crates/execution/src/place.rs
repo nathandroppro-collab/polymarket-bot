@@ -844,6 +844,26 @@ impl Place {
         l.note(line, now);
     }
 
+    /// Oublie les ordres et ferme la position au dernier prix connu.
+    pub fn leave(&mut self, l: &mut Ledger, now: i64) {
+        for o in self.orders.iter_mut().filter(|o| o.is_alive()) {
+            o.stage = Stage::Done(End::Cancelled);
+        }
+        let qty = self.position.qty;
+        let price = self.quote.exit(qty > 0);
+        if qty != 0 && price > 0 {
+            let side = if qty > 0 { Side::Sell } else { Side::Buy };
+            self.orders.push(Order {
+                reduce_only: true,
+                origin: Origin::Jump,
+                ..Order::new(l.id(), side, qty.abs(), now)
+            });
+            let i = self.orders.len() - 1;
+            self.fill_unseen(l, i, (price, qty.abs()), false, now);
+        }
+        self.bury(l, now);
+    }
+
     /* ---------- Après une coupure ---------- */
 
     /// Reconstitue ce qui s'est passé hors de vue, d'après des barres. Dans une barre, l'ordre

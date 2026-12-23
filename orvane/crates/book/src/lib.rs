@@ -23,6 +23,16 @@ pub enum BookError {
     Crossed { bid: Price, ask: Price },
 }
 
+/// Variation de la quantité au repos à un prix.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Change {
+    /// Vrai du côté des achats.
+    pub is_bid: bool,
+    pub price: Price,
+    pub before: i64,
+    pub after: i64,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Book {
     bids: BTreeMap<Price, Qty>,
@@ -46,14 +56,14 @@ impl Book {
     /// Après une erreur, le carnet n'est plus fiable : il faut repartir d'un
     /// nouvel instantané.
     pub fn apply(&mut self, d: &BookDelta) -> Result<Applied, BookError> {
-        self.apply_with(d, |_, _| {})
+        self.apply_with(d, |_| {})
     }
 
-    /// Même chose, en signalant chaque variation de quantité : prix, puis écart.
+    /// Même chose, en signalant chaque variation de quantité.
     pub fn apply_with(
         &mut self,
         d: &BookDelta,
-        mut changed: impl FnMut(Price, i64),
+        mut changed: impl FnMut(Change),
     ) -> Result<Applied, BookError> {
         if d.meta.sequence <= self.sequence {
             return Ok(Applied::Stale);
@@ -65,11 +75,19 @@ impl Book {
                 received: d.first_sequence,
             });
         }
-        for (side, levels) in [(&mut self.bids, &d.bids), (&mut self.asks, &d.asks)] {
+        for (is_bid, side, levels) in [
+            (true, &mut self.bids, &d.bids),
+            (false, &mut self.asks, &d.asks),
+        ] {
             for l in levels {
                 let before = side.get(&l.price).map_or(0, |q| q.0);
                 if before != l.qty.0 {
-                    changed(l.price, l.qty.0 - before);
+                    changed(Change {
+                        is_bid,
+                        price: l.price,
+                        before,
+                        after: l.qty.0,
+                    });
                 }
             }
             set(side, levels);
@@ -118,6 +136,12 @@ impl Book {
             self.bids().take_while(|l| visit(*l)).for_each(drop);
         }
         (left <= 0.0 && qty > 0.0).then(|| amount / qty)
+    }
+
+    /// Quantité au repos d'un côté à ce prix.
+    pub fn shown(&self, is_bid: bool, price: Price) -> Qty {
+        let side = if is_bid { &self.bids } else { &self.asks };
+        side.get(&price).copied().unwrap_or_default()
     }
 
     /// Quantité au repos à ce prix, à l'achat ou à la vente.

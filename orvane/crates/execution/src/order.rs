@@ -60,6 +60,8 @@ pub enum Origin {
     /// Arrêt d'urgence, ou perte du jour atteinte.
     Panic,
     Liquidation,
+    /// Replay déplacé dans le temps, ou fermé.
+    Jump,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]

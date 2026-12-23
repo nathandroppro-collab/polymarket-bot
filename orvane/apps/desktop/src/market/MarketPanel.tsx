@@ -1,10 +1,13 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { updatePanel } from "../dock";
+import { openPanel, updatePanel } from "../dock";
 import { formatTime } from "../format";
 import { tr } from "../screens/model";
 import { app, dictionary, useApp, useT } from "../state";
 import { SymbolPick } from "../pairs/SymbolPick";
-import { slashed } from "../pairs/registry";
+import { liveOf, slashed } from "../pairs/registry";
+import { isReplay } from "../pairs/venue";
+import { usePlaying } from "../replay/player";
+import { onReplayJump } from "./feed";
 import type { Quality, ViewData } from "./frame";
 import { LINKS, type MarketParams } from "./instruments";
 import { sourceOf, useStatus } from "./status";
@@ -91,7 +94,42 @@ function useView<V extends View>(
   useEffect(() => {
     view?.configure(latest.current.params);
   }, [view, wanted]);
+  useEffect(
+    () =>
+      onReplayJump(() => {
+        const { params: now } = latest.current;
+        if (!view || !isReplay(now.symbol)) return;
+        // Changer de marché et revenir : la vue oublie tout ce qu'elle savait.
+        view.configure({ ...now, symbol: "" });
+        view.configure(now);
+      }),
+    [view],
+  );
   return { host, tag, view, quality };
+}
+
+function Closed({ id, symbol }: { id: string; symbol: string }) {
+  const language = useApp((s) => s.settings.language);
+  const playing = usePlaying();
+  if (playing?.isLoading || playing?.symbols.includes(symbol))
+    return (
+      <div className="missing">
+        {tr("Lecture de l'enregistrement…|Reading the recording…", language)}
+      </div>
+    );
+  return (
+    <div className="missing">
+      <strong>{tr("Ce replay n'est pas ouvert|This replay is not open", language)}</strong>
+      <span>
+        <button onClick={() => openPanel("REPLAY")}>
+          {tr("Choisir un enregistrement|Choose a recording", language)}
+        </button>{" "}
+        <button onClick={() => updatePanel(id, { symbol: liveOf(symbol) })}>
+          {tr("Revenir au direct|Back to live", language)}
+        </button>
+      </span>
+    </div>
+  );
 }
 
 function Missing({ symbol }: { symbol: string }) {
@@ -144,6 +182,7 @@ export function MarketPanel<V extends View>(props: {
           label={t.market.symbol}
           value={params.symbol}
           onChange={(symbol) => updatePanel(id, { symbol })}
+          replay
         />
         {props.controls}
         <span className="link-group" data-link={params.link}>
@@ -172,7 +211,12 @@ export function MarketPanel<V extends View>(props: {
           role="img"
           aria-label={`${props.label} ${params.symbol}`}
         >
-          {quality === "none" && <Missing symbol={params.symbol} />}
+          {quality === "none" &&
+            (isReplay(params.symbol) ? (
+              <Closed id={id} symbol={params.symbol} />
+            ) : (
+              <Missing symbol={params.symbol} />
+            ))}
         </div>
         {open && (
           <aside className="drawer" aria-label={t.flow.options}>

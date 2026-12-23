@@ -5,7 +5,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::thread::JoinHandle;
 
 use crossbeam_channel::{Receiver, Sender, bounded};
-use orvane_core::{Event, Instrument, now_ns};
+use orvane_core::{BookSnapshot, Event, Instrument, now_ns};
 use orvane_recorder::{Recorder, enforce_limit, usage};
 use serde::{Deserialize, Serialize};
 
@@ -45,6 +45,8 @@ pub struct RecordingStatus {
 pub enum Order {
     Start(Vec<Instrument>),
     Record(Event),
+    /// Carnet entier du moment : voir [`Recorder::mark`].
+    Mark(BookSnapshot),
     Configure(Recording),
     Stop,
 }
@@ -157,6 +159,11 @@ fn work(
                 }
                 job.config = config;
                 job.check_space();
+            }
+            Order::Mark(book) => {
+                if let Some(r) = &mut job.recorder {
+                    r.mark(&book);
+                }
             }
             Order::Record(event) => {
                 let Some(r) = &mut job.recorder else { continue };

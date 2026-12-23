@@ -6,10 +6,11 @@ import { tr } from "../screens/model";
 import { useApp } from "../state";
 import { compact } from "./format";
 import { change } from "./quote";
+import { usePlaying } from "../replay/player";
 import { slashed } from "./registry";
 import { CLASSES, classesOf, inClass, type ClassId, type Row } from "./assets";
 import { useUniverse } from "./universe";
-import { VENUE_NAMES, VENUES, type Venue } from "./venue";
+import { isReplay, VENUE_NAMES, VENUES, type Venue } from "./venue";
 import { useWatched } from "./watched";
 
 const MOST = 80;
@@ -31,6 +32,7 @@ function rankOf(r: Row, wanted: string, language: "fr" | "en"): number {
 function Finder(props: {
   at: DOMRect;
   value: string;
+  replayed: readonly string[];
   onPick: (symbol: string) => void;
   onClose: () => void;
 }) {
@@ -113,6 +115,15 @@ function Finder(props: {
           setIndex(0);
         }}
       />
+      {props.replayed.length > 0 && (
+        <span className="segments" data-replay>
+          {props.replayed.map((s) => (
+            <button key={s} aria-pressed={s === props.value} onClick={() => props.onPick(s)}>
+              REPLAY {slashed(s)}
+            </button>
+          ))}
+        </span>
+      )}
       <span className="segments">
         {([null, ...VENUES] as const).map((v) => (
           <button key={v ?? "all"} aria-pressed={v === venue} onClick={() => setVenue(v)}>
@@ -177,7 +188,10 @@ export function SymbolPick(props: {
   text?: string;
   /** Reste ouvert après un choix, pour en faire plusieurs. */
   stay?: boolean;
+  /** L'écran sait montrer un marché rejoué. */
+  replay?: boolean;
 }) {
+  const playing = usePlaying();
   const [at, setAt] = useState<DOMRect | null>(null);
   const button = useRef<HTMLButtonElement>(null);
   return (
@@ -191,12 +205,13 @@ export function SymbolPick(props: {
         title={props.label}
         onClick={() => setAt(at ? null : button.current!.getBoundingClientRect())}
       >
-        {props.text ?? slashed(props.value)}
+        {props.text ?? `${isReplay(props.value) ? "REPLAY " : ""}${slashed(props.value)}`}
       </button>
       {at && (
         <Finder
           at={at}
           value={props.value}
+          replayed={props.replay ? (playing?.symbols ?? []) : []}
           onClose={() => setAt(null)}
           onPick={(symbol) => {
             if (!props.stay) {

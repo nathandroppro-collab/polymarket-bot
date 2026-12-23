@@ -21,6 +21,7 @@ import { columnStep, HEIGHT, HeatStore, readHeat, rowGroup, thresholds } from ".
 import { heatRamp } from "./heatStyle";
 import type { MarketParams } from "./instruments";
 import { readProfile, type Profile } from "./marks";
+import { Refills, type Refill } from "./refills";
 import { Side } from "./side";
 import { instrument } from "./status";
 
@@ -141,6 +142,21 @@ export class HeatView extends GpuSurface {
     },
   );
 
+  private readonly refills = new Refills();
+  private readonly refilled = new Side(
+    1000,
+    () => {
+      const { symbol, refills } = this.params;
+      if (!refills || !this.tip || this.width === 0) return null;
+      return { kind: "hidden", symbol, after: this.refills.rank };
+    },
+    (view) => {
+      if (view.quality === "none") return;
+      this.refills.receive(view.body);
+      this.dirty = true;
+    },
+  );
+
   constructor(
     host: HTMLElement,
     private params: MarketParams,
@@ -185,6 +201,7 @@ export class HeatView extends GpuSurface {
     this.own.dispose();
     this.history.dispose();
     this.exchanged.dispose();
+    this.refilled.dispose();
     super.dispose();
   }
   protected override dress(): void {
@@ -193,12 +210,15 @@ export class HeatView extends GpuSurface {
   configure(params: MarketParams): void {
     this.history.hurry();
     this.exchanged.hurry();
+    this.refilled.hurry();
     if (params.symbol !== this.params.symbol) {
       this.profile = null;
       this.began = -Infinity;
       this.front.open(0, 0, 0);
       this.back.open(0, 0, 0);
       this.bubbles.forget();
+      this.refills.forget();
+      this.own.forget();
       this.ticks = this.bin = this.tip = 0;
       this.book.values = new Float32Array(0);
       this.info.reading = false;
@@ -477,7 +497,8 @@ export class HeatView extends GpuSurface {
     if (params.vwap) this.average(x, y);
     const middle = (this.info.bid + this.info.ask) / 2;
     if (params.last && this.right === null) this.lastPrice(y(middle), x(this.tip));
-    const pointed = this.volumes(f, x, y, quantity, info.priceStep * info.qtyStep);
+    const refilled = params.refills ? this.reloads(f, x, y, quantity) : "";
+    const pointed = this.volumes(f, x, y, quantity, info.priceStep * info.qtyStep) || refilled;
     this.missing(f.from, a, b, step, x, bottom);
     if (ready) this.legend(tones, quantity, unitOf(params.symbol));
     ctx.restore();
@@ -671,6 +692,48 @@ export class HeatView extends GpuSurface {
       if (!under && kept.length < all.length) under = `   ${t.crowded(all.length - kept.length)}`;
     }
     return under;
+  }
+
+  /** Niveaux rechargés : un trait le temps qu'ils ont tenu. Renvoie celui que vise le curseur. */
+  private reloads(
+    f: { from: number; to: number },
+    x: (ms: number) => number,
+    y: (p: number) => number,
+    quantity: (q: number) => string,
+  ): string {
+    const { ctx, ink, cursor } = this;
+    let under: Refill | null = null;
+    for (const r of this.refills.list) {
+      if (r.lastMs < f.from || r.firstMs > f.to) continue;
+      const at = this.crisp(y(r.price + 0.5), 2);
+      if (at < 0 || at > this.height) continue;
+      const [left, right] = [x(r.firstMs), Math.max(x(r.lastMs), x(r.firstMs) + 8)];
+      const line: [number, number][] = [
+        [left, at],
+        [right, at],
+      ];
+      this.polyline(line, "ground", 5);
+      this.polyline(line, r.buys ? "buy" : "sell", 2);
+      for (const end of [left, right]) {
+        ctx.beginPath();
+        ctx.moveTo(end, at - 5);
+        ctx.lineTo(end + 5, at);
+        ctx.lineTo(end, at + 5);
+        ctx.lineTo(end - 5, at);
+        ctx.closePath();
+        ctx.fillStyle = r.buys ? ink.buy : ink.sell;
+        ctx.strokeStyle = ink.ground;
+        ctx.lineWidth = 1.5;
+        ctx.fill();
+        ctx.stroke();
+      }
+      const near = cursor && Math.abs(cursor.y - at) < 6;
+      if (near && cursor.x > left - 6 && cursor.x < right + 6) under = r;
+    }
+    if (!under) return "";
+    const { settings } = app.get();
+    const score = formatNumber(under.score * 100, settings);
+    return `   ${dictionary().flow.refilled(under.refills, quantity(under.executed), quantity(under.most), score)}`;
   }
 
   /** Meilleur achat et meilleure vente à la fin de chaque colonne, en marches. */

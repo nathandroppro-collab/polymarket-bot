@@ -1,4 +1,5 @@
 import { formatNumber, formatQuantity, formatTime } from "../format";
+import { nowOf } from "../replay/clock";
 import { app, dictionary } from "../state";
 import { Bubbles } from "./bubbles";
 import { aim } from "./cursor";
@@ -50,7 +51,7 @@ export class SignalsView extends Surface {
       const { symbol, absorption } = this.params;
       const from = this.prints.bars[0]?.start;
       if (!absorption || from === undefined) return null;
-      const now = Date.now();
+      const now = nowOf(symbol);
       const grid = { step: 0, group: 1 };
       const dots = this.absorbed.request(grid, from, now, now, absorption);
       return { kind: "dots", symbol, to: EVER, dots };
@@ -139,7 +140,7 @@ export class SignalsView extends Surface {
     const key = [symbol, interval, group, ratio, least, stack, area].join();
     const fresh = key !== this.prints.key;
     this.prints.key = key;
-    const from = Math.floor(Date.now() / step - BARS) * step;
+    const from = Math.floor(nowOf(symbol) / step - BARS) * step;
     this.prints.trim(from);
     this.asked = { key, group };
     const revision = fresh ? 0 : this.prints.revision;
@@ -183,7 +184,7 @@ export class SignalsView extends Surface {
     const far = wide >= 520;
     const share = (r: number) => Math.round(8 + (wide - 16) * r);
     const [prices, notes, end] = [share(far ? 0.56 : 0.66), share(far ? 0.84 : 1), share(1)];
-    const today = formatTime(Date.now(), settings, "day");
+    const today = formatTime(nowOf(params.symbol), settings, "day");
     const last = this.prints.bars.at(-1)?.close ?? NaN;
     const base = shortOf(params.symbol);
     const dated = this.list.slice(this.top, this.top + this.rows + 1);

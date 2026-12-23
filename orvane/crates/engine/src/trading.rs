@@ -85,14 +85,27 @@ impl Trading {
             root,
         }))
     }
-    /// Relit le compte gardé dans `root`, ou en ouvre un neuf. Un fichier abîmé est mis de côté.
+    /// Compte en direct : ce qui était en cours continue, une fois la coupure reconstituée.
     pub fn open(root: PathBuf) -> Self {
+        let trading = Self::read(root);
+        trading.desk().wake(now_ns());
+        trading
+    }
+    /// Compte d'un replay : ce qui était en cours est fermé au dernier prix connu.
+    pub fn open_replayed(root: PathBuf) -> Self {
+        let trading = Self::read(root);
+        {
+            let mut desk = trading.desk();
+            let last = desk.ledger.entries.back().map_or(0.0, |e| e.ms);
+            desk.leave((last * 1e6) as i64);
+        }
+        trading
+    }
+    /// Relit le compte gardé dans `root`, ou en ouvre un neuf. Un fichier abîmé est mis de côté.
+    fn read(root: PathBuf) -> Self {
         let file = root.join("compte.json");
         let desk = match std::fs::read(&file).map(|bytes| serde_json::from_slice::<Desk>(&bytes)) {
-            Ok(Ok(mut desk)) => {
-                desk.wake(now_ns());
-                desk
-            }
+            Ok(Ok(desk)) => desk,
             Ok(Err(e)) => {
                 eprintln!("Compte simulé illisible, mis de côté : {e}");
                 let aside = root.join(format!("compte-illisible-{}.json", now_ns()));
@@ -125,6 +138,23 @@ impl Trading {
     /// Tout le compte, avec les seules lignes plus récentes que `after`.
     pub fn account(&self, after: u64) -> Account {
         self.desk().view(after)
+    }
+
+    /// Rang de la dernière ligne du compte.
+    pub fn rank(&self) -> u64 {
+        self.desk().ledger.rank
+    }
+    pub fn is_busy(&self) -> bool {
+        !self.desk().busy().is_empty()
+    }
+    /// Le temps saute : ce qui est en cours est fermé au dernier prix connu.
+    pub fn leave(&self, now: i64) {
+        self.desk().leave(now);
+        self.watch(&[]);
+    }
+    /// Le compte commence à une autre date.
+    pub fn arrive(&self, now: i64) {
+        self.desk().arrive(now);
     }
 
     /// Exécute une demande contre les marchés de `markets`.
@@ -362,11 +392,11 @@ impl Markets {
     }
 }
 
-/// Barres depuis `cut`, les plus fines qui remontent assez loin. `None` : pas encore reçues.
+/// Barres depuis `cut`, les plus fines qui remontent assez loin. `None` : il en manque encore.
 fn unseen(m: &Market, cut: i64) -> Option<Vec<Span>> {
     let mut longest = None;
     for i in Interval::ALL {
-        let bars = m.series(i)?.bars();
+        let bars = m.series(i).filter(|s| s.is_whole())?.bars();
         let Some(first) = bars.front() else { continue };
         longest = Some(bars);
         if first.start_ns <= cut {
@@ -572,9 +602,6 @@ mod tests {
         assert_eq!(view(&trading)["positions"][0]["isCut"], true);
         let now = now_ns();
         let m = markets(&trading, now);
-        // Sans barres, rien n'est décidé.
-        trading.step(&m, now);
-        assert_eq!(view(&trading)["positions"][0]["isCut"], true);
         let bar = |k: i64, low: i64| Bar {
             meta: meta(1, left),
             interval: Interval::M1,
@@ -591,7 +618,15 @@ mod tests {
             trades: 1,
         };
         let bars = vec![bar(0, 9_700), bar(1, 9_900), bar(2, 9_790), bar(3, 9_900)];
-        lock(&m.state).on_event(&Event::History(ID, Interval::M1, bars));
+        // Sans l'historique et la barre en cours, rien n'est décidé.
+        for e in [
+            Event::History(ID, Interval::M1, bars),
+            Event::Bar(bar(4, 9_900)),
+        ] {
+            trading.step(&m, now);
+            assert_eq!(view(&trading)["positions"][0]["isCut"], true);
+            lock(&m.state).on_event(&e);
+        }
         trading.step(&m, now);
         let v = view(&trading);
         assert_eq!(v["rounds"][0]["exit"], 98.0, "au stop, et non au plus bas");

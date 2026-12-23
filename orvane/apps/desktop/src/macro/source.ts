@@ -421,8 +421,8 @@ export interface Source extends Omit<Page, "data"> {
   last: number | null;
 }
 
-const PENDING_MS = 2000;
-const RETRY_MS = 30_000;
+export const PENDING_MS = 2000;
+export const RETRY_MS = 30_000;
 const EVERY_MS = 300_000;
 const PERIODS: Partial<Record<Kind, number>> = {
   questions: 60_000,

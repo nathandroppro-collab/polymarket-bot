@@ -547,6 +547,8 @@ input[type="range"]::-webkit-slider-thumb {
 .missing {
   position: absolute;
   inset: 0;
+  /* Au-dessus du dessin : ses boutons doivent se laisser cliquer. */
+  z-index: 1;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -2410,4 +2412,81 @@ td .number {
 }
 .fee input {
   width: 4.6em;
+}
+
+/* Replay */
+.replay-chip {
+  flex: none;
+  border-color: var(--accent);
+  color: var(--accent);
+}
+.replay-chip span {
+  font-weight: 600;
+}
+.quality[data-quality="replay"] {
+  color: var(--accent);
+}
+.transport {
+  flex: 1;
+  background: var(--panel);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 12px;
+  padding: 6px var(--pad);
+}
+.transport-play {
+  min-width: 96px;
+  border-color: var(--accent);
+  color: var(--accent);
+}
+.transport time {
+  color: var(--muted);
+  white-space: nowrap;
+}
+.transport time b {
+  color: var(--text);
+  font-size: 1.5em;
+  font-weight: 500;
+}
+.transport time[data-loading="true"] {
+  opacity: 0.5;
+}
+.timeline {
+  cursor: pointer;
+}
+.timeline path {
+  fill: none;
+}
+.timeline path[fill] {
+  fill: revert-layer;
+}
+.timeline-past {
+  stroke: var(--text);
+  stroke-width: 1.3;
+}
+.timeline-next {
+  stroke: var(--muted);
+}
+.timeline-volume {
+  stroke: var(--line);
+}
+.timeline-now {
+  stroke: var(--accent);
+  stroke-width: 1.5;
+}
+.timeline-aim line {
+  stroke: var(--muted);
+  stroke-dasharray: 2 3;
+}
+.check {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px var(--pad);
+  color: var(--muted);
+}
+.check input {
+  height: auto;
+  accent-color: var(--accent);
 }

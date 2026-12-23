@@ -4,7 +4,8 @@ import { tr as translate, type Text } from "../screens/model";
 import { useApp, useT } from "../state";
 import type { Account } from "./desk";
 
-export const SIMULATED: Text = "COMPTE SIMULÉ · aucun ordre réel|SIMULATED ACCOUNT · no real order";
+const SIMULATED: Text = "COMPTE SIMULÉ · aucun ordre réel|SIMULATED ACCOUNT · no real order";
+const REPLAYED: Text = "COMPTE DU REPLAY · aucun ordre réel|REPLAY ACCOUNT · no real order";
 
 /** Étiquette d'origine et attente communes aux écrans du compte simulé. */
 export function useGate(account: Account | null): { live: ReactNode; waiting?: ReactNode } {
@@ -13,7 +14,9 @@ export function useGate(account: Account | null): { live: ReactNode; waiting?: R
   const tr = (text: Text) => translate(text, language);
   const live = (
     <span className="quality" data-quality={account?.error ? "interrupted" : "estimated"}>
-      {account?.error ? `${t.quality.interrupted} · ${account.error}` : tr(SIMULATED)}
+      {account?.error
+        ? `${t.quality.interrupted} · ${account.error}`
+        : tr(account?.desk.isReplayed ? REPLAYED : SIMULATED)}
     </span>
   );
   if (account) return { live };

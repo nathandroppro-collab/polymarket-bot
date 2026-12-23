@@ -13,6 +13,7 @@ import { listenKeyboard } from "./keyboard";
 import { SOURCE_NAME, useStatus, watchStatus } from "./market/status";
 import { MODULES } from "./modules";
 import { comboFor, displayCombo } from "./shortcuts";
+import { ReplayChip } from "./replay/Chip";
 import { Ticker } from "./Ticker";
 import { app, dictionary, dismiss, notify, useApp, useT } from "./state";
 
@@ -96,6 +97,7 @@ function Header() {
       >
         +
       </button>
+      <ReplayChip />
       <Ticker />
     </header>
   );

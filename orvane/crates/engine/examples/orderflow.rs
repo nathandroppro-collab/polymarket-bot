@@ -30,7 +30,7 @@ fn ask(engine: &Engine, json: String) -> Result<(Vec<f64>, Duration), serde_json
         .0
         .iter()
         .map(|b| f64::from_le_bytes(*b));
-    Ok((numbers.by_ref().skip(5).collect(), took))
+    Ok((numbers.by_ref().skip(6).collect(), took))
 }
 fn flow(symbol: &str, interval: &str, from: f64, revision: f64, group: i64) -> String {
     format!(

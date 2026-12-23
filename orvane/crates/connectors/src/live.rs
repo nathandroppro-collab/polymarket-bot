@@ -289,7 +289,7 @@ impl Holes {
 /// Juste après minuit UTC, les transactions des dernières heures restent utiles.
 const LEAST_PAST: i64 = 4 * Interval::H1.nanos();
 /// Début de ce que l'on relit : minuit UTC, ou quatre heures plus tôt juste après.
-fn past_start(now_ns: i64) -> i64 {
+pub fn past_start(now_ns: i64) -> i64 {
     Interval::D1.start_of(now_ns).min(now_ns - LEAST_PAST)
 }
 

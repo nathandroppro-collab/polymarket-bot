@@ -36,7 +36,7 @@ for (let part = 0; part < PARTS; part++)
     page.on("console", (m) => m.type() === "error" && errors.push(m.text()));
     await open(page);
     const all = await page.locator(".menu .waiting kbd").allTextContents();
-    expect(all.length).toBe(62);
+    expect(all.length).toBe(60);
     for (const code of all.filter((_, i) => i % PARTS === part)) {
       await command(page, code);
       const screen = panel(page, code).filter({ visible: true });
@@ -145,7 +145,7 @@ test("les pages prêtes ne montrent que des écrans qui marchent ; supprimée, u
   const nav = page.locator("nav button");
   const names = [
     ...["Principal", "Marchés", "Order flow", "Options"],
-    ...["Économie", "Devises", "Crypto", "Matières premières", "Trading"],
+    ...["Économie", "Devises", "Crypto", "Matières premières", "Trading", "Replay"],
   ];
   await expect(nav).toHaveText(names);
   const screens = page.locator("[data-panel]").filter({ visible: true });

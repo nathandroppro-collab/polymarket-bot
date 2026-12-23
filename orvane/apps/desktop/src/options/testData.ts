@@ -3,6 +3,7 @@
  * L'écran porte en permanence le bandeau « DONNÉES DE TEST ».
  */
 import { cumulative } from "../calc/finance";
+import { replayMs } from "../replay/testData";
 import type { Answers, Contract, Currency, Past, Print, Query, Trades } from "./source";
 
 const DAY = 86_400_000;
@@ -82,21 +83,17 @@ function print(c: Currency, n: number, order: number): Print[] {
   });
 }
 
-function trades(c: Currency, after: number): Trades {
-  const now = Date.now();
-  const first = Math.floor((start - DAY) / 20_000);
+function trades(c: Currency, after: number, now: number): Trades {
   const prints: Print[] = [];
-  let order = 1;
-  for (let n = first; n * 20_000 <= now; n++) {
-    const list = print(c, n, order);
-    order += list.length;
-    prints.push(...list.filter((p) => p.order > after));
-  }
-  return { receivedMs: now, error: null, since: now - DAY, last: order - 1, prints };
+  const last = Math.floor(now / 20_000);
+  // Deux numéros par tranche de vingt secondes : ils ne dépendent pas de l'heure demandée.
+  for (let n = Math.floor((now - DAY) / 20_000); n <= last; n++)
+    prints.push(...print(c, n, n * 2).filter((p) => p.order > after));
+  return { receivedMs: now, error: null, since: now - DAY, last: last * 2 + 1, prints };
 }
 
-function past(c: Currency): Past {
-  const today = Math.floor(start / DAY);
+function past(c: Currency, now: number): Past {
+  const today = Math.floor(now / DAY);
   const day = (i: number) => (today - 400 + i) * DAY;
   const eight = 8 * 3_600_000;
   let close = base(c) * 0.7;
@@ -106,22 +103,27 @@ function past(c: Currency): Past {
   ]);
   const level = (n: number) => 50 + 9 * Math.sin(n / 40) + 4 * Math.sin(n / 7) + 2 * noise(n);
   return {
-    receivedMs: Date.now(),
+    receivedMs: now,
     error: null,
     closes,
     indexDays: Array.from({ length: 401 }, (_, i) => [day(i), level(i)]),
     indexHours: Array.from({ length: 721 }, (_, i) => [
-      start - (720 - i) * 3_600_000,
+      now - (720 - i) * 3_600_000,
       level(370 + i / 24),
     ]),
   };
 }
 
-export function options(query: Query): Answers[keyof Answers] {
+export function options(query: Query, replayed: boolean): Answers[keyof Answers] {
   const { currency } = query;
-  if (query.kind === "past") return past(currency);
-  if (query.kind === "trades") return trades(currency, query.after);
-  const now = Date.now();
+  const now = replayed ? replayMs() : Date.now();
+  if (replayed && !now)
+    return {
+      ...{ receivedMs: 0, error: "REPLAY_CLOSED", index: 0, contracts: [], since: 0, last: 0 },
+      ...{ prints: [], indexDays: [], indexHours: [], closes: [] },
+    };
+  if (query.kind === "past") return past(currency, now);
+  if (query.kind === "trades") return trades(currency, query.after, now);
   return {
     receivedMs: now,
     error: null,

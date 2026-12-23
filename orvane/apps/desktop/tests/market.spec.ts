@@ -67,6 +67,9 @@ test("symbole, période et groupes de liaison", async ({ page }) => {
 });
 
 test("graphique au clavier et à la souris", async ({ page }) => {
+  // L'étiquette d'un ordre prend la souris, et sa hauteur suit le cours : à cette heure, aucune
+  // n'est au point visé.
+  await page.clock.setFixedTime("2026-12-22T04:00:00Z");
   await page.goto("/?donnees-de-test");
   const chart = panel(page, "GRAPH");
   const readout = chart.locator(".readout");

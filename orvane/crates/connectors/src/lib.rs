@@ -11,7 +11,7 @@ pub mod okx;
 pub mod quotes;
 mod sync;
 
-pub use live::client;
+pub use live::{client, past_start};
 
 use std::time::Duration;
 

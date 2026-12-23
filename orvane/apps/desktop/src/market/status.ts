@@ -1,7 +1,7 @@
 import { create } from "zustand";
 import { backend } from "../backend";
 import { isShare } from "../pairs/registry";
-import { venueOf, type Venue } from "../pairs/venue";
+import { isReplay, venueOf, type Venue } from "../pairs/venue";
 import type { Text } from "../screens/model";
 
 export const SOURCE_NAME = backend.testData ? "TEST" : "Binance Spot";
@@ -13,7 +13,11 @@ export const FEED_NAMES: Record<Venue, Text> = {
 };
 /** Un jeton d'action suit son titre sans être coté en Bourse : l'étiquette le dit. */
 export const sourceOf = (symbol: string): Text =>
-  isShare(symbol) ? `${SOURCE_NAME}, bStock` : FEED_NAMES[venueOf(symbol)];
+  isReplay(symbol)
+    ? `enregistrement ${SOURCE_NAME}|${SOURCE_NAME} recording`
+    : isShare(symbol)
+      ? `${SOURCE_NAME}, bStock`
+      : FEED_NAMES[venueOf(symbol)];
 
 export interface MarketStatus {
   source: string;
@@ -73,10 +77,15 @@ export function instrument(symbol: string): InstrumentStatus | undefined {
   return useStatus.getState().status?.markets.find((m) => m.symbol === symbol);
 }
 
+let hurry: () => void = () => undefined;
+/** Relit l'état tout de suite : des marchés viennent d'être ouverts. */
+export const hurryStatus = (): void => hurry();
+
 export function watchStatus(): () => void {
   let stopped = false;
   let timer: ReturnType<typeof setTimeout>;
   const read = async () => {
+    clearTimeout(timer);
     const status = await backend.marketStatus().catch(() => null);
     if (stopped) return;
     if (status || useStatus.getState().status) useStatus.setState({ status });
@@ -85,6 +94,7 @@ export function watchStatus(): () => void {
     const waits = !known.size || status?.opened.some((o) => !known.has(o.symbol));
     timer = setTimeout(() => void read(), waits ? 200 : 1000);
   };
+  hurry = () => void read();
   void read();
   return () => {
     stopped = true;

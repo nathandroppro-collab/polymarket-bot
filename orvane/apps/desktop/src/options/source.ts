@@ -3,6 +3,11 @@ import { backend } from "../backend";
 
 export const CURRENCIES = ["BTC", "ETH"] as const;
 export type Currency = (typeof CURRENCIES)[number];
+/** Options du moment, ou celles de l'instant rejoué. */
+export interface Origin {
+  currency: Currency;
+  replay: boolean;
+}
 
 /** Prix en monnaie de base, volatilité en %. Voir `crates/connectors/src/deribit.rs`. */
 export interface Contract {
@@ -94,7 +99,7 @@ class Feed<K extends Kind> {
 
   constructor(
     readonly kind: K,
-    readonly currency: Currency,
+    readonly origin: Origin,
   ) {}
 
   readonly subscribe = (reader: () => void) => {
@@ -133,38 +138,42 @@ class Feed<K extends Kind> {
     if (this.readers.size) this.timer = setTimeout(() => void this.ask(), wait);
   }
   private fetch(after: number): Promise<Answers[K] | null> {
-    const { kind, currency } = this;
+    const { kind } = this;
+    const { currency, replay } = this.origin;
     const query = (kind === "trades" ? { kind, currency, after } : { kind, currency }) as Query;
-    return backend.options(query) as Promise<Answers[K] | null>;
+    return backend.options(query, replay) as Promise<Answers[K] | null>;
   }
 }
 
 const feeds = new Map<string, Feed<Kind>>();
-function feed<K extends Kind>(kind: K, currency: Currency): Feed<K> {
-  const key = `${kind}|${currency}`;
+function feed<K extends Kind>(kind: K, { currency, replay }: Origin): Feed<K> {
+  const key = `${kind}|${currency}|${replay}`;
   let f = feeds.get(key);
-  if (!f) feeds.set(key, (f = new Feed(kind, currency)));
+  if (!f) feeds.set(key, (f = new Feed(kind, { currency, replay })));
   return f as unknown as Feed<K>;
 }
 
-export function useOptions<K extends Kind>(kind: K, currency: Currency): Answers[K] | null {
-  const f = useMemo(() => feed(kind, currency), [kind, currency]);
+function useFeed<K extends Kind>(kind: K, { currency, replay }: Origin): Feed<K> {
+  return useMemo(() => feed(kind, { currency, replay }), [kind, currency, replay]);
+}
+export function useOptions<K extends Kind>(kind: K, origin: Origin): Answers[K] | null {
+  const f = useFeed(kind, origin);
   const value = useSyncExternalStore(f.subscribe, f.read);
   return value && value.receivedMs > 0 ? value : null;
 }
 
 /** Raison pour laquelle rien n'a encore été reçu. */
-export function useFailure(kind: Kind, currency: Currency): string | null {
-  const f = useMemo(() => feed(kind, currency), [kind, currency]);
+export function useFailure(kind: Kind, origin: Origin): string | null {
+  const f = useFeed(kind, origin);
   const value = useSyncExternalStore(f.subscribe, f.read);
   return value && value.receivedMs === 0 ? value.error : null;
 }
 
 export type State =
-  | { quality: "live" | "interrupted"; updatedMs: number; error: string | null }
+  | { quality: "live" | "interrupted" | "replay"; updatedMs: number; error: string | null }
   | { quality: "none" };
-/** Qualité de l'ensemble : celle de la réponse la plus en retard. */
-export function quality(answers: { kind: Kind; value: Reply | null }[], now: number): State {
+/** Qualité de l'ensemble : celle de la réponse la plus en retard. `now` nul : elles sont rejouées. */
+export function quality(answers: { kind: Kind; value: Reply | null }[], now: number | null): State {
   let updatedMs = Infinity;
   let error: string | null = null;
   let live = true;
@@ -172,7 +181,8 @@ export function quality(answers: { kind: Kind; value: Reply | null }[], now: num
     if (!value) return { quality: "none" };
     updatedMs = Math.min(updatedMs, value.receivedMs);
     error ??= value.error;
-    if (value.error || now - value.receivedMs > STALE_MS[kind]) live = false;
+    if (value.error || (now !== null && now - value.receivedMs > STALE_MS[kind])) live = false;
   }
-  return { quality: live ? "live" : "interrupted", updatedMs, error };
+  const good = now === null ? "replay" : "live";
+  return { quality: live ? good : "interrupted", updatedMs, error };
 }

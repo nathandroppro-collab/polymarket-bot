@@ -10,7 +10,7 @@ import { Plot } from "../screens/charts";
 import { plot } from "../screens/model";
 import { useTr } from "../screens/useTr";
 import { useApp } from "../state";
-import { useAccount } from "../trading/desk";
+import { liveDesk, replayDesk, useAccount } from "../trading/desk";
 import { numbers } from "./Risk";
 
 interface Entry extends Trade {
@@ -35,25 +35,37 @@ const CURVE = plot("Résultat cumulé|Cumulative result", "Résultat|Result", {
   x: "0",
 });
 
-/** Trades saisis à la main, ou ceux que le compte simulé a fermés. */
+const FROM = {
+  hand: "Saisis à la main|Entered by hand",
+  live: "Compte simulé|Simulated account",
+  replay: "Compte du replay|Replay account",
+};
+/** Trades saisis à la main, ou ceux que l'un des comptes simulés a fermés. */
 function Panel() {
   const x = useTr();
-  const [simulated, setSimulated] = useState(false);
-  const account = useAccount();
+  const [from, setFrom] = useState<keyof typeof FROM>("hand");
+  const live = useAccount(liveDesk);
+  const replay = useAccount(replayDesk);
+  const accounts = { hand: null, live, replay };
+  const account = accounts[from];
   const sources = (
     <span className="segments">
-      <button aria-pressed={!simulated} onClick={() => setSimulated(false)}>
-        {x("Saisis à la main|Entered by hand")}
-      </button>
-      <button aria-pressed={simulated} disabled={!account} onClick={() => setSimulated(true)}>
-        {x("Compte simulé|Simulated account")}
-      </button>
+      {(Object.keys(FROM) as (keyof typeof FROM)[]).map((k) => (
+        <button
+          key={k}
+          aria-pressed={k === from}
+          disabled={k !== "hand" && !accounts[k]}
+          onClick={() => setFrom(k)}
+        >
+          {x(FROM[k])}
+        </button>
+      ))}
     </span>
   );
-  if (!simulated || !account) return <Book key="hand" sources={sources} />;
+  if (!account) return <Book key="hand" sources={sources} />;
   return (
     <Book
-      key="account"
+      key={from}
       sources={sources}
       closed={account.rounds.map((r) => ({
         ms: r.closedMs,

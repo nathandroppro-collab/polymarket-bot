@@ -153,8 +153,8 @@ function useSlices(chain: { contracts: Contract[]; receivedMs: number } | null) 
 function OptionsPanel(props: PanelProps) {
   const u = useDesk(props);
   const { params, tr, date } = u;
-  const chain = useOptions("chain", params.currency);
-  const past = useOptions("past", params.currency);
+  const chain = useOptions("chain", params);
+  const past = useOptions("past", params);
   const all = useSlices(chain);
   const [dollars, setDollars] = useState(false);
   const s = all.find((x) => x.expiry === params.expiry) ?? busiest(all);
@@ -275,8 +275,8 @@ const GRID = moves(30, 5);
 function VolPanel(props: PanelProps) {
   const u = useDesk(props);
   const { params, tr, date } = u;
-  const chain = useOptions("chain", params.currency);
-  const past = useOptions("past", params.currency);
+  const chain = useOptions("chain", params);
+  const past = useOptions("past", params);
   const all = useSlices(chain);
   const grid = useMemo(
     () => all.map((s) => GRID.map((m) => ivAt(s, s.forward * (1 + m / 100)))),
@@ -445,7 +445,7 @@ function History(props: {
 }
 function RealisePanel(props: PanelProps) {
   const u = useDesk(props);
-  const past = useOptions("past", u.params.currency);
+  const past = useOptions("past", u.params);
   const closes = useMemo(() => past?.closes.slice(0, -1).map((c) => c[1]) ?? [], [past]);
   const index = past?.indexDays.slice(-365).map((d) => d[1]) ?? [];
   const level = rank(index);
@@ -489,8 +489,8 @@ function RealisePanel(props: PanelProps) {
 const NONE: Print[] = [];
 /** Contrats retenus et leurs expositions, selon l'hypothèse et l'échéance choisies. */
 function useExposures(params: OptionParams) {
-  const chain = useOptions("chain", params.currency);
-  const trades = useOptions("trades", params.currency);
+  const chain = useOptions("chain", params);
+  const trades = useOptions("trades", params);
   const { dealers, expiry, span } = params;
   const prints = dealers === "flow" ? (trades?.prints ?? NONE) : NONE;
   const net = useMemo(() => netByContract(prints), [prints]);
@@ -738,7 +738,7 @@ function GrecsPanel(props: PanelProps) {
 function SkewPanel(props: PanelProps) {
   const u = useDesk(props);
   const { params, tr, date } = u;
-  const chain = useOptions("chain", params.currency);
+  const chain = useOptions("chain", params);
   const all = useSlices(chain);
   const near = nearest(all, [7, 30, 90, 180]);
   const deltas = [0.05, 0.1, 0.15, 0.2, 0.25, 0.3, 0.35, 0.4, 0.45, 0.5];
@@ -820,7 +820,7 @@ function SkewPanel(props: PanelProps) {
 function DouleurPanel(props: PanelProps) {
   const u = useDesk(props);
   const { params, tr, short } = u;
-  const chain = useOptions("chain", params.currency);
+  const chain = useOptions("chain", params);
   const all = useSlices(chain);
   const chosen = all.find((s) => s.expiry === params.expiry);
   const list = chosen?.contracts ?? all.flatMap((s) => s.contracts);
@@ -926,7 +926,7 @@ function DouleurPanel(props: PanelProps) {
 function DistribPanel(props: PanelProps) {
   const u = useDesk(props);
   const { params, change, tr, date, short, number } = u;
-  const chain = useOptions("chain", params.currency);
+  const chain = useOptions("chain", params);
   const all = useSlices(chain);
   const near = nearest(all, [7, 30, 90]);
   const index = chain?.index ?? 0;
@@ -1069,7 +1069,7 @@ function scan(
 function OptscanPanel(props: PanelProps) {
   const u = useDesk(props);
   const { params, change, tr } = u;
-  const chain = useOptions("chain", params.currency);
+  const chain = useOptions("chain", params);
   // Recalculé quand la chaîne ou un filtre change : rien d'autre ne redessine ce panneau.
   const rows = chain ? scan(chain, params) : [];
   return (
@@ -1137,8 +1137,8 @@ const BIN = 15 * 60_000;
 function FluxPanel(props: PanelProps) {
   const u = useDesk(props);
   const { params, change, tr, settings, number, short } = u;
-  const chain = useOptions("chain", params.currency);
-  const trades = useOptions("trades", params.currency);
+  const chain = useOptions("chain", params);
+  const trades = useOptions("trades", params);
   const [choice, setChoice] = useState<{ currency: string; id: number | null } | null>(null);
   const picked = choice?.currency === params.currency ? choice.id : null;
   const setPicked = (id: number | null) => setChoice({ currency: params.currency, id });
@@ -1410,6 +1410,7 @@ const panel = (code: ModuleCode, aliases: string, Panel: PanelModule["Panel"]): 
   aliases: aliases.split(" "),
   Panel,
   flush: true,
+  options: true,
 });
 
 export const modules: PanelModule[] = [

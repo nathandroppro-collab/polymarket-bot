@@ -31,6 +31,8 @@ pub struct Fees {
 }
 impl Fees {
     pub fn of(&self, symbol: &str) -> Fee {
+        // Un marché rejoué garde les frais du vrai.
+        let symbol = symbol.strip_prefix("rejeu:").unwrap_or(symbol);
         if symbol.ends_with("-SWAP") {
             self.okx
         } else if symbol.starts_with("hl:") {

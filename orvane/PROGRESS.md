@@ -1,5 +1,49 @@
 # État réel du projet
 
+## Replay synchronisé et ordres cachés — 23 décembre 2026
+
+Troisième et dernier bloc de la phase 3. Le menu compte **162 fonctions** : 102 utilisables et 60 qui attendent une source.
+
+### Ce qui fonctionne
+
+- **`REPLAY`** : transactions, carnet et options d'un jour enregistré, rejoués ensemble de 0,1 à 100 fois la vitesse réelle. Lecture, pause, pas à pas, saut à une heure, à une ouverture de place, à un fort mouvement ou à une alerte. Une dixième page prête, « Replay », réunit tout.
+- **Même moteur que le direct** : carnet, footprint, heatmap, profil, signaux et compte simulé montrent le marché rejoué, avec la mention `REPLAY`.
+- **Rien de l'avenir** : une barre n'apparaît qu'une fois close, une transaction d'option qu'une fois publiée.
+- **Compte et journal séparés** de ceux du direct.
+- **Exercice à l'aveugle** : marché, prix et date cachés jusqu'à ce qu'on demande la réponse.
+- **Options rejouées** : la chaîne est notée toutes les cinq minutes pour BTC et ETH. « REPLAY BTC » dans un écran d'options suit l'instant rejoué.
+- **`ICEBERG`** : niveaux qui se rechargent sans jamais disparaître, avec un score. Toujours `ESTIMÉ`, et tracés aussi sur `HEAT`.
+
+### Défauts trouvés et corrigés
+
+- Les transactions que la bourse rend après une coupure, ou à l'ouverture, n'étaient pas enregistrées. Elles le sont, une seule fois.
+- Après une coupure, le compte simulé pouvait décider avant que toutes les barres soient revenues.
+- Sur le vrai marché, taper `FLUX` ou `FLOW` ouvrait mal ces fonctions : deux cryptomonnaies portent ces noms.
+- Les noms des paires n'étaient demandés qu'une fois. Sans liaison à l'ouverture, `NVDA` restait inconnu jusqu'au redémarrage.
+- Un clic avec `Maj` pouvait tracer une zone si une barre s'ajoutait au même instant.
+- Un panneau qui changeait de marché gardait un moment les ordres de l'ancien.
+
+### Tests
+
+| Suite                         | Résultat                                                                                                                                                                |
+| ----------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Rust                          | 252 réussis, clippy sans avertissement                                                                                                                                  |
+| Unitaires TypeScript          | 318 réussis                                                                                                                                                             |
+| Interface dans Chromium       | 111 réussis                                                                                                                                                             |
+| **Parité**, marché fabriqué   | réussi : minuit, coupure, transactions rendues et ordres simulés compris ; joué, puis rejoint d'un saut                                                                 |
+| **Parité**, vrai marché       | 32 vues de BTC et d'ETH et 13 397 transactions d'options identiques entre direct et replay, plus de 310 000 nombres                                                     |
+| Navigateur sur le vrai marché | réussi : enregistré, redémarré, rejoué, options comprises. `ENDETTEMENT` a été mis de côté : la Banque des règlements internationaux est toujours en panne (erreur 503) |
+| Ouverture d'un replay         | 0,7 s hors ligne, 2,2 s avec l'historique de la bourse ; un saut : 0,6 à 1,5 s                                                                                          |
+| Débit du moteur               | 635 000 événements par seconde, écriture comprise (objectif : 200 000). C'était 912 000 avant la détection des ordres cachés                                            |
+
+### Limites
+
+- Seuls BTC et ETH sont enregistrés, et seulement quand Orvane tourne. Les options ne sont notées que depuis ce bloc.
+- Une période se parcourt sur deux jours UTC.
+- À l'aveugle, les options restent en direct : leurs échéances trahiraient la date.
+- Un ordre caché n'est jamais certain : le carnet public ne dit pas à qui sont les ordres. On en trouve une vingtaine par jour sur le bitcoin, la plupart très brefs.
+- Dans un replay, les niveaux rechargés se comptent depuis son ouverture.
+
 ## Compte simulé, coût d'exécution et algorithmes — 23 décembre 2026
 
 Deuxième bloc de la phase 3. Le menu compte **162 fonctions** : 100 utilisables et 62 qui attendent une source. **Aucun ordre réel ne peut partir.**

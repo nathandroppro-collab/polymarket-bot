@@ -41,6 +41,7 @@ const browser = await chromium.launch(
   channel ? { channel } : existsSync(local) ? { executablePath: local } : {},
 );
 let server = await start();
+const started = Date.now();
 try {
   const { origin } = new URL(server.link);
 
@@ -77,6 +78,8 @@ try {
     // Une paire ouverte à la demande, ici un jeton d'action.
     await page.keyboard.press("Control+k");
     await page.locator(".command input").fill("NVDA GRAPH 5m");
+    // Le nom vient de la liste des paires, demandée à l'ouverture.
+    await page.locator(".command li", { hasText: "NVDA GRAPH 5m" }).waitFor({ timeout: 30_000 });
     await page.keyboard.press("Enter");
     const share = page.locator("[data-panel=GRAPH] .quality").filter({ hasText: "bStock" });
     await share.filter({ hasText: "LIVE" }).waitFor({ timeout: 30_000 });
@@ -118,6 +121,14 @@ try {
     await row.waitFor({ timeout: 30_000 });
     assert.match(await chain.textContent(), /Deribit/);
     assert.match(await row.textContent(), /\d/);
+    await page.keyboard.press("Control+w");
+    // Les ordres cachés sont une estimation, et le disent ; il peut n'y en avoir aucun.
+    await page.keyboard.press("Control+k");
+    await page.locator(".command input").fill("BTC ICEBERG");
+    await page.keyboard.press("Enter");
+    const hidden = page.locator("[data-panel=ICEBERG] .quality", { hasText: "ESTIMÉ" });
+    await hidden.waitFor({ timeout: 30_000 });
+    console.log("ordres cachés :", await hidden.textContent());
     await page.keyboard.press("Control+w");
     // Les statistiques viennent des organismes officiels, avec leur date.
     await page.keyboard.press("Control+k");
@@ -212,7 +223,10 @@ try {
   await page.locator(".command input").fill("KELLY");
   await page.keyboard.press("Enter");
   await page.locator("[data-panel=KELLY]").waitFor();
-  await page.waitForTimeout(1000);
+  // Un replay demande au moins dix secondes. Windows arrête le programme net : seul ce qui est
+  // déjà écrit, chaque minute, y survit.
+  const least = process.platform === "win32" ? 75_000 : 20_000;
+  await page.waitForTimeout(Math.max(1000, started + least - Date.now()));
   await page.close();
   await server.stop();
   server = await start();
@@ -234,6 +248,42 @@ try {
     const ticket = page.locator("[data-panel=TICKET]");
     await ticket.getByRole("tab", { name: "Trades finis" }).click();
     await ticket.locator("tbody tr", { hasText: "BTC" }).waitFor();
+    // Ce qui vient d'être enregistré se rejoue, sur toute la page.
+    await page.keyboard.press("Control+k");
+    await page.locator(".command input").fill("REPLAY");
+    await page.keyboard.press("Enter");
+    const replay = page.locator("[data-panel=REPLAY]");
+    await replay.locator("tbody tr").first().click({ timeout: 15_000 });
+    const clock = replay.locator(".transport time[data-loading=false]");
+    await clock.waitFor({ timeout: 30_000 });
+    const at = await clock.textContent();
+    await replay.getByRole("button", { name: "+1 s" }).click();
+    await replay.locator(".transport time").filter({ hasNotText: at }).waitFor();
+    console.log("replay :", at, "→", await clock.textContent());
+    await replay.getByRole("button", { name: "Afficher sur toute la page" }).click();
+    await page.locator(".dv-tab", { hasText: "· Graphique" }).click();
+    // Une première minute incomplète s'annonce « INTERROMPU » ; le carnet, lui, est exact.
+    const graph = page.locator("[data-panel=GRAPH] .quality", { hasText: "enregistrement" });
+    await graph.filter({ hasText: /REPLAY|INTERROMPU/ }).waitFor({ timeout: 15_000 });
+    console.log("graphique rejoué :", await graph.textContent());
+    await page.keyboard.press("Control+k");
+    await page.locator(".command input").fill("DOM");
+    await page.keyboard.press("Enter");
+    const book = page.locator("[data-panel=DOM] .quality").filter({ hasText: "REPLAY" });
+    await book.waitFor({ timeout: 15_000 });
+    console.log("carnet rejoué :", await book.textContent());
+    if (process.env.ORVANE_E2E_MARKET) {
+      // Les options ont été notées dès l'ouverture.
+      await page.keyboard.press("Control+k");
+      await page.locator(".command input").fill("OPTIONS");
+      await page.keyboard.press("Enter");
+      const chain = page.locator("[data-panel=OPTIONS]");
+      await chain.getByLabel("Sous-jacent").selectOption({ label: "REPLAY BTC" });
+      await chain.locator("tbody tr").nth(5).waitFor({ timeout: 15_000 });
+      const tag = chain.locator(".quality").first();
+      assert.match(await tag.textContent(), /REPLAY · enregistrement Deribit/);
+      console.log("options rejouées :", await tag.textContent());
+    }
   }
   assert.deepEqual(errors, []);
   if (process.env.ORVANE_E2E_CAPTURE) {
@@ -241,6 +291,11 @@ try {
     await page.screenshot({ path: process.env.ORVANE_E2E_CAPTURE });
   }
   console.log("Orvane dans un navigateur : réussi");
+} catch (e) {
+  const shown = browser.contexts()[0]?.pages().at(-1);
+  const said = await shown?.locator(".quality, .missing").allTextContents();
+  console.log("à l'écran au moment de l'échec :", said?.filter(Boolean).join(" | "));
+  throw e;
 } finally {
   await server.stop();
   await browser.close();

@@ -14,6 +14,8 @@ export interface PanelModule {
   Panel: FunctionComponent<PanelProps>;
   /** Le panneau montre un instrument et peut être ouvert plusieurs fois. */
   market?: true;
+  /** Le panneau montre des options, du moment ou de l'instant rejoué. */
+  options?: true;
   /** Le contenu va jusqu'aux bords du panneau. */
   flush?: true;
   /** La mise en page existe, la source n'est pas encore branchée. */

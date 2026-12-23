@@ -17,6 +17,8 @@ export type Parsed =
 /**
  * Lit « COMMANDE arguments » ou « SYMBOLE COMMANDE période ». Un symbole seul
  * ouvre son graphique. Une commande prévue est reconnue après n'importe quel mot.
+ * Des cryptomonnaies s'appellent FLOW et FLUX : seul, un tel mot est la commande ; suivi d'une
+ * commande de marché, c'est le symbole.
  */
 export function parseCommand(
   input: string,
@@ -28,20 +30,15 @@ export function parseCommand(
   const [head = "", ...rest] = text.split(/\s+/);
   const named = (word: string) =>
     commands.find((c) => [c.code, ...c.aliases].some((n) => fold(n) === fold(word)));
+  const [next = "", ...others] = rest;
+  const isSymbol = findSymbol(head) !== null;
+  const market = next ? named(next) : undefined;
+  if (isSymbol && market?.market)
+    return { kind: "command", code: market.code, args: [head, ...others].join(" ") };
   const command = named(head);
   if (command) return { kind: "command", code: command.code, args: rest.join(" ") };
-  if (findSymbol(head)) {
-    const [next = "", ...others] = rest;
-    const market = named(next);
-    if (market?.market)
-      return { kind: "command", code: market.code, args: [head, ...others].join(" ") };
-    if (!next || INTERVALS.some((i) => i === next.toLowerCase()))
-      return {
-        kind: "command",
-        code: "GRAPH",
-        args: rest.length ? `${head} ${rest.join(" ")}` : head,
-      };
-  }
+  if (isSymbol && (!next || INTERVALS.some((i) => i === next.toLowerCase())))
+    return { kind: "command", code: "GRAPH", args: [head, ...rest].join(" ") };
   for (const token of [head, rest[0] ?? ""]) {
     const code = fold(token).toUpperCase();
     if (Object.hasOwn(planned, code)) return { kind: "planned", code, phase: planned[code]! };

@@ -298,6 +298,14 @@ suite("contrats perpétuels", () => {
     ]);
     expect(findSymbol("BTC")).toBe("BTCUSDT");
     expect(findSymbol("zzz")).toBe("ZZZ-USDT-SWAP");
+    // L'ordre d'arrivée des réponses n'y change rien.
+    learnContracts([contract("hl:YYY", "YYY", "coin"), contract("xyz:NEWCO", "NEWCO", "share")]);
+    expect([findSymbol("yyy"), findSymbol("newco")]).toEqual(["hl:YYY", "xyz:NEWCO"]);
+    learnContracts([contract("YYY-USDT-SWAP", "YYY", "coin")]);
+    learn([pair("NEWCOBUSDT", "NEWCOB", { share: true })]);
+    expect([findSymbol("yyy"), findSymbol("newco")]).toEqual(["YYY-USDT-SWAP", "NEWCOBUSDT"]);
+    learnContracts([contract("hl:YYY", "YYY", "coin")]);
+    expect(findSymbol("yyy")).toBe("YYY-USDT-SWAP");
     expect(findSymbol("BTC-USDT-SWAP")).toBe("BTC-USDT-SWAP");
     expect([shortOf("BTC-USDT-SWAP"), slashed("xyz:SP500")]).toEqual(["BTC perp", "S&P 500"]);
     expect([unitOf("XAU-USDT-SWAP"), unitOf("NVDABUSDT")]).toEqual(["XAU", "NVDAB"]);

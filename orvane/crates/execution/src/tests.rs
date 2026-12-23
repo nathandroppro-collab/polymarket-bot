@@ -713,6 +713,28 @@ fn a_ruined_account_is_liquidated() {
     assert_eq!(lab.desk.lock.as_ref().unwrap().code, "liquidation");
 }
 
+#[test]
+fn a_jump_in_time_leaves_nothing_open() {
+    let mut lab = Lab::new();
+    let mut order = lab.order(Side::Buy, Kind::Market, 2.0);
+    order.exits = exits(98.0, &[]);
+    lab.send(order);
+    lab.wait(S);
+    lab.desk.leave(lab.now);
+    lab.desk.arrive(lab.now - 90 * 24 * 60 * MIN);
+    let v = lab.view();
+    assert_eq!(v["positions"].as_array().unwrap().len(), 0);
+    close(v["rounds"][0]["exit"].as_f64().unwrap(), 99.9);
+    assert_eq!(v["rounds"][0]["estimated"], true);
+    close(v["day"].as_f64().unwrap(), 0.0);
+    // Le compte sert encore, à une date plus ancienne.
+    lab.now -= 90 * 24 * 60 * MIN;
+    let order = lab.order(Side::Sell, Kind::Market, 1.0);
+    lab.send(order);
+    lab.wait(S);
+    close(lab.position().0, -1.0);
+}
+
 /// Barre d'une minute, `at` minutes après midi.
 fn bar(at: i64, open: f64, high: f64, low: f64) -> Span {
     let t = |p: f64| (p * 10.0).round() as i64;

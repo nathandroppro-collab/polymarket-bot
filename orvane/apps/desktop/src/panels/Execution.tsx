@@ -8,7 +8,7 @@ import { SymbolPick } from "../pairs/SymbolPick";
 import { VENUE_NAMES, venueOf } from "../pairs/venue";
 import { facts, plot, scatter, table, type Cell, type Text } from "../screens/model";
 import { Line, Put, Section } from "../screens/Screen";
-import { useAccount, type Account } from "../trading/desk";
+import { liveDesk, replayDesk, useAccount, type Account } from "../trading/desk";
 import { useGate } from "../trading/Gate";
 import {
   costOf,
@@ -26,6 +26,8 @@ const NORMAL = {
   by: "kind",
   side: "buy",
   fees: true,
+  /** Ordres du compte du replay, au lieu de ceux du direct. */
+  replayed: false,
   markets: ["BTCUSDT", "BTC-USDT-SWAP", "hl:BTC"] as readonly string[],
 };
 const TABS: Text[] = ["Mes ordres|My orders", "Avant d'envoyer|Before sending"];
@@ -56,9 +58,10 @@ function Panel(props: PanelProps) {
     by: Object.keys(BY),
     side: ["buy", "sell"],
     fees: [true, false],
+    replayed: [true, false],
   });
   const { params, change: set, tr } = desk;
-  const account = useAccount();
+  const account = useAccount(params.replayed ? replayDesk : liveDesk);
   const gate = useGate(account);
   return (
     <Frame
@@ -70,12 +73,23 @@ function Panel(props: PanelProps) {
       {...gate}
       controls={
         params.tab === 0 ? (
-          <Pick
-            label={tr("Regrouper|Group")}
-            value={params.by}
-            options={Object.entries(BY).map(([k, name]) => [k, tr(name)] as const)}
-            onChange={(by) => set({ by })}
-          />
+          <>
+            <Pick
+              label={tr("Compte|Account")}
+              value={params.replayed ? 1 : 0}
+              options={[
+                [0, tr("Compte simulé|Simulated account")],
+                [1, tr("Compte du replay|Replay account")],
+              ]}
+              onChange={(v) => set({ replayed: v === 1 })}
+            />
+            <Pick
+              label={tr("Regrouper|Group")}
+              value={params.by}
+              options={Object.entries(BY).map(([k, name]) => [k, tr(name)] as const)}
+              onChange={(by) => set({ by })}
+            />
+          </>
         ) : (
           <>
             {params.markets.map((symbol, i) => (

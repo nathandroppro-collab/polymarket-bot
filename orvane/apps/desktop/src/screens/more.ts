@@ -46,7 +46,6 @@ const screen = (
   phase,
   tabs,
 });
-const noted = (s: Screen, note: string): Screen => ({ ...s, note });
 
 export const MORE_SCREENS: readonly Screen[] = [
   // Marchés
@@ -96,34 +95,6 @@ export const MORE_SCREENS: readonly Screen[] = [
   ),
 
   // Order flow
-  noted(
-    screen(
-      "ICEBERG",
-      "CACHES ABSORB",
-      3,
-      "Relecture des ordres du carnet local|Local order book replay",
-      tab(
-        "Ordres cachés|Hidden orders",
-        row(
-          3,
-          table(
-            "Rechargements détectés|Detected refills",
-            "Heure|Time:time;Côté|Side:t@Achat,Vente;Prix|Price:n1@98000;Affiché|Displayed:n2@2;Exécuté|Executed:n2@14;Rechargements|Refills:n0@6;Confiance|Confidence:part",
-            16,
-          ),
-        ),
-        row(
-          2,
-          plot(
-            "Volume absorbé par heure|Volume absorbed by hour",
-            "Acheteurs passifs|Passive buyers;Vendeurs passifs|Passive sellers",
-            { style: "bars", opposite: true, around: 40 },
-          ),
-        ),
-      ),
-    ),
-    "Une détection est une hypothèse : elle sera toujours marquée ESTIMÉ.|A detection is a hypothesis: it will always be marked ESTIMATED.",
-  ),
   screen(
     "BLOCS",
     "BLOCKS DARKPOOL",

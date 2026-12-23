@@ -71,7 +71,10 @@ export class ChartView extends BarSurface {
   override configure(params: MarketParams): void {
     if (params.symbol !== this.params.symbol || params.interval !== this.params.interval)
       this.bars.data = new Float64Array(0);
-    if (params.symbol !== this.params.symbol) this.marks = NO_MARKS;
+    if (params.symbol !== this.params.symbol) {
+      this.marks = NO_MARKS;
+      this.own.forget();
+    }
     if (zoneKey(params) !== zoneKey(this.params)) this.profile = null;
     this.marksSide.hurry();
     this.zoneSide.hurry();

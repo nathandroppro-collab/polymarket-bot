@@ -94,13 +94,14 @@ interface Gauge {
   digits?: number;
 }
 
+const ORIGIN = { currency: "BTC", replay: false } as const;
 function Gauges(props: {
   sources: ReturnType<typeof useSources>;
   desk: ReturnType<typeof useDesk<typeof MOOD>>;
 }) {
   const { sources } = props;
   const { number, signed, tr, params } = props.desk;
-  const chain = useOptions("chain", "BTC");
+  const chain = useOptions("chain", ORIGIN);
   const read = (kind: Query["kind"]) => sources.find((s) => s.query.kind === kind);
   const [fundings, ratio, positions] = [read("fundings"), read("ratio"), read("positions")];
   const n = useMemo(() => network(seriesFor(sources, "network")), [sources]);

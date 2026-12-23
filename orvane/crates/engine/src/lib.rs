@@ -4,18 +4,22 @@
 //! calculs voient donc tous les événements, et l'affichage n'en accumule aucun.
 
 mod alerts;
+mod bars;
 mod changes;
+mod deck;
 mod extra;
 mod frame;
 mod market;
 mod marks;
+mod options;
 mod past;
 mod recording;
+mod replay;
 mod trading;
 
 use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::thread::JoinHandle;
 use std::time::Duration;
@@ -40,8 +44,11 @@ pub use alerts::{Failure, Fired, Watched};
 use extra::Extras;
 pub use frame::View;
 use market::{Market, NeedsBook};
+use options::Log;
 use recording::{Order, Writer};
 pub use recording::{Recording, RecordingStatus};
+pub use replay::{Control, Playing, Session};
+use replay::{PREFIX, Replay};
 use trading::{Markets, Trading};
 
 pub const SYMBOLS: [&str; 2] = ["BTCUSDT", "ETHUSDT"];
@@ -52,6 +59,9 @@ const LOSSES: usize = 100;
 const RATE_SECONDS: usize = 10;
 const SECOND: i64 = 1_000_000_000;
 const SILENCE: i64 = 5 * SECOND;
+/// Le carnet entier est écrit à ce rythme : un replay commence au dernier, sans rejouer les
+/// heures qui le séparent du dernier instantané de la bourse.
+const MARK: i64 = 600 * SECOND;
 /// Une paire peu échangée n'envoie rien pendant des minutes ; la bourse, elle, donne signe de
 /// vie toutes les 20 s.
 const CALM_SILENCE: i64 = 45 * SECOND;
@@ -145,6 +155,8 @@ struct State {
     queue_max: usize,
     /// Compte simulé qui suit ces marchés.
     trading: Option<Trading>,
+    /// Heure d'un replay ; `None` : celle du système.
+    clock: Option<Arc<AtomicI64>>,
 }
 
 impl State {
@@ -165,7 +177,13 @@ impl State {
             losses: VecDeque::new(),
             queue_max: 0,
             trading: None,
+            clock: None,
         }
+    }
+
+    fn now(&self) -> i64 {
+        let replayed = self.clock.as_ref().map(|c| c.load(Ordering::Relaxed));
+        replayed.unwrap_or_else(now_ns)
     }
 
     fn market(&mut self, id: InstrumentId) -> Option<&mut Market> {
@@ -198,10 +216,10 @@ impl State {
             Event::BookSnapshot(s) => (s.meta.instrument, s.meta.ts_received_ns),
             Event::BookDelta(d) => (d.meta.instrument, d.meta.ts_received_ns),
             Event::Bar(b) => (b.meta.instrument, b.meta.ts_received_ns),
-            Event::History(id, ..) | Event::Backfill(id, _) => (*id, now_ns()),
+            Event::History(id, ..) | Event::Backfill(id, _) => (*id, self.now()),
             Event::Gap(g) => {
                 self.on_loss(g);
-                (g.instrument, now_ns())
+                (g.instrument, self.now())
             }
         };
         self.last_message_ns = received;
@@ -225,7 +243,7 @@ impl State {
 
     fn on_connection(&mut self, state: &ConnectionState) {
         if self.connection != *state {
-            self.since_ns = now_ns();
+            self.since_ns = self.now();
         }
         if matches!(state, ConnectionState::Interrupted { .. }) {
             self.interruptions += 1;
@@ -236,7 +254,7 @@ impl State {
             self.connection = state.clone();
         }
         if *state == ConnectionState::Live {
-            self.last_message_ns = now_ns();
+            self.last_message_ns = self.now();
         }
     }
 
@@ -258,7 +276,7 @@ impl State {
             self.losses.pop_front();
         }
         self.losses.push_back(Loss {
-            at_ms: frame::ms(now_ns()),
+            at_ms: frame::ms(self.now()),
             symbol,
             stream,
             missing: g.missing as f64,
@@ -275,11 +293,11 @@ impl State {
             .markets
             .iter()
             .find(|m| m.instrument.symbol == view.symbol());
-        frame::encode(out, market, live, view);
+        frame::encode(out, market, live, self.clock.is_some(), view);
     }
 
     fn is_live(&self) -> bool {
-        let silent = now_ns() - self.last_message_ns > self.silence;
+        let silent = self.now() - self.last_message_ns > self.silence;
         self.connection == ConnectionState::Live && !silent
     }
 
@@ -310,6 +328,9 @@ pub struct Engine {
     extras: Arc<Extras>,
     alerts: Alerts,
     trading: Trading,
+    replay: Replay,
+    /// Options notées pour le replay.
+    notes: Log,
 }
 
 impl Engine {
@@ -334,7 +355,7 @@ impl Engine {
         let liquidations = Liquidations::open(&root.with_file_name("liquidations"));
         aside("liquidations", liquidations.clone().run())?;
         let alerts = Alerts::open(&root.with_file_name("alertes"));
-        let engine = Self::run(events, resync, root, config)?;
+        let engine = Self::fed(events, resync, root, config, true)?;
         let engine = Self {
             extras: Arc::new(Extras::new(engine.trading.clone())),
             liquidations,
@@ -344,6 +365,8 @@ impl Engine {
         aside("alertes", engine.alerts.clone().run(engine.sources()))?;
         let (markets, official) = (engine.markets(), engine.official.clone());
         aside("compte", engine.trading.clone().run(markets, official))?;
+        let (source, recording) = (engine.options.clone(), Arc::clone(&engine.recording));
+        aside("options", engine.notes.clone().run(source, recording))?;
         Ok(engine)
     }
 
@@ -354,6 +377,17 @@ impl Engine {
         root: PathBuf,
         config: Recording,
     ) -> std::io::Result<Self> {
+        Self::fed(events, resync, root, config, false)
+    }
+    fn fed(
+        events: Receiver<Event>,
+        resync: mpsc::UnboundedSender<InstrumentId>,
+        root: PathBuf,
+        config: Recording,
+        online: bool,
+    ) -> std::io::Result<Self> {
+        let replayed = Trading::open_replayed(root.with_file_name("compte-replay"));
+        let replay = Replay::new(root.clone(), replayed, online)?;
         let trading = Trading::open(root.with_file_name("compte"));
         let state = Arc::new(Mutex::new(State {
             trading: Some(trading.clone()),
@@ -362,6 +396,7 @@ impl Engine {
         let stop = Arc::new(AtomicBool::new(false));
         // À côté du marché enregistré, dont la taille est limitée.
         let official = Official::new(root.with_file_name("officiel"));
+        let notes = Log::new(root.with_file_name("options"));
         let Writer {
             orders,
             status: recording,
@@ -389,6 +424,8 @@ impl Engine {
             extras: Arc::default(),
             alerts: Alerts::default(),
             trading,
+            replay,
+            notes,
         })
     }
 
@@ -396,8 +433,13 @@ impl Engine {
         let _ = self.writer_orders.send(Order::Configure(config));
     }
 
-    /// Options : la source n'est interrogée que lorsqu'un écran les demande.
-    pub async fn options(&self, query: Query) -> Answer {
+    /// Options du moment, demandées à leur source seulement quand un écran les veut, ou celles de
+    /// l'instant rejoué.
+    pub async fn options(&self, query: Query, replayed: bool) -> Answer {
+        if replayed {
+            let at = self.replay.moment();
+            return self.notes.answer(&self.options, query, at).await;
+        }
         self.options.ask(query).await
     }
 
@@ -433,17 +475,47 @@ impl Engine {
             extras: Some(Arc::clone(&self.extras)),
         }
     }
-    /// Compte simulé, avec les seules lignes plus récentes que `after`.
-    pub fn account(&self, after: u64) -> Account {
-        self.trading.account(after)
+    /// Compte simulé en direct ou celui du replay, avec les seules lignes plus récentes que
+    /// `after`.
+    pub fn account(&self, after: u64, replayed: bool) -> Account {
+        let of = if replayed {
+            &self.replay.trading
+        } else {
+            &self.trading
+        };
+        of.account(after)
     }
     /// Coût d'un ordre immédiat sur chaque marché, pour chaque montant en dollars.
     pub fn costs(&self, symbols: &[String], amounts: &[f64]) -> Vec<Costs> {
+        if symbols.iter().any(|s| s.starts_with(PREFIX)) {
+            let markets = self.replay.markets();
+            return markets.map_or_else(Vec::new, |(m, _)| m.costs(symbols, amounts));
+        }
         self.markets().costs(symbols, amounts)
     }
-    /// Demande faite au compte simulé ; rend les numéros des ordres créés.
-    pub fn trade(&self, action: Action) -> Result<Vec<u64>, Refusal> {
+    /// Demande faite à l'un des comptes simulés ; rend les numéros des ordres créés.
+    pub fn trade(&self, action: Action, replayed: bool) -> Result<Vec<u64>, Refusal> {
+        if replayed {
+            let (markets, now) = self.replay.markets().ok_or(Refusal::Market)?;
+            return self.replay.trading.act(&markets, action, now);
+        }
         self.trading.act(&self.markets(), action, now_ns())
+    }
+
+    /// Enregistrements que l'on peut rejouer.
+    pub fn sessions(&self) -> Vec<Session> {
+        self.replay.sessions()
+    }
+    /// Fait une demande au replay, s'il y en a une, et dit où il en est.
+    pub fn replay(&self, wanted: Option<Control>) -> Playing {
+        if let Some(control) = wanted {
+            self.replay.control(control);
+        }
+        self.replay.status()
+    }
+    /// Voir [`Replay::minutes`].
+    pub fn replayed_minutes(&self, symbol: &str, all: bool) -> Vec<[f64; 6]> {
+        self.replay.minutes(symbol, all)
     }
 
     /// Alertes, et déclenchements nouveaux ou complétés depuis `after` ; 0 : tous.
@@ -469,10 +541,20 @@ impl Engine {
 
     /// Voir [`frame`] pour le format. Une paire inconnue est ouverte à cette occasion.
     pub fn frame(&self, views: &[View]) -> Vec<u8> {
-        let mut out = vec![frame::ms(now_ns()), 0.0];
+        let shown = self.replay.shown();
+        let clock = shown.state.as_ref().map_or(0, |s| lock(s).now());
+        let mut out = vec![frame::ms(clock), 0.0, shown.rank as f64];
         let mut oldest = None;
         for view in views {
             let symbol = view.symbol();
+            if symbol.starts_with(PREFIX) {
+                match &shown.state {
+                    // Le délai d'affichage ne se mesure que sur le direct.
+                    Some(s) => lock(s).show(&mut out, view, &mut None),
+                    None => frame::encode(&mut out, None, false, true, view),
+                }
+                continue;
+            }
             let is_main = SYMBOLS.contains(&symbol) || {
                 let main = lock(&self.state);
                 main.markets.iter().any(|m| m.instrument.symbol == symbol)
@@ -482,7 +564,7 @@ impl Engine {
             } else if let Some(extra) = self.extras.get(symbol) {
                 lock(&extra).show(&mut out, view, &mut oldest);
             } else {
-                frame::encode(&mut out, None, false, view);
+                frame::encode(&mut out, None, false, false, view);
             }
         }
         out[1] = oldest.map_or(0.0, frame::ms);
@@ -501,6 +583,9 @@ impl Engine {
         let (connection, reason) = s.connection();
         let mut markets: Vec<_> = s.markets.iter().map(|m| market_status(m, true)).collect();
         let mut opened = Vec::new();
+        if let Some(s) = self.replay.shown().state {
+            markets.extend(lock(&s).markets.iter().map(|m| market_status(m, false)));
+        }
         self.extras.each(|symbol, s| {
             markets.extend(s.markets.iter().map(|m| market_status(m, false)));
             let (connection, reason) = s.connection();
@@ -596,30 +681,10 @@ fn read_past(state: &Arc<Mutex<State>>, root: &Path, instruments: Vec<Instrument
     for m in &mut lock(&state).markets {
         m.reading = true;
     }
-    let read = move || {
-        for i in instruments {
-            // La hauteur des cases suit le prix : si le direct en a choisi une autre
-            // entre-temps, l'historique est relu avec la sienne.
-            for _ in 0..2 {
-                let bin = lock(&state).market(i.id).map_or(0, |m| m.heat.bin());
-                let past = past::read(&root, &i, until, bin);
-                let mut s = lock(&state);
-                let Some(m) = s.market(i.id) else { break };
-                let kept = match past {
-                    Ok((bin, fine, coarse)) if bin > 0 => m.heat.absorb(bin, fine, coarse),
-                    _ => true,
-                };
-                m.reading = !kept;
-                if kept {
-                    break;
-                }
-            }
-        }
-    };
     // Sans ce fil, la heatmap commence seulement à l'ouverture d'Orvane.
     let _ = std::thread::Builder::new()
         .name("relecture".into())
-        .spawn(read);
+        .spawn(move || past::fill(&state, &root, instruments, until, None));
 }
 
 fn work(
@@ -631,6 +696,7 @@ fn work(
     root: &Path,
 ) {
     let mut batch = Vec::with_capacity(BATCH);
+    let mut marked = now_ns();
     loop {
         match events.recv_timeout(Duration::from_millis(50)) {
             Ok(e) => batch.push(e),
@@ -639,7 +705,8 @@ fn work(
             Err(RecvTimeoutError::Disconnected) => std::thread::sleep(Duration::from_millis(50)),
         }
         batch.extend(events.try_iter().take(BATCH - 1));
-        {
+        let is_time = now_ns() - marked >= MARK;
+        let marks = {
             let mut s = lock(state);
             s.queue_max = s.queue_max.max(events.len() + batch.len());
             for e in &batch {
@@ -647,7 +714,9 @@ fn work(
                     let _ = resync.send(id);
                 }
             }
-        }
+            let markets = s.markets.iter().filter(|_| is_time);
+            markets.filter_map(Market::mark).collect::<Vec<_>>()
+        };
         let empty = batch.is_empty();
         for e in batch.drain(..) {
             let order = match e {
@@ -660,6 +729,12 @@ fn work(
             // La file pleine fait attendre : rien n'est jeté.
             if orders.send(order).is_err() {
                 return;
+            }
+        }
+        if is_time {
+            marked = now_ns();
+            for book in marks {
+                let _ = orders.send(Order::Mark(book));
             }
         }
         if stop.load(Ordering::Relaxed) && (empty || events.is_empty()) {

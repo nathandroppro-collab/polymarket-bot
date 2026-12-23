@@ -1,5 +1,7 @@
 import { backend } from "../backend";
 import { percentile } from "../measure";
+import { isReplay } from "../pairs/venue";
+import { setReplayClock } from "../replay/clock";
 import { parseFrame, type ViewData, type ViewRequest } from "./frame";
 
 /** Un panneau de marché, dessiné hors de React. */
@@ -51,6 +53,15 @@ let lastTick = 0;
 /** Plus ancien événement déjà dessiné mais pas encore affiché. */
 let toShow = 0;
 let failure: string | null = null;
+/** Rang du replay affiché. */
+let rank = 0;
+const jumped = new Set<() => void>();
+
+/** Prévenu quand le replay s'ouvre, se ferme ou saute : ses vues repartent de zéro. */
+export function onReplayJump(tell: () => void): () => void {
+  jumped.add(tell);
+  return () => void jumped.delete(tell);
+}
 
 export function feedFailure(): string | null {
   return failure;
@@ -112,7 +123,15 @@ async function ask(): Promise<void> {
     if (!numbers) return;
     const frame = parseFrame(numbers);
     display.request.add(performance.now() - start);
+    setReplayClock(frame.replayMs);
+    const isNew = frame.rank !== rank;
+    if (isNew) {
+      rank = frame.rank;
+      for (const tell of jumped) tell();
+    }
     frame.views.forEach((view, i) => {
+      // Cette réponse complète ce que les vues rejouées viennent d'oublier.
+      if (isNew && isReplay(views[i]!.symbol)) return;
       const s = asked[i]!;
       if (subscribers.has(s)) s.receive(view);
     });

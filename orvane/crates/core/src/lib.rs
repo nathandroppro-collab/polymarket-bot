@@ -164,6 +164,40 @@ pub struct Bar {
 }
 
 impl Bar {
+    /// Barre ouverte par sa première transaction.
+    pub fn first(interval: Interval, t: &Trade) -> Self {
+        let mut bar = Self {
+            meta: t.meta,
+            interval,
+            start_ns: interval.start_of(t.meta.ts_exchange_ns),
+            open: t.price,
+            high: t.price,
+            low: t.price,
+            close: t.price,
+            buy: Qty(0),
+            sell: Qty(0),
+            split: true,
+            notional: 0,
+            valued: true,
+            trades: 0,
+        };
+        bar.add(t);
+        bar
+    }
+    /// Ajoute une transaction de la même période.
+    pub fn add(&mut self, t: &Trade) {
+        self.meta = t.meta;
+        self.high = self.high.max(t.price);
+        self.low = self.low.min(t.price);
+        self.close = t.price;
+        self.trades += 1;
+        self.notional += t.price.0 * t.qty.0;
+        match t.aggressor {
+            Aggressor::Buy => self.buy.0 += t.qty.0,
+            Aggressor::Sell => self.sell.0 += t.qty.0,
+        }
+    }
+
     pub const fn delta(&self) -> i64 {
         self.buy.0 - self.sell.0
     }

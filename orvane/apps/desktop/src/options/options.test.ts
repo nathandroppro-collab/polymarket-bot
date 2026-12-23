@@ -284,6 +284,11 @@ describe("réponses de la plateforme", () => {
     expect(both(30_000).quality).toBe("interrupted");
     expect(both(1000, "panne")).toMatchObject({ quality: "interrupted", error: "panne" });
     expect(quality([{ kind: "chain", value: null }], NOW)).toEqual({ quality: "none" });
+    // Rejouée, une réponse a l'âge de l'enregistrement : seule une panne l'interrompt.
+    const old = { ...chain, receivedMs: 1000 };
+    const replayed = (error: string | null) =>
+      quality([{ kind: "chain", value: { ...old, error } }], null).quality;
+    expect([replayed(null), replayed("panne")]).toEqual(["replay", "interrupted"]);
   });
   it("additionne les contrats", () =>
     expect(sum([contract({ open: 2 }), contract({ open: 5 })], (c) => c.open)).toBe(7));

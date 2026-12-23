@@ -40,6 +40,8 @@ Choisis une fonction dans le menu de gauche ou sur le globe, tape une commande n
 | `ALERTES`                 | Alertes à plusieurs conditions, essayées d'abord sur le passé       |
 | `BTC TICKET`              | Compte simulé : ordres, positions, risque, historique               |
 | `EXECUTION`, `ALGOS`      | Coût d'un ordre avant et après l'envoi, ordres découpés             |
+| `REPLAY`                  | Rejoue un jour enregistré, avec son propre compte simulé            |
+| `BTC ICEBERG`             | Niveaux qui se rechargent, ordres cachés estimés                    |
 | `FX`, `COT`               | Devises et leur force, positions des fonds sur 42 marchés           |
 | `LIQUIDITE`, `SAISON`     | Bilans des banques centrales, saisonnalité de 38 marchés            |
 | `PREVISIONS`              | Marchés prédictifs, en lecture seule                                |
@@ -50,7 +52,7 @@ Choisis une fonction dans le menu de gauche ou sur le globe, tape une commande n
 | `REGLAGES`                | Langue, thème, palette pour daltoniens, enregistrement et sa limite |
 | `AIDE`                    | Toutes les commandes et tous les raccourcis                         |
 
-La barre du haut propose huit pages : Principal, Marchés, Order flow, Options, Économie, Devises, Crypto et Matières premières. Chacune se modifie ou se supprime ; `ESPACES` en crée d'autres, vides ou à partir d'un modèle.
+La barre du haut propose dix pages : Principal, Marchés, Order flow, Options, Économie, Devises, Crypto, Matières premières, Trading et Replay. Chacune se modifie ou se supprime ; `ESPACES` en crée d'autres, vides ou à partir d'un modèle.
 
 Dans un panneau de marché, le nom de la paire ouvre la recherche : un code ou un nom suffit (`SOL`, `or`, `NVIDIA`). Dans `LISTE`, `ACTIFS`, `CARTE` et `SCAN`, un clic montre la paire dans les panneaux du groupe choisi. Bitcoin et Ether sont enregistrés en continu ; la heatmap d'une autre paire commence quand son panneau s'ouvre.
 
@@ -72,6 +74,14 @@ Les panneaux d'un même groupe de couleur changent de symbole ensemble. L'interf
 - L'étiquette d'un ordre se glisse pour changer son prix ; sa croix l'annule. Celle de la position la ferme.
 - « Ordres au clic », dans `DOM` : un clic dans les achats ou les ventes pose un ordre limite.
 - Tout se passe sur un compte simulé, contre le vrai carnet. Ses règles sont dans la [décision 0016](docs/decisions/0016-compte-simule.md).
+
+### Rejouer un jour
+
+- La page Replay réunit tout. Un clic sur un enregistrement l'ouvre ; les panneaux du même groupe montrent alors le marché rejoué, avec la mention `REPLAY`.
+- `Espace` lit ou met en pause, `→` avance d'une seconde, `Maj` + `→` d'une minute, `+` et `−` changent la vitesse. Un clic sur la courbe mène à cet instant.
+- Le compte du replay est séparé. Avancer exécute ce qui aurait dû l'être ; reculer ferme ses positions.
+- « Exercice à l'aveugle » tire un marché et un moment au hasard et cache leur nom et leur date.
+- Dans un écran d'options, choisis « REPLAY BTC » pour le suivre aussi. Les règles sont dans la [décision 0017](docs/decisions/0017-replay.md).
 
 ## Installer
 
@@ -112,12 +122,13 @@ Sous Linux sans écran : `apps/desktop/e2e/linux.sh`.
 
 ## Où sont les données
 
-Les espaces de travail et les réglages sont dans `orvane.db`, dans le dossier de données de l'application. Le marché est enregistré en Parquet dans le sous-dossier `marche`, avec une limite de 50 Go par défaut. Les statistiques officielles déjà lues sont dans `officiel`, les liquidations notées dans `liquidations`. La commande `DIAG` affiche le chemin exact. La variable `ORVANE_DATA_DIR` permet d'en choisir un autre.
+Les espaces de travail et les réglages sont dans `orvane.db`, dans le dossier de données de l'application. Le marché est enregistré en Parquet dans le sous-dossier `marche`, avec une limite de 50 Go par défaut. Les statistiques officielles déjà lues sont dans `officiel`, les liquidations notées dans `liquidations`, les options notées toutes les cinq minutes dans `options`, les comptes simulés dans `compte` et `compte-replay`. La commande `DIAG` affiche le chemin exact. La variable `ORVANE_DATA_DIR` permet d'en choisir un autre.
 
 ## Mesurer
 
 - `cargo run --release -p orvane-recorder --example soak -- <minutes> <dossier>` compare le carnet et les barres à ceux de la bourse.
 - `cargo run --release -p orvane-engine --example throughput -- <dossier vide>` mesure le débit du moteur sur des événements fabriqués.
+- `cargo run --release -p orvane-engine --example replay -- <dossier du marché> <heure UTC en secondes>` mesure l'ouverture, les sauts et la vitesse d'un replay.
 - `cargo run --release -p orvane-recorder --example repeat -- <sortie> <dossier>...` prépare 24 heures de carnet en répétant de vrais enregistrements, pour mesurer la heatmap.
 - `cargo run --release -p orvane-connectors --example options` contrôle les options réelles de Deribit ; `--example official`, les statistiques officielles ; `--example venues -- BTC`, les autres plateformes ; `--example ask -- '{"kind":"fear"}'`, n'importe quelle demande de l'interface.
 - `cargo run --release -p orvane-engine --example contracts -- 60 XAU-USDT-SWAP xyz:SP500` suit des contrats perpétuels pendant une minute.

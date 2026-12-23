@@ -2,11 +2,14 @@ import { GpuSurface, type GpuEvents } from "./GpuSurface";
 import type { MarketParams } from "./instruments";
 import { Viewport } from "./scale";
 
+/** Mouvement à partir duquel un clic devient un tracé, en pixels. */
+const DRAG_PX = 4;
+
 /** Panneau dont l'axe horizontal est une suite de barres : déplacement et zoom communs. */
 export abstract class BarSurface extends GpuSurface {
   protected readonly view: Viewport;
-  /** Zone en cours de tracé : barres de départ et d'arrivée. */
-  protected drawing: { from: number; to: number } | null = null;
+  /** Zone qu'on trace : ses deux barres, et l'endroit où elle a commencé. */
+  protected drawing: { from: number; to: number; x: number } | null = null;
 
   constructor(
     host: HTMLElement,
@@ -25,15 +28,17 @@ export abstract class BarSurface extends GpuSurface {
     this.listen("pointerdown", (e) => {
       if (e.button !== 0 || !e.shiftKey || !events.onZone || this.count === 0) return;
       const { index, inside } = this.pointed(this.height);
-      if (!inside) return;
+      if (!inside || !this.cursor) return;
       this.host.setPointerCapture(e.pointerId);
-      this.drawing = { from: index, to: index };
+      this.drawing = { from: index, to: index, x: this.cursor.x };
       this.dirty = true;
     });
     this.listen("pointermove", () => {
       if (!this.drawing || !this.cursor) return;
+      // Une barre qui s'ajoute décale les autres : un clic sans mouvement ne trace rien.
+      const isDrag = Math.abs(this.cursor.x - this.drawing.x) >= DRAG_PX;
       const at = this.view.indexAt(this.cursor.x, this.count, this.plot);
-      this.drawing.to = Math.max(0, Math.min(this.count - 1, at));
+      this.drawing.to = isDrag ? Math.max(0, Math.min(this.count - 1, at)) : this.drawing.from;
     });
     this.listen("pointercancel", () => (this.drawing = null));
     this.listen("pointerup", () => {

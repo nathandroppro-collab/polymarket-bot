@@ -7,7 +7,7 @@ import { unitOf } from "../pairs/registry";
 import { useBook } from "../pairs/useBook";
 import { tr as translate, type Text } from "../screens/model";
 import { useApp, useT } from "../state";
-import { desk, type Account } from "./desk";
+import type { Account } from "./desk";
 import { feeOf, KINDS, newKey, sizeOf, type NewOrder, type Side } from "./model";
 import { outlook, price, type Level, type Plan } from "./plan";
 import { setPrefs, sizingOf, usePrefs } from "./prefs";
@@ -110,7 +110,7 @@ export function OrderForm({ symbol, account }: { symbol: string; account: Accoun
         : [{ ...common, key: newKey(), kind, limit, stop, trail, exits, postOnly: plan.postOnly }];
     setBusy(true);
     setRefused(null);
-    desk
+    account.desk
       .act({ kind: "submit", orders, linked: kind === "oco" })
       .catch((e: unknown) => setRefused(errorText(t, e)))
       .finally(() => setBusy(false));

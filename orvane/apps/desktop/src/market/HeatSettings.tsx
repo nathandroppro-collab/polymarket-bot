@@ -208,6 +208,11 @@ export function HeatSettings({ id, params }: { id: string; params: MarketParams 
             onChange={(absorption) => set({ absorption })}
           />
         </Line>
+        <Flagged
+          {...flag}
+          name="refills"
+          label={tr("Niveaux rechargés, estimés|Refilled levels, estimated")}
+        />
       </Part>
       <Part title={tr("Lignes|Lines")}>
         <div className="flags">

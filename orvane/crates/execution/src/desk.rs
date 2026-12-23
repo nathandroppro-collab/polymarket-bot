@@ -194,6 +194,28 @@ impl Desk {
         }
     }
 
+    /// Le temps saute, en avant ou en arrière : les ordres sont oubliés et les positions fermées
+    /// au dernier prix connu.
+    pub fn leave(&mut self, now: i64) {
+        for p in self.places.values_mut() {
+            p.leave(&mut self.ledger, now);
+        }
+        for a in &mut self.ledger.algos {
+            if matches!(a.phase, Phase::Running | Phase::Paused) {
+                a.phase = Phase::Stopped;
+            }
+        }
+        self.places.clear();
+        self.ledger.algos.clear();
+    }
+    /// Le compte commence un autre jour, peut-être plus ancien.
+    pub fn arrive(&mut self, now: i64) {
+        self.recent.clear();
+        self.lock = None;
+        self.ledger.day = now.div_euclid(DAY_NS);
+        self.ledger.day_start = self.equity();
+    }
+
     /* ---------- Valeur ---------- */
 
     pub fn equity(&self) -> f64 {

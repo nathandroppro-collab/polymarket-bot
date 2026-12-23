@@ -83,7 +83,10 @@ export class DomView extends Surface {
   }
 
   configure(params: MarketParams): void {
-    if (params.symbol !== this.params.symbol) this.body = null;
+    if (params.symbol !== this.params.symbol) {
+      this.body = null;
+      this.own.forget();
+    }
     this.params = params;
     this.center();
   }

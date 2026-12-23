@@ -3,14 +3,16 @@
 pub mod anchor;
 pub mod dots;
 pub mod flow;
+pub mod hidden;
 pub mod profile;
 
 pub use anchor::Anchor;
 pub use flow::Flow;
+pub use hidden::Hidden;
 
 use std::collections::VecDeque;
 
-use orvane_core::{Aggressor, Bar, Interval, Qty, Trade};
+use orvane_core::{Bar, Interval, Qty, Trade};
 
 const MAX_BARS: usize = 5000;
 const RECENT_TRADES: usize = 20_000;
@@ -35,6 +37,9 @@ pub struct Series {
     last: Option<u64>,
     /// Change quand des barres anciennes changent : l'affichage doit tout relire.
     epoch: u64,
+    /// Aucun historique n'est arrivé depuis l'ouverture ou la dernière coupure : des barres
+    /// closes manquent.
+    has_holes: bool,
 }
 
 impl Series {
@@ -50,6 +55,7 @@ impl Series {
             included: None,
             last: None,
             epoch: 0,
+            has_holes: true,
         }
     }
 
@@ -70,6 +76,17 @@ impl Series {
         self.included.is_some()
     }
 
+    /// Vrai si aucune barre ne manque, close ou en cours.
+    pub fn is_whole(&self) -> bool {
+        self.is_complete() && !self.has_holes
+    }
+
+    /// La liaison est coupée : la bourse redonnera l'historique, puis la barre en cours.
+    pub fn cut(&mut self) {
+        self.interrupt();
+        self.has_holes = true;
+    }
+
     /// Des transactions ont été perdues : la barre en cours n'est plus sûre
     /// jusqu'à la prochaine barre envoyée par la bourse.
     pub fn interrupt(&mut self) {
@@ -85,6 +102,7 @@ impl Series {
 
     /// Barres closes venues de la bourse ; elles remplacent les nôtres.
     pub fn on_history(&mut self, closed: &[Bar]) {
+        self.has_holes = false;
         let Some(last) = closed.last() else { return };
         let newer = self.bars.iter().filter(|b| b.start_ns > last.start_ns);
         self.bars = closed.iter().chain(newer).copied().collect();
@@ -218,34 +236,11 @@ impl Series {
         if self.bars.back().is_some_and(|b| b.start_ns > start_ns) {
             return false;
         }
-        if self.bars.back().is_none_or(|b| b.start_ns < start_ns) {
-            self.bars.push_back(Bar {
-                meta: t.meta,
-                interval: self.interval,
-                start_ns,
-                open: t.price,
-                high: t.price,
-                low: t.price,
-                close: t.price,
-                buy: Qty(0),
-                sell: Qty(0),
-                split: true,
-                notional: 0,
-                valued: true,
-                trades: 0,
-            });
-            self.trim();
-        }
-        if let Some(b) = self.bars.back_mut() {
-            b.meta = t.meta;
-            b.high = b.high.max(t.price);
-            b.low = b.low.min(t.price);
-            b.close = t.price;
-            b.trades += 1;
-            b.notional += t.price.0 * t.qty.0;
-            match t.aggressor {
-                Aggressor::Buy => b.buy.0 += t.qty.0,
-                Aggressor::Sell => b.sell.0 += t.qty.0,
+        match self.bars.back_mut() {
+            Some(b) if b.start_ns == start_ns => b.add(t),
+            _ => {
+                self.bars.push_back(Bar::first(self.interval, t));
+                self.trim();
             }
         }
         self.included = Some(t.meta.sequence);
@@ -313,6 +308,8 @@ mod testing {
 
 #[cfg(test)]
 mod tests {
+    use orvane_core::Aggressor;
+
     use super::*;
     use crate::testing::{MINUTE, bar, trade};
 

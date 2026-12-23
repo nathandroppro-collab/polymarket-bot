@@ -82,9 +82,9 @@ pub enum Currency {
     Eth,
 }
 impl Currency {
-    const ALL: [Self; 2] = [Self::Btc, Self::Eth];
+    pub const ALL: [Self; 2] = [Self::Btc, Self::Eth];
 
-    const fn code(self) -> &'static str {
+    pub const fn code(self) -> &'static str {
         match self {
             Self::Btc => "BTC",
             Self::Eth => "ETH",
@@ -119,7 +119,7 @@ pub enum Query {
 }
 
 /// Un contrat. Prix en monnaie de base, volatilité en %, montants en dollars.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Contract {
     pub name: String,
     pub expiry: f64,
@@ -138,7 +138,7 @@ pub struct Contract {
 }
 
 /// Une exécution. `order` numérote les arrivées.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Print {
     pub order: u64,
     pub ms: f64,
@@ -161,7 +161,7 @@ pub struct Print {
     id: String,
 }
 
-#[derive(Debug, Clone, Default, Serialize)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct Chain {
     pub index: f64,
     pub contracts: Vec<Contract>,
@@ -328,7 +328,7 @@ struct Hub {
     /// Une monnaie vient d'être demandée.
     wanted: Notify,
 }
-#[derive(Default)]
+#[derive(Default, Clone)]
 pub struct Deribit(Arc<Hub>);
 
 fn now_ms() -> f64 {
@@ -339,6 +339,30 @@ fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
 }
 
 impl Deribit {
+    /// Chaîne du moment et transactions depuis `since_ms`, chacune avec son identifiant, demandées
+    /// une fois, sans ouvrir de flux. Rend aussi l'heure à partir de laquelle il n'en manque
+    /// aucune.
+    pub async fn record(
+        &self,
+        currency: Currency,
+        since_ms: i64,
+    ) -> Result<(Chain, i64, Vec<(String, Print)>), String> {
+        let hub = &self.0;
+        let read = async {
+            let chain = hub.chain(currency).await?;
+            let day = hub.day(currency, since_ms).await?;
+            let prints = day.trades.into_iter().filter_map(|t| t.print(0));
+            let prints = prints.map(|p| (p.id.clone(), p)).collect();
+            Ok::<_, Error>((chain, day.since, prints))
+        };
+        read.await.map_err(|e| explain(&e))
+    }
+    /// Indice de volatilité et clôtures jusqu'à un instant passé.
+    pub async fn past_until(&self, currency: Currency, end_ms: i64) -> Result<Past, String> {
+        let past = self.0.past(currency, end_ms).await;
+        past.map_err(|e| explain(&e))
+    }
+
     pub async fn ask(&self, query: Query) -> Answer {
         let hub = &self.0;
         match query {
@@ -371,7 +395,7 @@ impl Deribit {
             Query::Past { currency } => {
                 let mut kept = hub.desk(currency).past.lock().await;
                 if kept.due() {
-                    let past = hub.past(currency).await;
+                    let past = hub.past(currency, now_ns() / 1_000_000).await;
                     kept.settle(past, PAST_EVERY);
                 }
                 Answer::Past(Arc::clone(&kept.reply))
@@ -605,7 +629,7 @@ impl Hub {
         })
     }
 
-    async fn past(&self, currency: Currency) -> Result<Past, Error> {
+    async fn past(&self, currency: Currency, now: i64) -> Result<Past, Error> {
         #[derive(Deserialize)]
         struct Candles {
             data: Vec<(f64, f64, f64, f64, f64)>,
@@ -616,7 +640,6 @@ impl Hub {
             close: Vec<f64>,
         }
         let code = currency.code();
-        let now = now_ns() / 1_000_000;
         let end = now.to_string();
         let index = async |days: i64, resolution: &str| -> Result<Vec<(f64, f64)>, Error> {
             let start = (now - days * DAY_MS).to_string();

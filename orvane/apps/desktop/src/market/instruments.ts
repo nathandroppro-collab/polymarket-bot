@@ -96,6 +96,9 @@ export interface MarketParams {
   bubbles: number;
   /** Force minimale d'une absorption ; 0 : aucune. */
   absorption: number;
+  /** Niveaux rechargés sur la heatmap, et leur score minimal dans la liste, en %. */
+  refills: boolean;
+  score: (typeof SCORES)[number];
   sound: boolean;
 }
 export const COLUMNS = ["bidask", "delta", "volume", "percent", "trades", "profile"] as const;
@@ -126,6 +129,7 @@ export const WALLS = [0, 3, 5, 10] as const;
 export const SIDES = ["both", "buy", "sell"] as const;
 export const STRIPS = ["off", "volume", "delta", "cvd"] as const;
 export const ABSORPTIONS = [0, 3, 5, 8, 12] as const;
+export const SCORES = [0, 40, 60, 75] as const;
 export const LINKS = [0, 1, 2, 3] as const;
 
 export const DEFAULTS: MarketParams = {
@@ -181,6 +185,8 @@ export const DEFAULTS: MarketParams = {
   grouped: false,
   bubbles: 1,
   absorption: 5,
+  refills: true,
+  score: 0,
   sound: false,
 };
 const CHOICES: { [K in keyof MarketParams]?: readonly MarketParams[K][] } = {
@@ -227,6 +233,8 @@ const CHOICES: { [K in keyof MarketParams]?: readonly MarketParams[K][] } = {
   side: SIDES,
   bubbles: BUBBLES,
   absorption: ABSORPTIONS,
+  refills: [true, false],
+  score: SCORES,
   grouped: [true, false],
   sound: [true, false],
 };

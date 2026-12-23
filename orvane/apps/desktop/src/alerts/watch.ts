@@ -135,6 +135,9 @@ export const useWatching = (): number =>
     () => desk.value.list?.filter((a) => a.state === "watching").length ?? 0,
   );
 
+/** Déclenchements connus, sans relecture. */
+export const useFired = (): Fired[] => useSyncExternalStore(desk.subscribe, () => desk.value.fired);
+
 export async function saveAlert(alert: Alert): Promise<number> {
   const id = await backend.saveAlert(alert);
   await desk.refresh();

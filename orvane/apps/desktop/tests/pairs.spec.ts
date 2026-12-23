@@ -63,6 +63,24 @@ test("la recherche ouvre n'importe quelle paire, et le groupe suit", async ({ pa
   await expect(tab(page, "SOL 5m · Graphique")).toBeVisible();
 });
 
+test("une fonction passe avant la cryptomonnaie qui porte son nom", async ({ page }) => {
+  await open(page);
+  // FLUX et FLOW sont aussi des paires de Binance.
+  await command(page, "flux");
+  await expect(panel(page, "FLUX")).toBeVisible();
+  await page.keyboard.press("Control+k");
+  const options = page.locator(".command [role=option]");
+  await page.locator(".command input").fill("FLUX");
+  await expect(options.first()).toContainText("Flux d'options");
+  await expect(options.nth(1)).toContainText("FLUX GRAPH");
+  await options.nth(1).click();
+  await expect(tab(page, "FLUX 1m · Graphique")).toBeVisible();
+  await command(page, "FLOW 15m");
+  await expect(tab(page, "BTC 15m · Footprint")).toBeVisible();
+  await command(page, "FLOW FLOW");
+  await expect(tab(page, "FLOW 1m · Footprint")).toBeVisible();
+});
+
 test("liste de surveillance : créer, remplir, piloter les panneaux, garder", async ({ page }) => {
   await open(page);
   await page.getByRole("navigation").getByText("Marchés", { exact: true }).click();

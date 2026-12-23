@@ -14,7 +14,7 @@ import { useBook } from "../pairs/useBook";
 import { tr as translate, type Text } from "../screens/model";
 import { Line, Section } from "../screens/Screen";
 import { useApp, useT } from "../state";
-import { desk as trading, useAccount } from "../trading/desk";
+import { deskOf, useAccount } from "../trading/desk";
 import { useGate } from "../trading/Gate";
 import { newKey, SIDES, type Action, type NewAlgo, type Run, type Style } from "../trading/model";
 import { useCosts } from "../trading/useCosts";
@@ -67,7 +67,7 @@ function Panel(props: PanelProps) {
   const { params, change: save, tr, number, settings } = desk;
   const { symbol } = params;
   const t = useT();
-  const account = useAccount();
+  const account = useAccount(deskOf(symbol));
   const gate = useGate(account);
   const [draft, setDraft] = useState<Draft>(DRAFT);
   const [refused, setRefused] = useState<string | null>(null);
@@ -79,7 +79,9 @@ function Panel(props: PanelProps) {
   };
   const act = (action: Action) => {
     setRefused(null);
-    trading.act(action).catch((e: unknown) => setRefused(errorText(t, e)));
+    deskOf(symbol)
+      .act(action)
+      .catch((e: unknown) => setRefused(errorText(t, e)));
   };
   const { style, side, qty } = draft;
   const isTimed = style === "twap" || style === "vwap";
@@ -106,6 +108,7 @@ function Panel(props: PanelProps) {
             save({ symbol: s });
             set({ qty: 0, limit: null, shown: null });
           }}
+          replay
         />
       }
     >

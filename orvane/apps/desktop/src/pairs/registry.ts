@@ -2,7 +2,7 @@ import type { Contract, Pair } from "../macro/source";
 import type { Text } from "../screens/model";
 import { baseOf, describeContract, goodOf } from "./contracts";
 import { shareOf } from "./sectors";
-import { venueOf } from "./venue";
+import { HIDDEN, isReplay, trueOf, venueOf } from "./venue";
 
 /**
  * Noms des paires de Binance et des contrats perpétuels, pour les titres, la barre de commande
@@ -13,6 +13,8 @@ export const MAIN = ["BTCUSDT", "ETHUSDT"] as const;
 
 const bySymbol = new Map<string, Pair>();
 const byCode = new Map<string, string>();
+/** Contrats par nom court : les paires de Binance passent avant, quel que soit l'ordre d'arrivée. */
+const byContract = new Map<string, string>();
 const contracts = new Map<string, Contract>();
 const watchers = new Set<() => void>();
 for (const symbol of MAIN) byCode.set(symbol.slice(0, -4), symbol);
@@ -33,8 +35,10 @@ export function learnContracts(list: readonly Contract[]): void {
   for (const c of list) {
     contracts.set(c.symbol, c);
     const code = c.base.toUpperCase();
-    // Une paire de Binance garde son nom ; le contrat s'ouvre par la recherche.
-    if (!byCode.has(code) && !goodOf(code)) byCode.set(code, c.symbol);
+    const known = byContract.get(code);
+    // Le carnet d'OKX est plus profond que celui d'Hyperliquid.
+    if (!known || (venueOf(known) === "hyperliquid" && venueOf(c.symbol) === "okx"))
+      byContract.set(code, c.symbol);
   }
   for (const tell of watchers) tell();
 }
@@ -50,16 +54,21 @@ export function findSymbol(text: string): string | null {
   const wanted = text.toUpperCase();
   if (bySymbol.has(wanted) || MAIN.some((s) => s === wanted)) return wanted;
   if (contracts.has(text)) return text;
-  return byCode.get(wanted) ?? goodOf(wanted);
+  return byCode.get(wanted) ?? goodOf(wanted) ?? byContract.get(wanted) ?? null;
 }
 /** Ce qui peut être un symbole, même si la bourse n'a pas encore répondu. */
 export const isSymbolName = (v: unknown): v is string =>
   typeof v === "string" &&
   (/^[\p{L}\p{N}]{5,24}$/u.test(v) ||
     /^[\p{L}\p{N}-]{5,24}-SWAP$/u.test(v) ||
-    /^(hl|xyz):[\p{L}\p{N}_]{1,20}$/u.test(v));
-/** Nom court d'un symbole, pour les titres. */
+    /^(hl|xyz):[\p{L}\p{N}_]{1,20}$/u.test(v) ||
+    (isReplay(v) && /^[\p{L}\p{N}]{5,24}$/u.test(trueOf(v))));
+/** Nom d'un marché caché, le même dans toutes les langues. */
+const UNKNOWN = "X";
+/** Nom court d'un symbole, pour les titres. Un marché rejoué garde le nom du vrai. */
 export function shortOf(symbol: string): string {
+  if (symbol === HIDDEN) return UNKNOWN;
+  if (isReplay(symbol)) return shortOf(trueOf(symbol));
   if (venueOf(symbol) !== "binance")
     return describeContract(symbol, contracts.get(symbol)?.group).code;
   const pair = bySymbol.get(symbol);
@@ -68,12 +77,18 @@ export function shortOf(symbol: string): string {
 }
 /** Ce dans quoi se comptent les quantités : BTC, XAU, NVDA. */
 export function unitOf(symbol: string): string {
+  if (symbol === HIDDEN) return UNKNOWN;
+  if (isReplay(symbol)) return unitOf(trueOf(symbol));
   if (venueOf(symbol) !== "binance") return baseOf(symbol);
   return bySymbol.get(symbol)?.base ?? symbol.replace(/USDT$/, "");
 }
+/** Marché en direct d'un marché rejoué. */
+export const liveOf = (symbol: string): string => (symbol === HIDDEN ? MAIN[0] : trueOf(symbol));
 export const isShare = (symbol: string) => bySymbol.get(symbol)?.share ?? false;
 /** « BTC/USDT », et pour un jeton d'action « NVDA/USDT ». Un contrat garde son nom court. */
 export function slashed(symbol: string): string {
+  if (symbol === HIDDEN) return `${UNKNOWN}/USDT`;
+  if (isReplay(symbol)) return slashed(trueOf(symbol));
   if (venueOf(symbol) !== "binance") return shortOf(symbol);
   const pair = bySymbol.get(symbol);
   if (pair) return `${pair.share ? pair.base.slice(0, -1) : pair.base}/${pair.quote}`;

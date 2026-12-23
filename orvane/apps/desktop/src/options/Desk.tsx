@@ -2,11 +2,21 @@ import { useEffect, useState, type ReactNode } from "react";
 import { backend } from "../backend";
 import { saveParams } from "../dock";
 import { formatTime } from "../format";
+import { errorText } from "../i18n";
 import { Pick } from "../market/MarketPanel";
+import { usePlaying } from "../replay/player";
 import { useApp, useT } from "../state";
 import { useTr } from "../screens/useTr";
 import { DEALERS, type Dealers } from "./math";
-import { CURRENCIES, quality, useFailure, type Answers, type Currency, type Kind } from "./source";
+import {
+  CURRENCIES,
+  quality,
+  useFailure,
+  type Answers,
+  type Currency,
+  type Kind,
+  type Origin,
+} from "./source";
 import type { Filter } from "./flow";
 
 export const PROVIDER = "Deribit";
@@ -14,6 +24,8 @@ export const PROVIDER = "Deribit";
 /** Réglages des écrans d'options ; chacun n'utilise que ceux qu'il montre. */
 export interface OptionParams extends Filter {
   currency: Currency;
+  /** Options de l'instant rejoué. */
+  replay: boolean;
   tab: number;
   /** Échéance choisie, en ms ; 0 : toutes, ou la première. */
   expiry: number;
@@ -29,6 +41,7 @@ export const WITHINS = [0, 1, 7, 30, 90] as const;
 export const ORIGINS = ["all", "block", "combo", "burst", "single", "liquidation"] as const;
 const DEFAULTS: OptionParams = {
   currency: "BTC",
+  replay: false,
   tab: 0,
   expiry: 0,
   dealers: "classic",
@@ -42,6 +55,7 @@ const DEFAULTS: OptionParams = {
 };
 const ALLOWED: { [K in keyof OptionParams]?: readonly unknown[] } = {
   currency: CURRENCIES,
+  replay: [true, false],
   dealers: DEALERS,
   span: SPANS,
   origin: ORIGINS,
@@ -64,7 +78,7 @@ export function parseOptionParams(raw: unknown): OptionParams {
 export type Change = (change: Partial<OptionParams>) => void;
 
 type Read = { [K in Kind]?: Answers[K] | null };
-function useQuality(read: Read) {
+function useQuality(read: Read, replay: boolean) {
   const answers = (Object.keys(read) as Kind[]).map((kind) => ({
     kind,
     value: read[kind] ?? null,
@@ -74,25 +88,32 @@ function useQuality(read: Read) {
     const id = setInterval(() => setNow(Date.now()), 1000);
     return () => clearInterval(id);
   }, []);
-  return quality(answers, Math.max(now, ...answers.map((a) => a.value?.receivedMs ?? 0)));
+  const latest = Math.max(now, ...answers.map((a) => a.value?.receivedMs ?? 0));
+  return quality(answers, replay ? null : latest);
 }
 /** Écrite à part : l'heure avance sans redessiner l'écran. */
-function Tag({ read, estimated }: { read: Read; estimated: boolean }) {
+function Tag(props: { read: Read; estimated: boolean; replay: boolean }) {
+  const { read, estimated, replay } = props;
   const t = useT();
   const settings = useApp((s) => s.settings);
-  const state = useQuality(read);
+  const tr = useTr();
+  const state = useQuality(read, replay);
   if (state.quality === "none") return <span className="quality" data-quality="none" />;
   const shown = state.quality === "live" && estimated ? "estimated" : state.quality;
+  const name = backend.testData ? "TEST" : PROVIDER;
   return (
     <span className="quality" data-quality={shown} title={state.error ?? undefined}>
-      {t.quality[shown]} · {backend.testData ? "TEST" : PROVIDER} ·{" "}
+      {t.quality[shown]} · {replay ? tr(`enregistrement ${name}|${name} recording`) : name} ·{" "}
       {formatTime(state.updatedMs, settings)}
+      {replay && estimated && ` · ${t.quality.estimated}`}
     </span>
   );
 }
 
-function Failure(props: { kind: Kind; currency: Currency }) {
-  return <span>{useFailure(props.kind, props.currency)}</span>;
+function Failure(props: { kind: Kind; origin: Origin }) {
+  const t = useT();
+  const error = useFailure(props.kind, props.origin);
+  return error && <span>{errorText(t, new Error(error))}</span>;
 }
 
 export function Desk(props: {
@@ -112,6 +133,9 @@ export function Desk(props: {
   const t = useT();
   const tr = useTr();
   const { id, params, read, tabs } = props;
+  const playing = usePlaying();
+  // À l'aveugle, les échéances trahiraient la date.
+  const canReplay = params.replay || (!!playing?.symbols.length && !playing.isBlind);
   const change: Change = (c) => saveParams(id, { ...params, ...c });
   const ready = Object.values(read).every((v) => v !== null);
   return (
@@ -119,9 +143,17 @@ export function Desk(props: {
       <div className="tools">
         <Pick
           label={tr("Sous-jacent|Underlying")}
-          value={params.currency}
-          options={CURRENCIES.map((c) => [c, c] as const)}
-          onChange={(currency) => change({ currency, expiry: 0, target: 0 })}
+          value={`${params.currency}${params.replay ? "|" : ""}`}
+          options={[
+            ...CURRENCIES.map((c): [string, string] => [c, c]),
+            ...(canReplay ? CURRENCIES.map((c): [string, string] => [`${c}|`, `REPLAY ${c}`]) : []),
+          ]}
+          onChange={(v) =>
+            change({
+              ...{ currency: v.startsWith("ETH") ? "ETH" : "BTC", replay: v.endsWith("|") },
+              ...{ expiry: 0, target: 0 },
+            })
+          }
         />
         {tabs.length > 1 && (
           <span className="segments" role="tablist">
@@ -139,7 +171,7 @@ export function Desk(props: {
           </span>
         )}
         {props.controls}
-        <Tag read={read} estimated={props.estimated ?? false} />
+        <Tag read={read} estimated={props.estimated ?? false} replay={params.replay} />
         {props.positions && (
           <span
             className="quality"
@@ -164,10 +196,17 @@ export function Desk(props: {
           <div className="missing">
             {backend.engine ? (
               <>
-                <span>{t.market.connecting(PROVIDER)}</span>
-                {(Object.keys(read) as Kind[]).map((kind) => (
-                  <Failure key={kind} kind={kind} currency={params.currency} />
-                ))}
+                {!params.replay && <span>{t.market.connecting(PROVIDER)}</span>}
+                {(Object.keys(read) as Kind[])
+                  .slice(0, params.replay ? 1 : undefined)
+                  .map((kind) => (
+                    <Failure key={kind} kind={kind} origin={params} />
+                  ))}
+                {params.replay && (
+                  <button onClick={() => change({ replay: false, expiry: 0, target: 0 })}>
+                    {tr("Revenir au direct|Back to live")}
+                  </button>
+                )}
               </>
             ) : (
               <>

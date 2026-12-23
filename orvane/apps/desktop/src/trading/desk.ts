@@ -1,5 +1,6 @@
 import { useSyncExternalStore } from "react";
 import { backend } from "../backend";
+import { isReplay } from "../pairs/venue";
 import type { Action, RawAccount } from "./model";
 
 /** Un compte où rien ne bouge est relu moins souvent. */
@@ -10,15 +11,20 @@ const MOST = 5000;
 export type Account = RawAccount & {
   /** La dernière lecture a échoué. */
   error: string | null;
+  /** À qui envoyer les demandes qui le concernent. */
+  desk: Desk;
 };
 type Lists = Pick<RawAccount, "executions" | "finished" | "rounds" | "entries">;
 const LISTS = ["executions", "finished", "rounds", "entries"] as const;
 
-class Desk {
+/** Un des deux comptes simulés : celui qui suit le direct, ou celui du replay. */
+export class Desk {
   value: Account | null = null;
   private readonly readers = new Set<() => void>();
   private timer: ReturnType<typeof setTimeout> | undefined;
   private asking: Promise<void> | null = null;
+
+  constructor(readonly isReplayed: boolean) {}
 
   readonly subscribe = (reader: () => void) => {
     this.readers.add(reader);
@@ -33,7 +39,7 @@ class Desk {
   /** Rend les numéros des ordres créés ; un refus du moteur est une erreur. */
   async act(action: Action): Promise<number[]> {
     try {
-      return await backend.trade(action);
+      return await backend.trade(action, this.isReplayed);
     } finally {
       // Une lecture partie avant la demande ne la montre pas : il en faut une autre.
       await this.asking;
@@ -48,8 +54,8 @@ class Desk {
   private async ask(): Promise<void> {
     clearTimeout(this.timer);
     try {
-      const page = await backend.account(this.value?.rank ?? 0);
-      if (page) this.value = { ...page, ...merge(this.value, page), error: null };
+      const page = await backend.account(this.value?.rank ?? 0, this.isReplayed);
+      if (page) this.value = { ...page, ...merge(this.value, page), error: null, desk: this };
     } catch (e) {
       const error = e instanceof Error ? e.message : String(e);
       if (this.value) this.value = { ...this.value, error };
@@ -79,6 +85,10 @@ export function merge(known: (Lists & { rank: number }) | null, page: RawAccount
   return out as unknown as Lists;
 }
 
-export const desk = new Desk();
+export const liveDesk = new Desk(false);
+export const replayDesk = new Desk(true);
+/** Compte qui traite un marché. */
+export const deskOf = (symbol: string): Desk => (isReplay(symbol) ? replayDesk : liveDesk);
 /** Compte simulé, relu tant qu'un écran l'affiche ; `null` : pas encore lu, ou aucun moteur. */
-export const useAccount = (): Account | null => useSyncExternalStore(desk.subscribe, desk.read);
+export const useAccount = (desk: Desk): Account | null =>
+  useSyncExternalStore(desk.subscribe, desk.read);

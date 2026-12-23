@@ -4,6 +4,7 @@ import { errorText } from "./i18n";
 import { MODULES, type ModuleCode } from "./modules";
 import { parseParams, type MarketParams } from "./market/instruments";
 import { shortOf } from "./pairs/registry";
+import { isReplay } from "./pairs/venue";
 import { app, dictionary, dismiss, notify } from "./state";
 
 const SAVE_DELAY_MS = 200;
@@ -192,6 +193,17 @@ export const TEMPLATES = {
     { code: "PORTEF", by: ["HEAT"] },
     { code: "NOTES", by: ["HEAT"] },
   ],
+  replay: [
+    { code: "REPLAY", params: { link: 1 } },
+    { code: "TICKET", by: ["REPLAY", "right"], params: { link: 1 } },
+    { code: "JOURNAL", by: ["TICKET"] },
+    { code: "HEAT", by: ["REPLAY", "below"], params: { link: 1 } },
+    { code: "GRAPH", by: ["HEAT"], params: { link: 1 } },
+    { code: "CVD", by: ["HEAT"], params: { link: 1 } },
+    { code: "FLOW", by: ["HEAT", "right"], params: { link: 1 } },
+    { code: "DOM", by: ["TICKET", "below"], params: { link: 1 } },
+    { code: "TAPE", by: ["DOM"], params: { link: 1 } },
+  ],
 } satisfies Record<string, Placed[]>;
 export type Template = keyof typeof TEMPLATES;
 
@@ -205,6 +217,7 @@ const OFFERED: readonly Template[] = [
   "perps",
   "goods",
   "desk",
+  "replay",
 ];
 /** Celles des premières versions, qui notaient seulement que l'offre était faite. */
 const FIRST: readonly Template[] = ["flow", "options", "macro", "fx"];
@@ -253,6 +266,11 @@ function showDefault(template: Template = "crypto"): void {
     dock!.getPanel("HEAT")?.api.setSize({ height: Math.round(height * 0.45) });
     dock!.getPanel("SOURCES")?.api.setSize({ height: Math.round(height * 0.32) });
   }
+  if (template === "replay") {
+    dock!.getPanel("TICKET")?.api.setSize({ width: Math.max(400, Math.round(width * 0.3)) });
+    dock!.getPanel("DOM")?.api.setSize({ width: Math.max(400, Math.round(width * 0.3)) });
+    dock!.getPanel("REPLAY")?.api.setSize({ height: Math.round(height * 0.52) });
+  }
   dock!.getPanel(placed[0]!.code)?.api.setActive();
 }
 
@@ -268,7 +286,9 @@ function titleOf(p: IDockviewPanel): string {
   const title = dictionary().title[code];
   if (!isMarket(code)) return title;
   const { symbol, interval } = parseParams(p.params);
-  return `${shortOf(symbol)}${TIMED.includes(code) ? ` ${interval}` : ""} · ${title}`;
+  if (code === "REPLAY") return title;
+  const name = `${isReplay(symbol) ? "REPLAY " : ""}${shortOf(symbol)}`;
+  return `${name}${TIMED.includes(code) ? ` ${interval}` : ""} · ${title}`;
 }
 /** Panneaux dont la période fait partie du titre. */
 const TIMED: readonly ModuleCode[] = ["GRAPH", "FLOW", "CVD", "SIGFLUX"];
@@ -312,6 +332,23 @@ export function showPair(symbol: string, link: number): void {
     (p) => link > 0 && isMarket(codeOf(p)) && parseParams(p.params).link === link,
   );
   if (member) updatePanel(member.id, { symbol });
+}
+
+/**
+ * Change le marché de tous les panneaux de la page, chacun selon celui qu'il montre ; les options
+ * suivent le replay ou le quittent.
+ */
+export function showOnPage(next: (symbol: string) => string, replay: boolean): void {
+  for (const p of dock?.panels ?? []) {
+    const module = MODULES.find((m) => m.code === codeOf(p));
+    if (module?.options) p.api.updateParameters({ ...p.params, replay });
+    if (!module?.market) continue;
+    const own = parseParams(p.params);
+    const symbol = next(own.symbol);
+    if (symbol !== own.symbol) p.api.updateParameters({ ...own, symbol, group: 0 });
+  }
+  retitlePanels();
+  scheduleSave();
 }
 
 /** Réglages d'un panneau sans instrument, enregistrés avec la disposition. */

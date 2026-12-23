@@ -24,6 +24,7 @@ const fr = {
     endOfDay: "FIN DE JOUR",
     estimated: "ESTIMÉ",
     interrupted: "INTERROMPU",
+    replay: "REPLAY",
   },
   flow: {
     levels: ["Ouverture", "Haut", "Bas", "Clôture", "VWAP", "POC", "VAH", "VAL"],
@@ -145,6 +146,8 @@ const fr = {
     absorbed: (bought: boolean, qty: string, strength: string) =>
       `Absorption estimée : ${qty} ${bought ? "achetés, tenus par les vendeurs" : "vendus, tenus par les acheteurs"}, force ${strength}`,
     legend: ["achats", "ventes", "ventes absorbées", "achats absorbés"],
+    refilled: (n: number, traded: string, most: string, score: string) =>
+      `rechargé ${n} fois, échangé ${traded}, affiché ${most} au plus, ESTIMÉ, score ${score} %`,
     side: "Côté",
     sides: ["Tout", "Achats", "Ventes"],
     wallHint:
@@ -251,6 +254,7 @@ const fr = {
       goods: "Matières premières",
       company: "Entreprises",
       desk: "Trading",
+      replay: "Replay",
     },
     template: "Modèle de disposition",
   },
@@ -536,6 +540,10 @@ const fr = {
     ORDER_EXITS: "Le stop doit être du côté de la perte, et les objectifs du côté du gain.",
     ORDER_POSITION: "Aucune position à réduire sur ce marché.",
     ORDER_LOCKED: "Le compte est bloqué. Fermer une position reste possible.",
+    REPLAY_NOTHING: "Rien n'a été enregistré à ce moment-là.",
+    REPLAY_SHORT: "Il faut au moins une demi-heure d'enregistrement sans coupure.",
+    REPLAY_CLOSED: "Ce replay n'est pas ouvert, ou il se joue à l'aveugle.",
+    REPLAY_NO_OPTIONS: "Les options n'étaient pas enregistrées à ce moment-là.",
     ORDER_DAILY_LOSS: "La perte du jour est atteinte : plus de nouvel ordre avant minuit UTC.",
     ORDER_SIZE: "L'ordre dépasse le montant le plus grand permis par tes réglages.",
     ORDER_EXPOSURE: "L'exposition dépasserait la limite de tes réglages.",
@@ -588,6 +596,7 @@ const en: Dictionary = {
     endOfDay: "END OF DAY",
     estimated: "ESTIMATED",
     interrupted: "INTERRUPTED",
+    replay: "REPLAY",
   },
   flow: {
     levels: ["Open", "High", "Low", "Close", "VWAP", "POC", "VAH", "VAL"],
@@ -707,6 +716,8 @@ const en: Dictionary = {
     absorbed: (bought, qty, strength) =>
       `Estimated absorption: ${qty} ${bought ? "bought, held by sellers" : "sold, held by buyers"}, strength ${strength}`,
     legend: ["buys", "sells", "sells absorbed", "buys absorbed"],
+    refilled: (n, traded, most, score) =>
+      `refilled ${n} times, traded ${traded}, at most ${most} displayed, ESTIMATED, score ${score}%`,
     side: "Side",
     sides: ["All", "Buys", "Sells"],
     wallHint:
@@ -807,6 +818,7 @@ const en: Dictionary = {
       goods: "Commodities",
       company: "Companies",
       desk: "Trading",
+      replay: "Replay",
     },
     template: "Layout model",
   },
@@ -1088,6 +1100,10 @@ const en: Dictionary = {
     ORDER_EXITS: "The stop must be on the losing side, and targets on the winning side.",
     ORDER_POSITION: "No position to reduce on this market.",
     ORDER_LOCKED: "The account is locked. Closing a position is still possible.",
+    REPLAY_NOTHING: "Nothing was recorded at that time.",
+    REPLAY_SHORT: "At least half an hour of uninterrupted recording is needed.",
+    REPLAY_CLOSED: "This replay is not open, or it is played blind.",
+    REPLAY_NO_OPTIONS: "Options were not recorded at that time.",
     ORDER_DAILY_LOSS: "The daily loss is reached: no new order before midnight UTC.",
     ORDER_SIZE: "The order is above the largest amount allowed by your settings.",
     ORDER_EXPOSURE: "Exposure would exceed the limit of your settings.",

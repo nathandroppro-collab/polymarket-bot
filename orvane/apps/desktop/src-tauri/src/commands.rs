@@ -1,8 +1,8 @@
 use std::sync::MutexGuard;
 
 use orvane_engine::{
-    Account, Action, Alert, Answer, Board, Costs, Liquidated, Page as StatisticsPage, Query,
-    Recording, StatisticsQuery, Status, Tested, Venue, View, Watched,
+    Account, Action, Alert, Answer, Board, Control, Costs, Liquidated, Page as StatisticsPage,
+    Playing, Query, Recording, Session, StatisticsQuery, Status, Tested, Venue, View, Watched,
 };
 use orvane_storage::{State as StoredState, Store, Workspace};
 use serde::Serialize;
@@ -67,8 +67,8 @@ pub async fn market_status(app: State<'_, App>) -> Reply<Status> {
 
 /// Options, demandées à leur source seulement quand un écran est ouvert.
 #[tauri::command]
-pub async fn options(app: State<'_, App>, query: Query) -> Reply<Answer> {
-    Ok(app.engine.options(query).await)
+pub async fn options(app: State<'_, App>, query: Query, replayed: bool) -> Reply<Answer> {
+    Ok(app.engine.options(query, replayed).await)
 }
 
 /// Statistiques officielles ; `known` : heure de la réponse déjà affichée.
@@ -116,10 +116,10 @@ pub async fn test_alert(app: State<'_, App>, alert: Alert) -> Reply<Tested> {
     app.engine.test_alert(alert).await.map_err(text)
 }
 
-/// Compte simulé, avec les lignes ajoutées depuis `after`.
+/// Compte simulé, en direct ou celui du replay, avec les lignes ajoutées depuis `after`.
 #[tauri::command]
-pub async fn account(app: State<'_, App>, after: u64) -> Reply<Account> {
-    Ok(app.engine.account(after))
+pub async fn account(app: State<'_, App>, after: u64, replayed: bool) -> Reply<Account> {
+    Ok(app.engine.account(after, replayed))
 }
 /// Coût d'un ordre immédiat sur chaque marché, pour chaque montant.
 #[tauri::command]
@@ -132,8 +132,24 @@ pub async fn costs(
 }
 /// Demande au compte simulé. Aucun ordre ne part vers une bourse.
 #[tauri::command]
-pub async fn trade(app: State<'_, App>, action: Action) -> Reply<Vec<u64>> {
-    app.engine.trade(action).map_err(text)
+pub async fn trade(app: State<'_, App>, action: Action, replayed: bool) -> Reply<Vec<u64>> {
+    app.engine.trade(action, replayed).map_err(text)
+}
+
+/// Où en est le replay, après une demande s'il y en a une.
+#[tauri::command]
+pub async fn replay(app: State<'_, App>, control: Option<Control>) -> Reply<Playing> {
+    Ok(app.engine.replay(control))
+}
+/// Périodes enregistrées.
+#[tauri::command]
+pub async fn replay_sessions(app: State<'_, App>) -> Reply<Vec<Session>> {
+    Ok(app.engine.sessions())
+}
+/// Barres d'une minute de la période rejouée.
+#[tauri::command]
+pub async fn replay_minutes(app: State<'_, App>, symbol: &str, all: bool) -> Reply<Vec<[f64; 6]>> {
+    Ok(app.engine.replayed_minutes(symbol, all))
 }
 
 #[tauri::command]

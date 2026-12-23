@@ -1,12 +1,12 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useReducer, useRef, useState } from "react";
 import { commands, execute } from "./commands/run";
-import { score } from "./commands/search";
+import { fold, score } from "./commands/search";
 import { focusActivePanel } from "./dock";
 import type { Dictionary } from "./i18n";
 import { COUNTRIES } from "./globe/countries";
 import { areaName } from "./macro/areas";
 import { parseMarketArgs } from "./market/instruments";
-import { findSymbol } from "./pairs/registry";
+import { findSymbol, onLearned } from "./pairs/registry";
 import { app, useApp, useT } from "./state";
 
 interface Suggestion {
@@ -33,21 +33,30 @@ function suggest(
     ];
   }
   const words = query.split(/\s+/);
-  // « BTC GRAPH 5m » se cherche comme « GRAPH BTC 5m », et garde sa forme.
-  const symbol = words.length > 1 && findSymbol(words[0]!) ? words.shift()!.toUpperCase() : "";
+  const isNamed = (code: string, word: string) => fold(code) === fold(word);
+  const isCommand = commands().some((c) => isNamed(c.code, words[0]!));
+  const isMarket = (word: string) =>
+    commands().some((c) => c.market && score(word, [c.code, ...c.aliases], "") >= 80);
+  // « BTC GRAPH 5m » se cherche comme « GRAPH BTC 5m », et garde sa forme. « FLOW 5m » reste le
+  // footprint, bien qu'une cryptomonnaie porte ce nom.
+  const isSymbol =
+    words.length > 1 && findSymbol(words[0]!) !== null && (!isCommand || isMarket(words[1]!));
+  const symbol = isSymbol ? words.shift()!.toUpperCase() : "";
   const [head = "", ...tail] = words;
   const args = tail.join(" ");
   const ranked: (Suggestion & { rank: number })[] = [];
   for (const c of commands()) {
     const rank = score(head, [c.code, ...c.aliases], t.title[c.code]);
     if (rank === 0 || (symbol && !c.market)) continue;
+    // Le code exact d'une fonction passe avant une cryptomonnaie du même nom.
+    const order = isNamed(c.code, head) ? 103 : rank;
     if (c.market && (symbol || args)) {
       if (parseMarketArgs(`${symbol} ${args}`) && (rank === 100 || !args))
         ranked.push({
           line: [symbol, c.code, args].filter(Boolean).join(" "),
           label: t.title[c.code],
           ready: true,
-          rank,
+          rank: order,
         });
       continue;
     }
@@ -70,7 +79,7 @@ function suggest(
       line: args ? `${c.code} ${args}` : c.code,
       label: t.title[c.code],
       ready: !c.takesArgs || args !== "",
-      rank,
+      rank: order,
     });
     if (c.code === "ESPACE" && rank >= 80) {
       for (const name of workspaces) {
@@ -101,6 +110,10 @@ export function CommandBar({ initial }: { initial: string }) {
   const [message, setMessage] = useState<string | null>(null);
   const input = useRef<HTMLInputElement>(null);
   const running = useRef(false);
+
+  // Les noms des paires peuvent arriver pendant la frappe : les propositions se refont alors.
+  const [, relearn] = useReducer((n: number) => n + 1, 0);
+  useEffect(() => onLearned(relearn), []);
 
   const items: Suggestion[] = suggest(
     text,

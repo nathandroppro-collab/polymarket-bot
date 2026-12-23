@@ -5,8 +5,8 @@ import { errorText } from "../i18n";
 import { shortOf } from "../pairs/registry";
 import { tr as translate, type Text } from "../screens/model";
 import { useApp, useT } from "../state";
-import { desk, type Account } from "./desk";
-import { KINDS, newKey, originText, SIDES, type Action, type Held, type Working } from "./model";
+import type { Account } from "./desk";
+import { KINDS, newKey, originText, SIDES, type Action, type Working } from "./model";
 
 function useWords() {
   const settings = useApp((s) => s.settings);
@@ -21,7 +21,7 @@ const inked = (v: number) => (v > 0.005 ? "up" : v < -0.005 ? "down" : "");
 const plus = (v: number) => (v > 0 ? "+" : "");
 
 /** Envoie une demande ; le refus du moteur s'affiche sous la liste. */
-function useAct() {
+function useAct({ desk }: Account) {
   const t = useT();
   const [refused, setRefused] = useState<string | null>(null);
   const act = (action: Action) => {
@@ -36,9 +36,10 @@ function useAct() {
   return { act, said };
 }
 
-export function Positions({ list, onPick }: { list: Held[]; onPick?: (symbol: string) => void }) {
+export function Positions(props: { account: Account; onPick: (symbol: string) => void }) {
   const { settings, tr, number } = useWords();
-  const { act, said } = useAct();
+  const { act, said } = useAct(props.account);
+  const list = props.account.positions;
   return (
     <>
       <div className="scroll">
@@ -72,7 +73,7 @@ export function Positions({ list, onPick }: { list: Held[]; onPick?: (symbol: st
               return (
                 <tr key={p.symbol} data-symbol={p.symbol}>
                   <td>
-                    <button onClick={() => onPick?.(p.symbol)}>{shortOf(p.symbol)}</button>
+                    <button onClick={() => props.onPick(p.symbol)}>{shortOf(p.symbol)}</button>
                   </td>
                   <td className={`num ${p.qty > 0 ? "up" : "down"}`}>
                     {plus(p.qty)}
@@ -179,9 +180,10 @@ const STAGES: Record<Working["stage"], Text> = {
   working: "En attente|Working",
   changing: "Modification…|Changing…",
 };
-export function Orders({ list, marks }: { list: Working[]; marks: Account["positions"] }) {
+export function Orders({ account }: { account: Account }) {
   const { settings, tr, number } = useWords();
-  const { act, said } = useAct();
+  const { act, said } = useAct(account);
+  const { orders: list, positions: marks } = account;
   return (
     <>
       <div className="scroll">

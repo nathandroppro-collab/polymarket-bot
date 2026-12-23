@@ -7,6 +7,7 @@ import type { Page, Query as StatisticsQuery } from "./macro/source";
 import type { Answers, Query } from "./options/source";
 import type { Alert, RawWatched, Tested } from "./alerts/model";
 import type { RawLiquidated } from "./derivs/liquidations";
+import type { Control, Minute, Playing, Session } from "./replay/model";
 import type { Action, Costs, RawAccount } from "./trading/model";
 import type { RawBoard } from "./pairs/quote";
 import type { Venue } from "./pairs/venue";
@@ -63,8 +64,8 @@ export interface Backend {
   /** `null` : aucun moteur. */
   marketFrame(views: ViewRequest[]): Promise<Float64Array | null>;
   marketStatus(): Promise<MarketStatus | null>;
-  /** Options de Deribit ; `null` : aucun moteur. */
-  options(query: Query): Promise<Answers[keyof Answers] | null>;
+  /** Options de Deribit, du moment ou de l'instant rejoué ; `null` : aucun moteur. */
+  options(query: Query, replayed: boolean): Promise<Answers[keyof Answers] | null>;
   /** Statistiques officielles ; `known` : heure de la réponse déjà affichée. */
   statistics(query: StatisticsQuery, known: number): Promise<Page | null>;
   /** Cours d'une plateforme, changés depuis `after` ; 0 : tous. */
@@ -81,12 +82,20 @@ export interface Backend {
   deleteAlert(id: number): Promise<void>;
   /** Ce que l'alerte aurait fait sur les barres passées. */
   testAlert(alert: Alert): Promise<Tested>;
-  /** Compte simulé, avec les seules lignes plus récentes que `after`. */
-  account(after: number): Promise<RawAccount | null>;
+  /** Compte simulé, en direct ou celui du replay, avec les seules lignes plus récentes que `after`. */
+  account(after: number, replayed: boolean): Promise<RawAccount | null>;
   /** Coût d'un ordre immédiat sur chaque marché, pour chaque montant en dollars. */
   costs(symbols: readonly string[], amounts: readonly number[]): Promise<Costs[] | null>;
   /** Demande au compte simulé ; rend les numéros des ordres créés. */
-  trade(action: Action): Promise<number[]>;
+  trade(action: Action, replayed: boolean): Promise<number[]>;
+  /** Où en est le replay, après une demande s'il y en a une. */
+  replay(control: Control | null): Promise<Playing | null>;
+  replaySessions(): Promise<Session[]>;
+  /**
+   * Minutes de la période rejouée. `all` : aussi celles d'après l'instant rejoué, que le moteur
+   * refuse pendant un exercice à l'aveugle.
+   */
+  replayMinutes(symbol: string, all: boolean): Promise<Minute[]>;
   channelBenchmark(blocks: number, blockBytes: number): Promise<ChannelResult | null>;
   toggleFullscreen(): Promise<void>;
   beforeClose(flush: () => Promise<void>): Promise<void>;
@@ -112,7 +121,7 @@ const desktop: Backend = {
   marketFrame: async (views) =>
     new Float64Array(await invoke<ArrayBuffer>("market_frame", { views })),
   marketStatus: () => invoke("market_status"),
-  options: (query) => invoke("options", { query }),
+  options: (query, replayed) => invoke("options", { query, replayed }),
   statistics: (query, known) => invoke("statistics", { query, known }),
   quotes: (venue, after) => invoke("quotes", { venue, after }),
   liquidations: (after) => invoke("liquidations", { after }),
@@ -120,9 +129,12 @@ const desktop: Backend = {
   saveAlert: (alert) => invoke("save_alert", { alert }),
   deleteAlert: (id) => invoke("delete_alert", { id }),
   testAlert: (alert) => invoke("test_alert", { alert }),
-  account: (after) => invoke("account", { after }),
+  account: (after, replayed) => invoke("account", { after, replayed }),
   costs: (symbols, amounts) => invoke("costs", { symbols, amounts }),
-  trade: (action) => invoke("trade", { action }),
+  trade: (action, replayed) => invoke("trade", { action, replayed }),
+  replay: (control) => invoke("replay", { control }),
+  replaySessions: () => invoke("replay_sessions"),
+  replayMinutes: (symbol, all) => invoke("replay_minutes", { symbol, all }),
   async channelBenchmark(blocks, blockBytes) {
     const channel = new Channel<ArrayBuffer>();
     let received = 0;
@@ -193,7 +205,7 @@ function served(): Backend {
     marketFrame: async (views) =>
       new Float64Array(await (await send("market_frame", views)).arrayBuffer()),
     marketStatus: () => call("market_status"),
-    options: (query) => call("options", query),
+    options: (query, replayed) => call("options", { query, replayed }),
     statistics: (query, known) => call("statistics", { query, known }),
     quotes: (venue, after) => call("quotes", { venue, after }),
     liquidations: (after) => call("liquidations", { after }),
@@ -201,9 +213,12 @@ function served(): Backend {
     saveAlert: (alert) => call("save_alert", { alert }),
     deleteAlert: (id) => call("delete_alert", { id }),
     testAlert: (alert) => call("test_alert", { alert }),
-    account: (after) => call("account", { after }),
+    account: (after, replayed) => call("account", { after, replayed }),
     costs: (symbols, amounts) => call("costs", { symbols, amounts }),
-    trade: (action) => call("trade", { action }),
+    trade: (action, replayed) => call("trade", { action, replayed }),
+    replay: (control) => call("replay", { control }),
+    replaySessions: () => call("replay_sessions"),
+    replayMinutes: (symbol, all) => call("replay_minutes", { symbol, all }),
     channelBenchmark: () => Promise.resolve(null),
     toggleFullscreen,
     beforeClose(flush) {
@@ -248,6 +263,7 @@ function browserBackend(): Backend {
   const derivs = testData ? import("./derivs/testData") : Promise.resolve(null);
   const alerts = testData ? import("./alerts/testData") : Promise.resolve(null);
   const trading = testData ? import("./trading/testData") : Promise.resolve(null);
+  const replayed = testData ? import("./replay/testData") : Promise.resolve(null);
   const noEngine = () => new Error("NO_ENGINE");
   type Db = Omit<Loaded, "quarantined"> & { nextId: number };
   const read = (): Db => {
@@ -327,7 +343,7 @@ function browserBackend(): Backend {
     uptimeMs: () => Promise.resolve(performance.now()),
     marketFrame: async (views) => (await engine)?.frame(views) ?? null,
     marketStatus: async () => (await engine)?.status() ?? null,
-    options: async (query) => (await desk)?.options(query) ?? null,
+    options: async (query, replayed) => (await desk)?.options(query, replayed) ?? null,
     statistics: async (query, known) => (await statistics)?.statistics(query, known) ?? null,
     quotes: async (venue, after) => (await pairs)?.quotes(venue, after) ?? null,
     liquidations: async (after) => (await derivs)?.liquidations(after) ?? null,
@@ -343,13 +359,16 @@ function browserBackend(): Backend {
       if (!desk) throw noEngine();
       return desk.test(alert);
     },
-    account: async (after) => (await trading)?.account(after) ?? null,
+    account: async (after, replayed) => (await trading)?.of(replayed).account(after) ?? null,
     costs: async (symbols, amounts) => (await trading)?.costs(symbols, amounts) ?? null,
-    async trade(action) {
+    async trade(action, replayed) {
       const desk = await trading;
       if (!desk) throw noEngine();
-      return desk.trade(action);
+      return desk.of(replayed).trade(action);
     },
+    replay: async (control) => (await replayed)?.replay(control) ?? null,
+    replaySessions: async () => (await replayed)?.sessions() ?? [],
+    replayMinutes: async (symbol, all) => (await replayed)?.minutes(symbol, all) ?? [],
     channelBenchmark: () => Promise.resolve(null),
     toggleFullscreen,
     beforeClose(flush) {

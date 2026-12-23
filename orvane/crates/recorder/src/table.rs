@@ -9,14 +9,18 @@ use parquet::data_type::Int64Type;
 use parquet::file::metadata::KeyValue;
 use parquet::file::properties::WriterProperties;
 use parquet::file::reader::{FileReader, SerializedFileReader};
+use parquet::file::statistics::Statistics;
 use parquet::file::writer::SerializedFileWriter;
 use parquet::schema::types::Type;
 
 use orvane_core::Instrument;
 
 use crate::Error;
+use crate::ids::Ids;
 
 pub type Column = Vec<i64>;
+/// Note d'un fichier de transactions : leurs numéros, en suites.
+pub const IDS: &str = "orvane.ids";
 
 /// Lignes en mémoire, une colonne d'entiers par champ.
 #[derive(Debug)]
@@ -24,6 +28,8 @@ pub struct Table {
     kind: &'static str,
     names: &'static [&'static str],
     columns: Vec<Column>,
+    /// Numéros des transactions en mémoire ; vide pour les autres types.
+    pub ids: Ids,
 }
 
 impl Table {
@@ -32,6 +38,7 @@ impl Table {
             kind,
             names,
             columns: vec![Vec::new(); names.len()],
+            ids: Ids::default(),
         }
     }
 
@@ -75,6 +82,7 @@ impl Table {
             ("orvane.symbol", i.symbol.clone()),
             ("orvane.price_step", i.price.step_text()),
             ("orvane.qty_step", i.qty.step_text()),
+            (IDS, self.ids.text()),
         ]
         .map(|(k, v)| KeyValue::new(k.to_owned(), v));
         let properties = WriterProperties::builder()
@@ -99,8 +107,31 @@ impl Table {
         writer.into_inner()?.sync_all()?;
         std::fs::rename(&partial, &path)?;
         self.columns.iter_mut().for_each(Vec::clear);
+        self.ids = Ids::default();
         Ok(())
     }
+}
+
+/// Note écrite dans l'en-tête d'un fichier.
+pub fn note(path: &Path, name: &str) -> Result<Option<String>, Error> {
+    let reader = SerializedFileReader::new(File::open(path)?)?;
+    let notes = reader.metadata().file_metadata().key_value_metadata();
+    let found = notes.and_then(|n| n.iter().find(|kv| kv.key == name));
+    Ok(found.and_then(|kv| kv.value.clone()))
+}
+
+/// Plus grande valeur d'une colonne, d'après l'en-tête du fichier.
+pub fn greatest(path: &Path, name: &str) -> Result<Option<i64>, Error> {
+    let reader = SerializedFileReader::new(File::open(path)?)?;
+    let groups = reader.metadata().row_groups().iter();
+    let most = groups.filter_map(|g| {
+        let column = g.columns().iter().find(|c| c.column_descr().name() == name);
+        match column?.statistics()? {
+            Statistics::Int64(s) => s.max_opt().copied(),
+            _ => None,
+        }
+    });
+    Ok(most.max())
 }
 
 pub fn read(path: &Path, names: &[&str]) -> Result<Vec<Column>, Error> {

@@ -8,6 +8,7 @@ export type ViewRequest =
   | ProfileRequest
   | { kind: "marks"; symbol: string; interval: string; area: number }
   | { kind: "dots"; symbol: string; to: number; dots: DotsRequest }
+  | { kind: "hidden"; symbol: string; after: number }
   | HeatRequest
   | { kind: "tape"; symbol: string; after: number }
   | { kind: "dom"; symbol: string; rows: number; group: number; top: number | null };
@@ -86,6 +87,7 @@ export const QUALITIES = [
   "endOfDay",
   "estimated",
   "interrupted",
+  "replay",
 ] as const;
 export type Quality = (typeof QUALITIES)[number];
 
@@ -96,6 +98,10 @@ export interface ViewData {
   body: Float64Array;
 }
 export interface Frame {
+  /** Heure du replay ; 0 s'il n'y en a pas. */
+  replayMs: number;
+  /** Il change à chaque saut du replay : ce que l'on savait de lui est à oublier. */
+  rank: number;
   /** Réception du plus ancien événement que cette image montre pour la première fois ; 0 si aucun. */
   oldestMs: number;
   views: ViewData[];
@@ -103,7 +109,7 @@ export interface Frame {
 
 export function parseFrame(numbers: Float64Array): Frame {
   const views: ViewData[] = [];
-  let at = 2;
+  let at = 3;
   while (at < numbers.length) {
     const length = numbers[at]!;
     if (!(length >= 3) || at + length > numbers.length) throw new Error("FRAME_FORMAT");
@@ -114,7 +120,8 @@ export function parseFrame(numbers: Float64Array): Frame {
     });
     at += length;
   }
-  return { oldestMs: numbers[1] ?? 0, views };
+  const [replayMs = 0, oldestMs = 0, rank = 0] = numbers;
+  return { replayMs, oldestMs, rank, views };
 }
 
 /** Champs d'une barre : début, ouverture, haut, bas, clôture, achats, ventes, transactions, VWAP, écart type. */

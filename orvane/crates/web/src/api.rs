@@ -14,7 +14,7 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use orvane_engine::{
-    Account, Action, Alert, Board, Engine, Liquidated, Page as StatisticsPage,
+    Account, Action, Alert, Board, Control, Engine, Liquidated, Page as StatisticsPage, Playing,
     Query as OptionsQuery, Recording, StatisticsQuery, Venue, View,
 };
 use orvane_storage::Store;
@@ -193,9 +193,15 @@ async fn frame(State(app): Shared, Json(views): Json<Vec<View>>) -> Result<Vec<u
     Ok(tokio::task::spawn_blocking(move || app.engine.frame(&views)).await?)
 }
 
+#[derive(Deserialize)]
+struct Optioned {
+    query: OptionsQuery,
+    #[serde(default)]
+    replayed: bool,
+}
 /// Options, demandées à leur source seulement quand un écran est ouvert.
-async fn options(State(app): Shared, Json(query): Json<OptionsQuery>) -> Reply {
-    reply(app.engine.options(query).await)
+async fn options(State(app): Shared, Json(o): Json<Optioned>) -> Reply {
+    reply(app.engine.options(o.query, o.replayed).await)
 }
 
 #[derive(Deserialize)]
@@ -259,13 +265,22 @@ async fn test_alert(State(app): Shared, Json(a): Json<Alerted>) -> Reply {
     reply(app.engine.test_alert(a.alert).await?)
 }
 
+#[derive(Deserialize)]
+struct Owned {
+    after: u64,
+    /// Compte du replay, au lieu de celui qui suit le direct.
+    #[serde(default)]
+    replayed: bool,
+}
 /// Compte simulé, avec les lignes ajoutées depuis la dernière demande.
-async fn account(State(app): Shared, Json(a): Json<Since>) -> Json<Account> {
-    Json(app.engine.account(a.after))
+async fn account(State(app): Shared, Json(a): Json<Owned>) -> Json<Account> {
+    Json(app.engine.account(a.after, a.replayed))
 }
 #[derive(Deserialize)]
 struct Asked {
     action: Action,
+    #[serde(default)]
+    replayed: bool,
 }
 #[derive(Deserialize)]
 struct Compared {
@@ -278,7 +293,29 @@ async fn costs(State(app): Shared, Json(c): Json<Compared>) -> Reply {
 }
 /// Demande au compte simulé. Aucun ordre ne part vers une bourse.
 async fn trade(State(app): Shared, Json(a): Json<Asked>) -> Reply {
-    reply(app.engine.trade(a.action)?)
+    reply(app.engine.trade(a.action, a.replayed)?)
+}
+
+#[derive(Deserialize)]
+struct Steered {
+    control: Option<Control>,
+}
+/// Où en est le replay, après une demande s'il y en a une.
+async fn replay(State(app): Shared, Json(s): Json<Steered>) -> Json<Playing> {
+    Json(app.engine.replay(s.control))
+}
+/// Périodes enregistrées. Les dossiers sont lus à chaque demande.
+async fn sessions(State(app): Shared) -> Reply {
+    reply(tokio::task::spawn_blocking(move || app.engine.sessions()).await?)
+}
+#[derive(Deserialize)]
+struct Watched {
+    symbol: String,
+    #[serde(default)]
+    all: bool,
+}
+async fn replayed_minutes(State(app): Shared, Json(w): Json<Watched>) -> Reply {
+    reply(app.engine.replayed_minutes(&w.symbol, w.all))
 }
 
 pub fn router(app: Arc<App>) -> Router {
@@ -297,6 +334,9 @@ pub fn router(app: Arc<App>) -> Router {
         .route("/api/account", post(account))
         .route("/api/trade", post(trade))
         .route("/api/costs", post(costs))
+        .route("/api/replay", post(replay))
+        .route("/api/replay_sessions", post(sessions))
+        .route("/api/replay_minutes", post(replayed_minutes))
         .route("/api/{name}", post(command))
         .layer(from_fn_with_state(app.clone(), guard))
         .layer(map_response(protect))
