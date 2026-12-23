@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/core", "crates/book", "crates/connectors", "crates/engine", "crates/orderflow", "crates/recorder", "crates/storage", "crates/web", "apps/desktop/src-tauri"]
+members = ["crates/alerts", "crates/core", "crates/book", "crates/connectors", "crates/engine", "crates/orderflow", "crates/recorder", "crates/storage", "crates/web", "apps/desktop/src-tauri"]
 
 [workspace.package]
 version = "0.1.0"
@@ -9,6 +9,7 @@ rust-version = "1.90"
 publish = false
 
 [workspace.dependencies]
+orvane-alerts = { path = "crates/alerts" }
 orvane-book = { path = "crates/book" }
 orvane-connectors = { path = "crates/connectors" }
 orvane-core = { path = "crates/core" }

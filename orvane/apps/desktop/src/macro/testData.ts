@@ -569,7 +569,14 @@ const LABOR: [string, number, number][] = [
 ];
 
 const made = new Map<string, Page>();
+/** Sources coupées, pour l'essai : « &panne=policy,prices » dans l'adresse. */
+const down =
+  typeof location === "undefined"
+    ? []
+    : (new URLSearchParams(location.search).get("panne")?.split(",") ?? []);
 export function statistics(query: Query, known: number): Page {
+  if (down.includes(query.kind))
+    return { receivedMs: 0, error: "HTTP 503", pending: false, data: null };
   const key = JSON.stringify(query);
   let page = made.get(key);
   if (!page) {

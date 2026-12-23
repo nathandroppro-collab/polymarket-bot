@@ -1,5 +1,7 @@
 import { DockviewReact, type DockviewTheme, type IDockviewPanelProps } from "dockview-react";
 import { useEffect, useState } from "react";
+import { openSound } from "./alerts/sound";
+import { useWatching, watchAlerts } from "./alerts/watch";
 import { backend } from "./backend";
 import { CommandBar } from "./CommandBar";
 import { Menu } from "./Menu";
@@ -130,9 +132,15 @@ function Status() {
   const t = useT();
   const save = useApp((s) => s.save);
   const settings = useApp((s) => s.settings);
+  const watching = useWatching();
   return (
     <footer>
       <Source />
+      {watching > 0 && (
+        <button className="footnote" onClick={() => openPanel("ALERTES")}>
+          {t.watching(watching)}
+        </button>
+      )}
       <span className={save.kind === "failed" ? "bad" : ""} data-save={save.kind}>
         {save.kind === "idle" && t.notSaved}
         {save.kind === "saving" && t.saving}
@@ -150,6 +158,8 @@ export function App() {
   const commandText = useApp((s) => s.commandText);
   useEffect(listenKeyboard, []);
   useEffect(watchStatus, []);
+  useEffect(watchAlerts, []);
+  useEffect(openSound, []);
   useEffect(retitlePanels, [t]);
 
   return (
@@ -163,6 +173,16 @@ export function App() {
       {notices.map((n) => (
         <div className="notice" role="alert" key={n.id}>
           <p>{n.text}</p>
+          {n.open && (
+            <button
+              onClick={() => {
+                openPanel(n.open!);
+                dismiss(n.id);
+              }}
+            >
+              {t.see}
+            </button>
+          )}
           <button onClick={() => dismiss(n.id)}>{t.dismiss}</button>
         </div>
       ))}

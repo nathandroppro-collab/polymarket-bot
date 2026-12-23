@@ -1,8 +1,8 @@
 use std::sync::MutexGuard;
 
 use orvane_engine::{
-    Answer, Board, Liquidated, Page as StatisticsPage, Query, Recording, StatisticsQuery, Status,
-    Venue, View,
+    Alert, Answer, Board, Liquidated, Page as StatisticsPage, Query, Recording, StatisticsQuery,
+    Status, Tested, Venue, View, Watched,
 };
 use orvane_storage::{State as StoredState, Store, Workspace};
 use serde::Serialize;
@@ -91,6 +91,29 @@ pub async fn quotes(app: State<'_, App>, venue: Venue, after: u64) -> Reply<Boar
 #[tauri::command]
 pub async fn liquidations(app: State<'_, App>, after: u64) -> Reply<Liquidated> {
     Ok(app.engine.liquidations(after).await)
+}
+
+/// Alertes et déclenchements depuis `after`, tout de suite ou au prochain.
+#[tauri::command]
+pub async fn alerts(app: State<'_, App>, after: u64, wait: bool) -> Reply<Watched> {
+    Ok(if wait {
+        app.engine.next_alerts(after).await
+    } else {
+        app.engine.alerts(after)
+    })
+}
+#[tauri::command]
+pub fn save_alert(app: State<'_, App>, alert: Alert) -> Reply<u32> {
+    app.engine.save_alert(alert).map_err(text)
+}
+#[tauri::command]
+pub fn delete_alert(app: State<'_, App>, id: u32) -> Reply<()> {
+    app.engine.delete_alert(id).map_err(text)
+}
+/// Ce que l'alerte aurait fait sur les barres passées.
+#[tauri::command]
+pub async fn test_alert(app: State<'_, App>, alert: Alert) -> Reply<Tested> {
+    app.engine.test_alert(alert).await.map_err(text)
 }
 
 #[tauri::command]

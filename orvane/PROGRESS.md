@@ -1,5 +1,26 @@
 # État réel du projet
 
+## Alertes — 23 décembre 2026
+
+Premier bloc de la phase 3. Le menu compte **162 fonctions** : 97 utilisables et 65 qui attendent une source.
+
+### Ce qui fonctionne
+
+- **`ALERTES`** : une à six conditions réunies par « et » ou par « ou », sur des marchés et des périodes différents. Quinze mesures : cours, variation, RSI, volume, delta, VWAP, extrêmes, gros ordres, carnet, écart, liquidations, financement, Fed.
+- **Surveillance dans le moteur**, deux fois par seconde, même si aucun écran n'est ouvert. Répétition, fin, pause, historique, et barres gardées au moment du déclenchement.
+- **Essai sur le passé** avant d'activer : nombre de déclenchements, et ce que le cours a fait une heure, quatre heures et un jour après.
+- **Avis à l'écran, son et notification du système.** Mesuré sur le vrai marché : moins d'une seconde entre la création d'une alerte déjà vraie et l'avis.
+
+### Défauts trouvés et corrigés
+
+- Un organisme en panne cachait ce que les autres avaient publié : `PAYS` restait vide pendant une panne de la Banque des règlements internationaux. L'écran montre maintenant le reste, et l'étiquette dit la panne.
+
+### Limites
+
+- Orvane arrêté, rien n'est surveillé.
+- Webhook et Telegram : pas encore, ils demandent le trousseau du système (décision 0015).
+- Notifications dans un navigateur : seulement sur `localhost` ou en `https`.
+
 ## Réseaux, stablecoins, finance décentralisée et sentiment — 23 décembre 2026
 
 Troisième bloc des sources gratuites, qui termine la crypto. Le menu compte **162 fonctions** : 96 utilisables et 66 qui attendent une source.

@@ -37,6 +37,7 @@ Choisis une fonction dans le menu de gauche ou sur le globe, tape une commande n
 | `MACRO Japon`             | Tous les indicateurs d'un pays, puis comparaison libre              |
 | `CAL`, `DISCOURS`         | Agenda économique, avis des parieurs, discours de la Fed            |
 | `EMPLOI`, `RECESSION`     | Emploi américain, signaux de récession et leur bilan depuis 1962    |
+| `ALERTES`                 | Alertes à plusieurs conditions, essayées d'abord sur le passé       |
 | `FX`, `COT`               | Devises et leur force, positions des fonds sur 42 marchés           |
 | `LIQUIDITE`, `SAISON`     | Bilans des banques centrales, saisonnalité de 38 marchés            |
 | `PREVISIONS`              | Marchés prédictifs, en lecture seule                                |

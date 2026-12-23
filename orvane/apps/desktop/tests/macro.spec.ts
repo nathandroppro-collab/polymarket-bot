@@ -377,3 +377,15 @@ test("la fiche du globe ne propose que ce qui a des chiffres pour ce pays", asyn
   for (const code of ["ENDETTEMENT", "IMMOBILIER", "FX", "PARITES", "BANQUES"])
     expect(await offered()).not.toContain(code);
 });
+
+test("un organisme en panne ne cache pas ce que les autres ont publié", async ({ page }) => {
+  await open(page, "/?donnees-de-test&panne=policy,prices");
+  await command(page, "PAYS France");
+  const facts = panel(page, "PAYS").locator(".figures dd");
+  await expect(facts.first()).toHaveText(/\d/);
+  const label = panel(page, "PAYS").locator(".origins [data-quality=interrupted]");
+  await expect(label.first()).toContainText("HTTP 503");
+  // Une seule source, et en panne : l'écran attend et dit pourquoi.
+  await command(page, "INFLATION");
+  await expect(panel(page, "INFLATION").locator(".missing")).toContainText("HTTP 503");
+});

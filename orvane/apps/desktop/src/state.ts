@@ -2,6 +2,7 @@ import { applyAppearance } from "@orvane/ui";
 import { create } from "zustand";
 import { backend, type Loaded, type Workspace } from "./backend";
 import { DICTIONARIES, errorText, type Dictionary } from "./i18n";
+import type { ModuleCode } from "./modules";
 import { DEFAULT_SETTINGS, HISTORY_LIMIT, parseSettings, type Settings } from "./settings";
 
 export type SaveState =
@@ -12,7 +13,8 @@ interface AppState {
   workspaces: Workspace[];
   activeId: number;
   save: SaveState;
-  notices: { id: string; text: string }[];
+  /** `open` : écran que l'avis propose d'ouvrir. */
+  notices: { id: string; text: string; open?: ModuleCode }[];
   /** `null` : barre fermée ; sinon le texte de départ. */
   commandText: string | null;
   startupMs: number | null;
@@ -44,8 +46,9 @@ export function useT(): Dictionary {
 }
 
 /** Un même identifiant remplace l'avis précédent au lieu de s'empiler. */
-export function notify(id: string, text: string): void {
-  app.set((s) => ({ notices: [...s.notices.filter((n) => n.id !== id), { id, text }] }));
+export function notify(id: string, text: string, open?: ModuleCode): void {
+  const notice = { id, text, ...(open && { open }) };
+  app.set((s) => ({ notices: [...s.notices.filter((n) => n.id !== id), notice] }));
 }
 export function dismiss(id: string): void {
   app.set((s) => ({ notices: s.notices.filter((n) => n.id !== id) }));

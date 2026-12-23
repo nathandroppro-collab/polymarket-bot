@@ -36,7 +36,7 @@ pub struct Extras {
 }
 
 /// Bourse d'un nom, s'il peut en être un et aller dans une adresse.
-fn source_of(symbol: &str) -> Option<Source> {
+pub fn source_of(symbol: &str) -> Option<Source> {
     let plain = |t: &str, extra: char, sizes: RangeInclusive<usize>| {
         sizes.contains(&t.chars().count()) && t.chars().all(|c| c.is_alphanumeric() || c == extra)
     };

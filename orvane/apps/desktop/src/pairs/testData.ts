@@ -153,6 +153,8 @@ export const contents = {
   },
 } satisfies Partial<Contents>;
 
+/** Dernier cours fabriqué, s'il existe. */
+export const lastOf = (symbol: string): number | undefined => live.get(symbol)?.quote[1];
 export function quotes(venue: Venue, after: number): Promise<RawBoard> {
   rank += 1;
   for (const [symbol, { quote }] of live) {

@@ -3,6 +3,7 @@
 //! L'interface demande une image d'état quand elle est prête à dessiner. Les
 //! calculs voient donc tous les événements, et l'affichage n'en accumule aucun.
 
+mod alerts;
 mod changes;
 mod extra;
 mod frame;
@@ -19,6 +20,7 @@ use std::thread::JoinHandle;
 use std::time::Duration;
 
 use crossbeam_channel::{Receiver, RecvTimeoutError, bounded};
+pub use orvane_alerts::{Alert, Tested};
 pub use orvane_connectors::deribit::{Answer, Query};
 pub use orvane_connectors::liquidations::Liquidated;
 pub use orvane_connectors::official::{Page, Query as StatisticsQuery};
@@ -30,6 +32,8 @@ use orvane_core::{ConnectionState, Event, Instrument, InstrumentId, Source, Stre
 use serde::Serialize;
 use tokio::sync::mpsc;
 
+use alerts::{Alerts, Sources};
+pub use alerts::{Failure, Fired, Watched};
 use extra::Extras;
 pub use frame::View;
 use market::{Market, NeedsBook};
@@ -256,13 +260,17 @@ impl State {
         if let Some(unseen) = self.oldest_unseen_ns.take() {
             *oldest = Some(oldest.map_or(unseen, |o| o.min(unseen)));
         }
-        let silent = now_ns() - self.last_message_ns > self.silence;
-        let live = self.connection == ConnectionState::Live && !silent;
+        let live = self.is_live();
         let market = self
             .markets
             .iter()
             .find(|m| m.instrument.symbol == view.symbol());
         frame::encode(out, market, live, view);
+    }
+
+    fn is_live(&self) -> bool {
+        let silent = now_ns() - self.last_message_ns > self.silence;
+        self.connection == ConnectionState::Live && !silent
     }
 
     fn connection(&self) -> (&'static str, Option<String>) {
@@ -287,9 +295,10 @@ pub struct Engine {
     threads: Mutex<Vec<JoinHandle<()>>>,
     options: Deribit,
     official: Official,
-    quotes: Quotes,
+    quotes: Arc<Quotes>,
     liquidations: Liquidations,
-    extras: Extras,
+    extras: Arc<Extras>,
+    alerts: Alerts,
 }
 
 impl Engine {
@@ -312,13 +321,17 @@ impl Engine {
                 }
             })?;
         let liquidations = Liquidations::open(&root.with_file_name("liquidations"));
-        listen(liquidations.clone())?;
+        aside("liquidations", liquidations.clone().run())?;
+        let alerts = Alerts::open(&root.with_file_name("alertes"));
         let engine = Self::run(events, resync, root, config)?;
-        Ok(Self {
-            extras: Extras::new(true),
+        let engine = Self {
+            extras: Arc::new(Extras::new(true)),
             liquidations,
+            alerts,
             ..engine
-        })
+        };
+        aside("alertes", engine.alerts.clone().run(engine.sources()))?;
+        Ok(engine)
     }
 
     /// Même moteur, alimenté par n'importe quelle suite d'événements.
@@ -354,9 +367,10 @@ impl Engine {
             threads: Mutex::new(vec![calculation, writer]),
             options: Deribit::default(),
             official,
-            quotes: Quotes::default(),
+            quotes: Arc::default(),
             liquidations: Liquidations::default(),
-            extras: Extras::default(),
+            extras: Arc::default(),
+            alerts: Alerts::default(),
         })
     }
 
@@ -383,6 +397,37 @@ impl Engine {
     /// Liquidations notées après `rank` ; 0 : toutes celles des derniers jours.
     pub async fn liquidations(&self, rank: u64) -> Liquidated {
         self.liquidations.ask(rank)
+    }
+
+    fn sources(&self) -> Sources {
+        Sources {
+            state: Arc::clone(&self.state),
+            extras: Arc::clone(&self.extras),
+            quotes: Arc::clone(&self.quotes),
+            liquidations: self.liquidations.clone(),
+            official: self.official.clone(),
+        }
+    }
+
+    /// Alertes, et déclenchements nouveaux ou complétés depuis `after` ; 0 : tous.
+    pub fn alerts(&self, after: u64) -> Watched {
+        self.alerts.ask(after)
+    }
+    /// Même réponse, mais seulement au prochain déclenchement ou après 25 secondes.
+    pub async fn next_alerts(&self, after: u64) -> Watched {
+        self.alerts.next(after).await
+    }
+    /// Enregistre une alerte et rend son numéro.
+    pub fn save_alert(&self, alert: Alert) -> Result<u32, Failure> {
+        self.alerts.save(alert)
+    }
+    pub fn delete_alert(&self, id: u32) -> Result<(), Failure> {
+        self.alerts.delete(id)
+    }
+    /// Ce que l'alerte aurait fait sur les barres passées.
+    pub async fn test_alert(&self, alert: Alert) -> Result<Tested, Failure> {
+        alert.check()?;
+        Ok(self.sources().test(&alert).await)
     }
 
     /// Voir [`frame`] pour le format. Une paire inconnue est ouverte à cette occasion.
@@ -468,14 +513,15 @@ impl Engine {
     }
 }
 
-/// Note les liquidations tant qu'Orvane est ouvert : leur source n'en donne pas le passé.
-fn listen(liquidations: Liquidations) -> std::io::Result<()> {
+/// Travail qui dure autant qu'Orvane, dans son propre fil : noter les liquidations, dont la
+/// source ne donne pas le passé, et surveiller les alertes.
+fn aside(name: &str, task: impl Future<Output = ()> + Send + 'static) -> std::io::Result<()> {
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()?;
     std::thread::Builder::new()
-        .name("liquidations".into())
-        .spawn(move || runtime.block_on(liquidations.run()))?;
+        .name(name.into())
+        .spawn(move || runtime.block_on(task))?;
     Ok(())
 }
 

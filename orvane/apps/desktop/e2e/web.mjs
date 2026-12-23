@@ -172,6 +172,23 @@ try {
     }
   }
 
+  if (live) {
+    // Une alerte déjà vraie se déclenche dans le moteur, et l'avis arrive dans la page.
+    await page.keyboard.press("Control+k");
+    await page.locator(".command input").fill("ALERTES");
+    await page.keyboard.press("Enter");
+    const alerts = page.locator("[data-panel=ALERTES]");
+    await alerts.getByText("à présent").waitFor();
+    await alerts.getByLabel("Seuil").fill("1");
+    await alerts.getByLabel("Nom de l'alerte").fill("Essai complet");
+    const asked = Date.now();
+    await alerts.getByRole("button", { name: "Créer l'alerte" }).click();
+    const notice = page.locator(".notice", { hasText: "Essai complet" });
+    await notice.waitFor({ timeout: 10_000 });
+    console.log("alerte :", await notice.locator("p").textContent(), `${Date.now() - asked} ms`);
+    await page.keyboard.press("Control+w");
+  }
+
   // Une fenêtre ouverte se retrouve après un redémarrage du serveur.
   await page.keyboard.press("Control+k");
   await page.locator(".command input").fill("KELLY");
@@ -184,6 +201,16 @@ try {
   page = await context.newPage();
   await page.goto(server.link);
   await page.locator("[data-panel=KELLY]").waitFor();
+  if (live) {
+    // L'alerte et son déclenchement aussi, sans prévenir une seconde fois.
+    await page.keyboard.press("Control+k");
+    await page.locator(".command input").fill("ALERTES");
+    await page.keyboard.press("Enter");
+    const alerts = page.locator("[data-panel=ALERTES]");
+    await alerts.locator(".alerts tbody tr", { hasText: "Déclenchée" }).waitFor();
+    assert.equal(await alerts.locator("tr.choice", { hasText: "Essai complet" }).count(), 1);
+    assert.equal(await page.locator(".notice").count(), 0);
+  }
   assert.deepEqual(errors, []);
   if (process.env.ORVANE_E2E_CAPTURE) {
     await page.waitForTimeout(3000);

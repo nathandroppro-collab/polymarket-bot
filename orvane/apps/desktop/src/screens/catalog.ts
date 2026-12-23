@@ -401,33 +401,6 @@ export const SCREENS: readonly Screen[] = [
     ],
   },
   {
-    code: "ALERTES",
-    aliases: ["ALERTS"],
-    needs: "Moteur d'alertes|Alert engine",
-    phase: 3,
-    tabs: [
-      tab(
-        "Alertes|Alerts",
-        row(
-          3,
-          table(
-            "Conditions",
-            "Nom|Name:t@Prix BTC,Delta ETH,Mur de liquidité;Condition:t@Prix > niveau,Delta > seuil,Quantité > seuil;Symbole|Symbol:t@BTCUSDT,ETHUSDT;Période|Interval:t@1m,5m,1h;État|State:t@Active,En pause,Expirée;Canal|Channel:t@Bureau,Son,Telegram;Déclenchée|Triggered:n0@4;Expire|Expires:date",
-            9,
-          ),
-        ),
-        row(
-          2,
-          table(
-            "Historique|History",
-            "Heure|Time:time;Alerte|Alert:t@Prix BTC,Delta ETH;Valeur|Value:n2@98000;Prix 15 min après|Price 15 min later:p2@0.4",
-            12,
-          ),
-        ),
-      ),
-    ],
-  },
-  {
     code: "TICKET",
     aliases: ["ORDRE", "TRADE"],
     needs:

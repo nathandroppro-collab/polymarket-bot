@@ -301,6 +301,8 @@ const fr = {
     `La disposition de « ${n} » était illisible. Une copie est conservée et la disposition d'origine est rétablie.`,
   loadFailed: "Orvane n'a pas pu lire ses données",
   dismiss: "Masquer",
+  see: "Voir",
+  watching: (n: number) => (n === 1 ? "1 alerte active" : `${n} alertes actives`),
   close: "Fermer",
   workspaces: "Espaces de travail",
   title: {
@@ -511,6 +513,19 @@ const fr = {
     MARKET_ARGS: "Écris un symbole (BTC, ETH) et une période (1m, 5m, 15m, 1h, 4h, 1d).",
     COUNTRY_ARGS: "Écris le nom d'un pays, ou son code à deux lettres (FR, JP).",
     LAST_WORKSPACE: "Il faut garder au moins un espace.",
+    NO_ENGINE: "Aucun moteur derrière cette page.",
+    ALERT_NAME: "Le nom de l'alerte doit faire entre 1 et 80 caractères.",
+    ALERT_CONDITIONS: "Une alerte a entre une et six conditions.",
+    ALERT_VALUE: "Un seuil ou un marché est illisible.",
+    ALERT_INTERVAL: "La période d'une condition est inconnue.",
+    ALERT_DELAY: "La répétition va d'une minute à sept jours.",
+    ALERT_SYMBOL: "Ce marché n'est pas reconnu.",
+    ALERT_SMALL:
+      "Les ordres de moins de 10 000 ne sont pas suivis un par un : choisis un seuil plus haut.",
+    ALERT_MARKETS:
+      "Les alertes tiennent déjà quatre marchés ouverts, en plus de BTC et d'ETH. Mets-en une en pause, ou surveille seulement le cours de ce marché.",
+    ALERT_COUNT: "Cent alertes au plus.",
+    ALERT_UNKNOWN: "Cette alerte n'existe plus.",
   } as Record<string, string>,
   actions: {
     commandBar: "Ouvrir la barre de commande",
@@ -823,6 +838,8 @@ const en: Dictionary = {
     `The layout of “${n}” was unreadable. A copy is kept and the original layout is restored.`,
   loadFailed: "Orvane could not read its data",
   dismiss: "Dismiss",
+  see: "Show",
+  watching: (n) => (n === 1 ? "1 active alert" : `${n} active alerts`),
   close: "Close",
   workspaces: "Workspaces",
   title: {
@@ -1031,6 +1048,18 @@ const en: Dictionary = {
     MARKET_ARGS: "Write a symbol (BTC, ETH) and an interval (1m, 5m, 15m, 1h, 4h, 1d).",
     COUNTRY_ARGS: "Write a country's name, or its two-letter code (FR, JP).",
     LAST_WORKSPACE: "At least one workspace must remain.",
+    NO_ENGINE: "No engine behind this page.",
+    ALERT_NAME: "The alert name must have 1 to 80 characters.",
+    ALERT_CONDITIONS: "An alert has one to six conditions.",
+    ALERT_VALUE: "A threshold or a market is unreadable.",
+    ALERT_INTERVAL: "The interval of a condition is unknown.",
+    ALERT_DELAY: "The repeat delay goes from one minute to seven days.",
+    ALERT_SYMBOL: "This market is not recognised.",
+    ALERT_SMALL: "Orders under 10,000 are not followed one by one: choose a higher threshold.",
+    ALERT_MARKETS:
+      "Alerts already keep four markets open, besides BTC and ETH. Pause one, or watch only the price of this market.",
+    ALERT_COUNT: "One hundred alerts at most.",
+    ALERT_UNKNOWN: "This alert no longer exists.",
   },
   actions: {
     commandBar: "Open the command bar",

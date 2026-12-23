@@ -31,6 +31,18 @@ const LISTENED: &str = "ecoute.json";
 /// Heure en ms, contrat, vrai si un acheteur est liquidé, prix, montant en dollars.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Liquidation(f64, String, bool, f64, f64);
+impl Liquidation {
+    pub fn ms(&self) -> f64 {
+        self.0
+    }
+    pub fn symbol(&self) -> &str {
+        &self.1
+    }
+    /// En dollars.
+    pub fn amount(&self) -> f64 {
+        self.4
+    }
+}
 
 #[derive(Debug, Clone, Default, Serialize)]
 #[serde(rename_all = "camelCase")]

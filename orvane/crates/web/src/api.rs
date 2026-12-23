@@ -14,7 +14,7 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use orvane_engine::{
-    Board, Engine, Liquidated, Page as StatisticsPage, Query as OptionsQuery, Recording,
+    Alert, Board, Engine, Liquidated, Page as StatisticsPage, Query as OptionsQuery, Recording,
     StatisticsQuery, Venue, View,
 };
 use orvane_storage::Store;
@@ -227,6 +227,38 @@ async fn liquidations(State(app): Shared, Json(a): Json<Since>) -> Json<Liquidat
     Json(app.engine.liquidations(a.after).await)
 }
 
+#[derive(Deserialize)]
+struct Heard {
+    after: u64,
+    #[serde(default)]
+    wait: bool,
+}
+/// Alertes et déclenchements depuis la dernière demande, tout de suite ou au prochain.
+async fn alerts(State(app): Shared, Json(a): Json<Heard>) -> Reply {
+    reply(if a.wait {
+        app.engine.next_alerts(a.after).await
+    } else {
+        app.engine.alerts(a.after)
+    })
+}
+#[derive(Deserialize)]
+struct Alerted {
+    alert: Alert,
+}
+async fn save_alert(State(app): Shared, Json(a): Json<Alerted>) -> Reply {
+    reply(app.engine.save_alert(a.alert)?)
+}
+#[derive(Deserialize)]
+struct Numbered {
+    id: u32,
+}
+async fn delete_alert(State(app): Shared, Json(n): Json<Numbered>) -> Reply {
+    reply(app.engine.delete_alert(n.id)?)
+}
+async fn test_alert(State(app): Shared, Json(a): Json<Alerted>) -> Reply {
+    reply(app.engine.test_alert(a.alert).await?)
+}
+
 pub fn router(app: Arc<App>) -> Router {
     Router::new()
         .route("/", get(page))
@@ -236,6 +268,10 @@ pub fn router(app: Arc<App>) -> Router {
         .route("/api/statistics", post(statistics))
         .route("/api/quotes", post(quotes))
         .route("/api/liquidations", post(liquidations))
+        .route("/api/alerts", post(alerts))
+        .route("/api/save_alert", post(save_alert))
+        .route("/api/delete_alert", post(delete_alert))
+        .route("/api/test_alert", post(test_alert))
         .route("/api/{name}", post(command))
         .layer(from_fn_with_state(app.clone(), guard))
         .layer(map_response(protect))

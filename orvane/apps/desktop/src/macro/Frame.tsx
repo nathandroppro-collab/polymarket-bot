@@ -151,7 +151,10 @@ export function Frame(props: {
   const t = useT();
   const { desk, tabs = [], sources } = props;
   const { tr } = desk;
-  const missing = (props.needed ?? sources.slice(0, 1)).filter((s) => !s.receivedMs);
+  const needed = props.needed ?? sources.slice(0, 1);
+  const arrived = needed.some((s) => s.receivedMs);
+  // Une source en panne ne cache pas ce que les autres ont donné : son étiquette dit la panne.
+  const missing = needed.filter((s) => !s.receivedMs && !(arrived && s.error));
   const names = [...new Set(missing.map((s) => tr(originOf(s.query)[0])))].join(", ");
   return (
     <div className="screen">

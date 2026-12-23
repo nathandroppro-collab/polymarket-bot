@@ -66,6 +66,20 @@ pub struct Board {
 }
 
 impl Quote {
+    /// Cours et ouverture il y a 24 heures ; le reste est inconnu.
+    pub fn new(symbol: &str, last: f64, open: f64) -> Self {
+        Self(symbol.to_owned(), last, open, 0.0, 0.0, 0.0, 0.0)
+    }
+    pub fn symbol(&self) -> &str {
+        &self.0
+    }
+    pub fn last(&self) -> f64 {
+        self.1
+    }
+    /// Variation sur 24 heures, en %.
+    pub fn day_change(&self) -> Option<f64> {
+        (self.2 > 0.0).then(|| (self.1 / self.2 - 1.0) * 100.0)
+    }
     fn says(&self, o: &Self) -> bool {
         (self.1, self.2, self.3, self.4, self.5) == (o.1, o.2, o.3, o.4, o.5)
     }

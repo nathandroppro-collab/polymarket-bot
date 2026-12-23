@@ -51,7 +51,8 @@ mod crypto;
 mod read;
 mod venues;
 pub use chain::Chain;
-use read::{CONTRACT, Content, REPORTED, REPORTS, Turn, civil, day};
+pub use read::civil;
+use read::{CONTRACT, Content, REPORTED, REPORTS, Turn, day};
 pub use venues::Place;
 
 const FED: &str = "https://www.federalreserve.gov";

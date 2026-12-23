@@ -154,6 +154,10 @@ export function History(props: {
   fill?: boolean;
   /** Les dates sont précises à l'heure, et se lisent dans le fuseau de l'utilisateur. */
   hours?: boolean;
+  /** Pas du curseur sur un axe horaire, en parts de jour ; une heure par défaut. */
+  grain?: number;
+  /** Moments à repérer sur la première courbe. */
+  dots?: readonly { day: number; value: number }[];
   /** Une même hauteur vaut un même pourcentage : pour un cours sur plusieurs années. */
   log?: boolean;
 }) {
@@ -180,10 +184,10 @@ export function History(props: {
     [curves, rebased, from],
   );
   const [w, h] = [Math.max(1, width - LEFT - RIGHT), Math.max(1, height - TOP - BOTTOM)];
-  const { hours = false, log = false } = props;
+  const { hours = false, log = false, grain = 24, dots = [] } = props;
   const up = (v: number) => (log ? Math.log10(Math.max(v, 1e-12)) : v);
   const px = (day: number) => LEFT + ((day - from) / Math.max(hours ? 0.01 : 1, to - from)) * w;
-  const round = (day: number) => (hours ? Math.round(day * 24) / 24 : Math.round(day));
+  const round = (day: number) => (hours ? Math.round(day * grain) / grain : Math.round(day));
   const range = useMemo(() => {
     let [low, high] = [Infinity, -Infinity];
     for (const s of shown) {
@@ -347,6 +351,17 @@ export function History(props: {
               {paths.map(
                 (d, i) => d && <path key={i} d={d} fill="none" stroke={ink(i)} strokeWidth="1.6" />,
               )}
+              {dots.map((p) => (
+                <circle
+                  key={p.day}
+                  cx={px(p.day)}
+                  cy={py(p.value)}
+                  r="4"
+                  fill="var(--accent)"
+                  stroke="var(--panel)"
+                  strokeWidth="1.5"
+                />
+              ))}
             </g>
             {day !== null && (
               <line x1={px(day)} x2={px(day)} y1={TOP} y2={TOP + h} className="zero" />

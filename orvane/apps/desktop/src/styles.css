@@ -2100,6 +2100,7 @@ nav button[aria-current]::before {
 }
 .rule {
   display: inline-flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 4px;
   padding: 2px 4px;
@@ -2108,6 +2109,71 @@ nav button[aria-current]::before {
 }
 .rule input {
   width: 5.5em;
+}
+.rule small {
+  padding: 0 2px;
+}
+/* Le bouton qui valide, et celui du pied de page. */
+.primary {
+  border-color: var(--accent);
+}
+footer .footnote {
+  height: auto;
+  padding: 0;
+  background: none;
+  border: none;
+  color: inherit;
+}
+footer .footnote:hover {
+  color: var(--text);
+}
+/* Alertes : chaque condition sur sa ligne, avec sa valeur du moment. */
+.condition {
+  display: block;
+  white-space: nowrap;
+}
+.condition em {
+  margin-right: 6px;
+  color: var(--muted);
+  font-style: normal;
+}
+.condition small {
+  margin-left: 8px;
+  color: var(--muted);
+}
+.condition[data-met="true"] small {
+  color: var(--accent);
+}
+.alerts td {
+  vertical-align: top;
+}
+.alerts b {
+  font-weight: 500;
+}
+.alerts [data-state="watching"] .lamp {
+  background: var(--buy);
+  border-color: var(--buy);
+}
+.alerts [data-state="done"] .lamp {
+  background: var(--accent);
+  border-color: var(--accent);
+}
+.alerts [aria-selected="true"] td {
+  background: var(--raised);
+}
+.actions {
+  text-align: right;
+}
+.actions button {
+  height: calc(var(--row) - 6px);
+}
+.actions button + button {
+  margin-left: 4px;
+}
+.tools .wide {
+  flex: 1 1 180px;
+  min-width: 120px;
+  max-width: 420px;
 }
 /* Frais d'une plateforme, à côté de son nom. */
 .fee {

@@ -1,6 +1,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod commands;
+mod notices;
 
 use std::path::PathBuf;
 use std::sync::Mutex;
@@ -34,6 +35,7 @@ fn main() {
                 let _ = w.set_focus();
             }
         }))
+        .plugin(tauri_plugin_notification::init())
         .plugin(
             tauri_plugin_window_state::Builder::default()
                 .with_filename(window_state)
@@ -53,6 +55,7 @@ fn main() {
                 quarantined: opened.quarantined.map(|p| p.display().to_string()),
                 started,
             });
+            tauri::async_runtime::spawn(notices::watch(app.handle().clone()));
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -72,6 +75,10 @@ fn main() {
             commands::statistics,
             commands::quotes,
             commands::liquidations,
+            commands::alerts,
+            commands::save_alert,
+            commands::delete_alert,
+            commands::test_alert,
             commands::diagnostics,
             commands::uptime_ms,
             commands::channel_benchmark,

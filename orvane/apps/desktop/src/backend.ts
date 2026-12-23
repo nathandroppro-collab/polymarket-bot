@@ -5,6 +5,7 @@ import type { ViewRequest } from "./market/frame";
 import type { MarketStatus } from "./market/status";
 import type { Page, Query as StatisticsQuery } from "./macro/source";
 import type { Answers, Query } from "./options/source";
+import type { Alert, RawWatched, Tested } from "./alerts/model";
 import type { RawLiquidated } from "./derivs/liquidations";
 import type { RawBoard } from "./pairs/quote";
 import type { Venue } from "./pairs/venue";
@@ -69,6 +70,16 @@ export interface Backend {
   quotes(venue: Venue, after: number): Promise<RawBoard | null>;
   /** Liquidations notées après `after` ; 0 : toutes celles des derniers jours. */
   liquidations(after: number): Promise<RawLiquidated | null>;
+  /**
+   * Alertes, et déclenchements après `after`. `wait` : répond au prochain déclenchement, ou au
+   * bout de 25 secondes.
+   */
+  alerts(after: number, wait: boolean): Promise<RawWatched | null>;
+  /** Rend le numéro de l'alerte. */
+  saveAlert(alert: Alert): Promise<number>;
+  deleteAlert(id: number): Promise<void>;
+  /** Ce que l'alerte aurait fait sur les barres passées. */
+  testAlert(alert: Alert): Promise<Tested>;
   channelBenchmark(blocks: number, blockBytes: number): Promise<ChannelResult | null>;
   toggleFullscreen(): Promise<void>;
   beforeClose(flush: () => Promise<void>): Promise<void>;
@@ -98,6 +109,10 @@ const desktop: Backend = {
   statistics: (query, known) => invoke("statistics", { query, known }),
   quotes: (venue, after) => invoke("quotes", { venue, after }),
   liquidations: (after) => invoke("liquidations", { after }),
+  alerts: (after, wait) => invoke("alerts", { after, wait }),
+  saveAlert: (alert) => invoke("save_alert", { alert }),
+  deleteAlert: (id) => invoke("delete_alert", { id }),
+  testAlert: (alert) => invoke("test_alert", { alert }),
   async channelBenchmark(blocks, blockBytes) {
     const channel = new Channel<ArrayBuffer>();
     let received = 0;
@@ -172,6 +187,10 @@ function served(): Backend {
     statistics: (query, known) => call("statistics", { query, known }),
     quotes: (venue, after) => call("quotes", { venue, after }),
     liquidations: (after) => call("liquidations", { after }),
+    alerts: (after, wait) => call("alerts", { after, wait }),
+    saveAlert: (alert) => call("save_alert", { alert }),
+    deleteAlert: (id) => call("delete_alert", { id }),
+    testAlert: (alert) => call("test_alert", { alert }),
     channelBenchmark: () => Promise.resolve(null),
     toggleFullscreen,
     beforeClose(flush) {
@@ -214,6 +233,8 @@ function browserBackend(): Backend {
   const statistics = testData ? import("./macro/testData") : Promise.resolve(null);
   const pairs = testData ? import("./pairs/testData") : Promise.resolve(null);
   const derivs = testData ? import("./derivs/testData") : Promise.resolve(null);
+  const alerts = testData ? import("./alerts/testData") : Promise.resolve(null);
+  const noEngine = () => new Error("NO_ENGINE");
   type Db = Omit<Loaded, "quarantined"> & { nextId: number };
   const read = (): Db => {
     const text = localStorage.getItem(KEY);
@@ -296,6 +317,18 @@ function browserBackend(): Backend {
     statistics: async (query, known) => (await statistics)?.statistics(query, known) ?? null,
     quotes: async (venue, after) => (await pairs)?.quotes(venue, after) ?? null,
     liquidations: async (after) => (await derivs)?.liquidations(after) ?? null,
+    alerts: async (after, wait) => (await alerts)?.ask(after, wait) ?? null,
+    async saveAlert(alert) {
+      const desk = await alerts;
+      if (!desk) throw noEngine();
+      return desk.save(alert);
+    },
+    deleteAlert: async (id) => (await alerts)?.remove(id),
+    async testAlert(alert) {
+      const desk = await alerts;
+      if (!desk) throw noEngine();
+      return desk.test(alert);
+    },
     channelBenchmark: () => Promise.resolve(null),
     toggleFullscreen,
     beforeClose(flush) {
