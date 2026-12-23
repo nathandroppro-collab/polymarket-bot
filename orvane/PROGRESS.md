@@ -1,5 +1,47 @@
 # État réel du projet
 
+## Toutes les paires de Binance — 23 décembre 2026
+
+Premier bloc des sources gratuites, demandées par l'utilisateur. Le menu compte **162 fonctions** : 84 utilisables et 78 qui attendent une source.
+
+### Ce qui fonctionne
+
+- **N'importe quelle paire au comptant** dans `GRAPH`, `DOM`, `TAPE`, `FLOW`, `HEAT`, `PROFIL`, `CVD` et `SIGFLUX` : 410 cryptomonnaies, or compris, et 128 jetons d'actions et de fonds. Une recherche par code ou par nom remplace la liste de deux symboles.
+- **`LISTE`** : listes de surveillance, en direct, qui pilotent les autres panneaux. **`INFO`** : fiche d'une paire.
+- **`ACTIFS`**, **`CARTE`**, **`AMPLEUR`**, **`ROTATION`** : ce qui bouge, où, et avec quelle largeur.
+- **`SCAN`** : recherche par règles, seize mesures et huit modèles. **`COMPARE`**, **`CORR`**, **`REGRESSION`**.
+- **`MONDE`**, **`INDICES`** : fonds indiciels, cryptomonnaies, or, devises et taux sur une page.
+- **Page « Marchés »**, ajoutée une fois à la barre du haut.
+- **Un écran en panne n'arrête plus les autres** : il dit pourquoi et propose de réessayer.
+
+### Défauts trouvés et corrigés
+
+- `COMPARE` arrêtait toute l'interface au rechargement, avant l'arrivée des premières données. Corrigé, et un test recharge maintenant la page avec tous les écrans ouverts ; il échoue bien avec l'ancien code.
+- Les paires peu échangées passaient pour coupées : le moteur attendait un échange pour se croire connecté.
+- Trois jetons d'actions avaient une histoire coupée en deux par un fractionnement, que Binance ne corrige pas : SNDK, SNXX et CYPH. Orvane les repère et ajuste les cours d'avant.
+- L'échelle de la heatmap répétait le même prix pour une paire à huit décimales.
+
+### Tests
+
+| Suite                   | Résultat                                                                                    |
+| ----------------------- | ------------------------------------------------------------------------------------------- |
+| Rust                    | 126 réussis, clippy sans avertissement                                                      |
+| Unitaires TypeScript    | 261 réussis                                                                                 |
+| Interface dans Chromium | 74 réussis, dont les six pages prêtes à 1280 × 800                                          |
+| Mesures d'une fiche     | douze valeurs recalculées hors de l'application pour ETH, NVDA et PAXG : identiques         |
+| Paires à la demande     | cinq paires ouvertes ensemble : toutes en direct en moins de 7 s, les plus calmes comprises |
+
+- Cours de toutes les paires : première réponse en 2,1 s, puis une mise à jour par seconde.
+- Page « Marchés » avec quatorze écrans, sans carte graphique : 17 % du fil principal, image médiane de 16,7 ms.
+
+### Limites
+
+- **Les actions sont des jetons de Binance**, pas les cours des bourses : volumes et carnet sont les leurs. L'Europe n'en a pas. Leur histoire commence à l'été 2026.
+- La heatmap d'une paire autre que BTC et ETH commence à l'ouverture du panneau : le carnet passé n'existe nulle part.
+- Huit paires à la demande au plus.
+- CoinGecko limite les lectures sans clé et par adresse. S'il refuse, la carte prend le montant échangé à la place de la capitalisation, et le dit.
+- Les secteurs sont un classement d'Orvane ; un code récent va dans « Autres cryptos ».
+
 ## Économie, devises et agenda — 22 décembre 2026
 
 Seconde partie de la demande « plus comme Trade Sider, Bloomberg et Andra ». Le menu compte **162 fonctions** : 72 utilisables et 90 qui attendent une source.

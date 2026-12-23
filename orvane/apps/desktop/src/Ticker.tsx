@@ -3,14 +3,14 @@ import { openPanel } from "./dock";
 import { formatNumber } from "./format";
 import { subscribe } from "./market/feed";
 import { BAR, type Quality } from "./market/frame";
-import { SYMBOLS, type MarketSymbol } from "./market/instruments";
+import { MAIN, shortOf } from "./pairs/registry";
 import { instrument } from "./market/status";
 import { useApp, useT } from "./state";
 
 /** Un prix d'en-tête change au plus quatre fois par seconde : au-delà, on ne le lit plus. */
 const EVERY_MS = 250;
 
-function Price({ symbol }: { symbol: MarketSymbol }) {
+function Price({ symbol }: { symbol: string }) {
   const t = useT();
   const settings = useApp((s) => s.settings);
   const [shown, setShown] = useState<{ last: number; open: number; quality: Quality } | null>(null);
@@ -59,7 +59,7 @@ function Price({ symbol }: { symbol: MarketSymbol }) {
       title={`${t.dayChange} ${t.quality[shown.quality]}`}
       onClick={() => openPanel("GRAPH", { symbol })}
     >
-      <span>{SYMBOLS[symbol][0]}</span>
+      <span>{shortOf(symbol)}</span>
       <b ref={label}>{formatNumber(shown.last * info.priceStep, settings, info.priceDecimals)}</b>
       <span className={rounded > 0 ? "up" : rounded < 0 ? "down" : ""}>
         {rounded > 0 && "+"}
@@ -73,7 +73,7 @@ function Price({ symbol }: { symbol: MarketSymbol }) {
 export function Ticker() {
   return (
     <div className="ticker">
-      {(Object.keys(SYMBOLS) as MarketSymbol[]).map((s) => (
+      {MAIN.map((s) => (
         <Price key={s} symbol={s} />
       ))}
     </div>

@@ -14,7 +14,7 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use orvane_engine::{
-    Engine, Page as StatisticsPage, Query as OptionsQuery, Recording, StatisticsQuery, View,
+    Board, Engine, Page as StatisticsPage, Query as OptionsQuery, Recording, StatisticsQuery, View,
 };
 use orvane_storage::Store;
 use rust_embed::RustEmbed;
@@ -207,6 +207,15 @@ async fn statistics(State(app): Shared, Json(s): Json<Statistics>) -> Json<Stati
     Json(app.engine.statistics(s.query, s.known).await)
 }
 
+#[derive(Deserialize)]
+struct After {
+    after: u64,
+}
+/// Cours de toutes les paires, changés depuis la dernière demande.
+async fn quotes(State(app): Shared, Json(a): Json<After>) -> Json<Board> {
+    Json(app.engine.quotes(a.after).await)
+}
+
 pub fn router(app: Arc<App>) -> Router {
     Router::new()
         .route("/", get(page))
@@ -214,6 +223,7 @@ pub fn router(app: Arc<App>) -> Router {
         .route("/api/market_frame", post(frame))
         .route("/api/options", post(options))
         .route("/api/statistics", post(statistics))
+        .route("/api/quotes", post(quotes))
         .route("/api/{name}", post(command))
         .layer(from_fn_with_state(app.clone(), guard))
         .layer(map_response(protect))

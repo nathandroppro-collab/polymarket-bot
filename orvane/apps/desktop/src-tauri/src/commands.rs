@@ -1,7 +1,7 @@
 use std::sync::MutexGuard;
 
 use orvane_engine::{
-    Answer, Page as StatisticsPage, Query, Recording, StatisticsQuery, Status, View,
+    Answer, Board, Page as StatisticsPage, Query, Recording, StatisticsQuery, Status, View,
 };
 use orvane_storage::{State as StoredState, Store, Workspace};
 use serde::Serialize;
@@ -78,6 +78,12 @@ pub async fn statistics(
     known: f64,
 ) -> Reply<StatisticsPage> {
     Ok(app.engine.statistics(query, known).await)
+}
+
+/// Cours de toutes les paires, changés depuis `after`.
+#[tauri::command]
+pub async fn quotes(app: State<'_, App>, after: u64) -> Reply<Board> {
+    Ok(app.engine.quotes(after).await)
 }
 
 #[tauri::command]

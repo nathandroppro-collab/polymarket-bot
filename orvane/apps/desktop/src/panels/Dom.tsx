@@ -45,6 +45,7 @@ function Panel({ id, params: raw }: PanelProps) {
             label={t.market.step}
             value={params.group}
             options={GROUPS.map((g) => {
+              if (!g) return [g, "Auto"] as const;
               const value = g * (step ?? 1);
               const digits = value < 1 ? Math.ceil(-Math.log10(value)) : 0;
               return [g, step ? formatNumber(value, settings, digits) : `${g} ticks`] as const;

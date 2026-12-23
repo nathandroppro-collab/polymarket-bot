@@ -1,5 +1,7 @@
 use super::*;
 
+const EACH_HOUR: Rhythm = Rhythm::Every(HOUR);
+
 fn every_query() -> Vec<Query> {
     let world = |i: &str| Query::World {
         indicator: i.into(),
@@ -31,6 +33,9 @@ fn every_query() -> Vec<Query> {
         Query::Agenda,
         Query::News,
         Query::Labor,
+        Query::Pairs,
+        Query::Tracks,
+        Query::Coins,
     ];
     for topic in [
         Topic::Rates,
@@ -55,8 +60,18 @@ fn addresses_are_valid_and_encrypted() {
     let mut names = Vec::new();
     for query in every_query() {
         let plan = query.plan().unwrap();
-        assert!(!plan.calls.is_empty());
-        for call in &plan.calls {
+        let mut calls = plan.calls;
+        if let Some(follow) = plan.follow {
+            let rules = r#""status":"TRADING","quoteAsset":"USDT","isMarginTradingAllowed":true,
+                "filters":[{"filterType":"PRICE_FILTER","tickSize":"1"},
+                {"filterType":"LOT_SIZE","stepSize":"1"}]"#;
+            let named = ["BTC", "币安人生"]
+                .map(|b| format!(r#"{{"symbol":"{b}USDT","baseAsset":"{b}",{rules}}}"#));
+            let named = [format!(r#"{{"symbols":[{}]}}"#, named.join(",")).into_bytes()];
+            calls.extend((follow.calls)(&named).unwrap());
+        }
+        assert!(!calls.is_empty());
+        for call in &calls {
             let url = reqwest::Url::parse(&call.url).unwrap();
             assert_eq!(url.scheme(), "https", "{url}");
             assert!(!call.url.contains([' ', '[', ']', '\n']), "{}", call.url);
@@ -120,18 +135,30 @@ fn queries_from_the_interface() {
 #[test]
 fn a_failure_keeps_the_last_answer_and_waits() {
     let mut kept = Kept::default();
-    assert!(kept.due(HOUR));
+    assert!(kept.due(EACH_HOUR));
     kept.settle(Err(Error::Status(503)));
-    assert!(!kept.due(HOUR), "pas de nouvelle demande avant une minute");
+    assert!(
+        !kept.due(EACH_HOUR),
+        "pas de nouvelle demande avant une minute"
+    );
     assert_eq!(kept.page().error.as_deref(), Some("la source répond 503"));
     kept.settle(Ok(to_raw_value(&[1]).unwrap().into()));
-    assert!(!kept.due(HOUR));
-    assert!(kept.due(Duration::ZERO) || kept.received_ms >= now_ms());
+    assert!(!kept.due(EACH_HOUR));
+    assert!(kept.due(Rhythm::Every(Duration::ZERO)) || kept.received_ms >= now_ms());
     kept.settle(Err(Error::Quota));
     let page = kept.page();
     assert_eq!(page.data.unwrap().get(), "[1]");
     assert!(page.error.unwrap().contains("nombre de demandes"));
     assert!(kept.not_before_ms - now_ms() > 7_000_000.0);
+}
+#[test]
+fn daily_closes_are_asked_once_after_midnight() {
+    let mut kept = Kept::default();
+    assert!(kept.due(Rhythm::Close));
+    kept.settle(Ok(to_raw_value(&[1]).unwrap().into()));
+    assert!(!kept.due(Rhythm::Close));
+    kept.received_ms -= 86_400_000.0;
+    assert!(kept.due(Rhythm::Close));
 }
 #[test]
 fn answers_survive_a_restart() {

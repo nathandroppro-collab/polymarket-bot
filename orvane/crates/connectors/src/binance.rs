@@ -3,7 +3,8 @@
 //! Documentation : <https://github.com/binance/binance-spot-api-docs>
 //! (`faqs/market_data_only.md`, `web-socket-streams.md`, `rest-api.md`).
 
-use std::collections::HashMap;
+use std::collections::hash_map::Entry;
+use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
@@ -20,24 +21,29 @@ use serde::Deserialize;
 use serde::de::DeserializeOwned;
 use tokio::sync::mpsc;
 use tokio::task::JoinSet;
-use tokio::time::{Instant, sleep, timeout};
+use tokio::time::{Instant, sleep, sleep_until, timeout};
 
 use crate::sync::{BookSync, Step};
 use crate::{backoff, explain};
 
 pub(crate) const REST: &str = "https://data-api.binance.vision/api/v3";
-const STREAM: &str = "https://data-stream.binance.vision/stream";
+pub(crate) const STREAM: &str = "https://data-stream.binance.vision/stream";
 const SNAPSHOT_LEVELS: &str = "5000";
 const HISTORY_BARS: &str = "1000";
 const PAGE: u64 = 1000;
-/// Une page pèse 4 ; la bourse en autorise 6000 par minute et par adresse. Deux
-/// instruments en demandent ainsi moins de 4800, même si elle répond sans délai.
-const PAGE_PAUSE: Duration = Duration::from_millis(100);
+/// Une page pèse 4 ; la bourse en autorise 6000 par minute et par adresse. Toutes les
+/// paires ouvertes se partagent ce rythme, soit 3000 par minute.
+const PAGE_PAUSE: Duration = Duration::from_millis(80);
 /// Juste après minuit UTC, les transactions des dernières heures restent utiles.
 const LEAST_PAST: i64 = 4 * 3_600_000_000_000;
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
 /// Une liaison plus courte compte comme un échec : l'attente continue de croître.
 const STABLE: Duration = Duration::from_secs(60);
+/// Une paire peu échangée peut n'envoyer aucun message : passé ce délai, son état est lu à
+/// part. Il est exact, puisque tout changement ultérieur viendra par le flux.
+const CALM: Duration = Duration::from_secs(3);
+/// Sans donnée depuis ce temps, un ping prouve que la liaison vit encore.
+const IDLE: Duration = Duration::from_secs(5);
 /// Binance envoie un ping toutes les 20 s : au-delà, la liaison est morte.
 const SILENCE: Duration = Duration::from_secs(30);
 const SOURCE: Source = Source::BinanceSpot;
@@ -95,17 +101,20 @@ async fn get<T: DeserializeOwned>(
     // Seules les transactions passées en tiennent compte : leurs heures doivent être
     // aussi précises que celles du direct.
     let precise = path == AGGREGATES;
-    let response = http
+    let request = http
         .get(format!("{REST}/{path}"))
         .query(query)
         .headers(if precise {
             microseconds()
         } else {
             HeaderMap::new()
-        })
-        .timeout(Duration::from_secs(15))
-        .send()
-        .await?;
+        });
+    read(request).await
+}
+pub(crate) async fn read<T: DeserializeOwned>(
+    request: reqwest::RequestBuilder,
+) -> Result<T, Error> {
+    let response = request.timeout(Duration::from_secs(15)).send().await?;
     // 429 : trop de requêtes. 418 : adresse bloquée pour avoir insisté.
     if matches!(response.status().as_u16(), 418 | 429) {
         let wait = response.headers().get("retry-after");
@@ -353,12 +362,14 @@ pub async fn snapshot(http: &reqwest::Client, i: &Instrument) -> Result<BookSnap
     })
 }
 
-/// Barres closes. La barre en cours est écartée : elle arrive par le flux.
+/// Barres closes, puis la barre en cours s'il y en a une. Celle-ci arrive d'ordinaire par le
+/// flux ; elle ne sert que si rien ne s'échange.
 async fn history(
     http: &reqwest::Client,
     i: &Instrument,
     interval: Interval,
-) -> Result<Vec<Bar>, Error> {
+    count: &str,
+) -> Result<(Vec<Bar>, Option<Bar>), Error> {
     // Ouverture, o, h, l, c, volume, clôture, volume coté, transactions, achats agressifs…
     type Row = (
         i64,
@@ -377,7 +388,7 @@ async fn history(
     let query = [
         ("symbol", i.symbol.as_str()),
         ("interval", interval.code()),
-        ("limit", HISTORY_BARS),
+        ("limit", count),
     ];
     let rows: Vec<Row> = get(http, "klines", &query).await?;
     let now = now_ns();
@@ -385,9 +396,6 @@ async fn history(
     let mut bars = Vec::with_capacity(rows.len());
     for r in &rows {
         let start_ns = r.0 * 1_000_000;
-        if start_ns >= current {
-            continue;
-        }
         let buy = i.qty.parse_nearest(&r.9)?;
         bars.push(Bar {
             meta: meta(i, r.6 * 1_000_000, now, 0),
@@ -403,7 +411,15 @@ async fn history(
             trades: r.8,
         });
     }
-    Ok(bars)
+    let open = bars.pop_if(|b| b.start_ns >= current);
+    Ok((bars, open))
+}
+
+/// Numéro de la dernière transaction, si la paire en a eu une.
+async fn last_trade_of(http: &reqwest::Client, i: &Instrument) -> Result<Option<u64>, Error> {
+    let query = [("symbol", i.symbol.as_str()), ("limit", "1")];
+    let last: Vec<Aggregate> = get(http, AGGREGATES, &query).await?;
+    Ok(last.last().map(|a| a.l))
 }
 
 /// Transactions absentes du direct, à relire en remontant le temps.
@@ -502,6 +518,18 @@ async fn page(
     Ok((fills?, rest))
 }
 
+/// Attend son tour : les pages de toutes les paires passent une à une.
+async fn turn() {
+    static NEXT: Mutex<Option<Instant>> = Mutex::new(None);
+    let at = {
+        let mut next = NEXT.lock().unwrap_or_else(PoisonError::into_inner);
+        let at = next.map_or_else(Instant::now, |n| n.max(Instant::now()));
+        *next = Some(at + PAGE_PAUSE);
+        at
+    };
+    sleep_until(at).await;
+}
+
 /// Comble les trous d'un instrument, du plus récent au plus ancien.
 async fn fill_holes(
     http: reqwest::Client,
@@ -513,6 +541,7 @@ async fn fill_holes(
     loop {
         let next = lock().get(&i.id).and_then(|h| h.last().copied());
         if let Some(hole) = next {
+            turn().await;
             let (fills, rest) = persist(|| page(&http, &i, hole)).await;
             if !fills.is_empty() && out.send(Event::Backfill(i.id, fills)).is_err() {
                 return;
@@ -526,12 +555,9 @@ async fn fill_holes(
                 }
             }
         }
-        sleep(if next.is_some() {
-            PAGE_PAUSE
-        } else {
-            Duration::from_secs(1)
-        })
-        .await;
+        if next.is_none() {
+            sleep(Duration::from_secs(1)).await;
+        }
     }
 }
 
@@ -658,7 +684,7 @@ async fn session(
         let (http, out) = (http.clone(), loaded_tx.clone());
         tasks.spawn(async move {
             for v in Interval::ALL {
-                let bars = persist(|| history(&http, &i, v)).await;
+                let (bars, _) = persist(|| history(&http, &i, v, HISTORY_BARS)).await;
                 let _ = out.send(Event::History(i.id, v, bars));
             }
         });
@@ -684,6 +710,11 @@ async fn session(
     };
 
     let mut live = false;
+    let mut heard = Instant::now();
+    let calm = heard + CALM;
+    let mut is_checked = false;
+    let mut barred = HashSet::new();
+    let (quiet_tx, mut quiet) = mpsc::unbounded_channel();
     loop {
         tokio::select! {
             message = timeout(SILENCE, ws.next()) => {
@@ -691,8 +722,15 @@ async fn session(
                 let text = match message {
                     Message::Text(text) => text,
                     Message::Close { .. } => return Err(Error::Closed.into()),
-                    _ => continue, // la bibliothèque répond elle-même aux pings
+                    // La bibliothèque répond elle-même aux pings.
+                    _ => {
+                        if live && heard.elapsed() > IDLE {
+                            send(tx, Event::Connection(SOURCE, ConnectionState::Live))?;
+                        }
+                        continue;
+                    }
                 };
+                heard = Instant::now();
                 let Some(event) = parse(&text, now_ns(), &by_symbol)? else { continue };
                 if !live {
                     live = true;
@@ -733,12 +771,56 @@ async fn session(
                             }
                         }
                     }
-                    other => send(tx, other)?,
+                    other => {
+                        if let Event::Bar(b) = &other {
+                            barred.insert(b.meta.instrument);
+                        }
+                        send(tx, other)?;
+                    }
+                }
+            }
+            () = sleep_until(calm), if !is_checked => {
+                is_checked = true;
+                if !live {
+                    live = true;
+                    send(tx, Event::Connection(SOURCE, ConnectionState::Live))?;
+                }
+                for i in instruments {
+                    if books.get(&i.id).is_some_and(BookSync::is_idle) {
+                        fetch_snapshot(&mut tasks, i.id, Duration::ZERO);
+                    }
+                    if !barred.contains(&i.id) {
+                        let (http, out, i) = (http.clone(), loaded_tx.clone(), i.clone());
+                        tasks.spawn(async move {
+                            for v in Interval::ALL {
+                                let (_, open) = persist(|| history(&http, &i, v, "1")).await;
+                                let _ = open.map(|b| out.send(Event::Bar(b)));
+                            }
+                        });
+                    }
+                    if !last_trade.contains_key(&i.id) {
+                        let (http, out, i) = (http.clone(), quiet_tx.clone(), i.clone());
+                        tasks.spawn(async move {
+                            let last = persist(|| last_trade_of(&http, &i)).await;
+                            let _ = last.map(|l| out.send((i.id, l)));
+                        });
+                    }
+                }
+            }
+            // Toute transaction plus récente serait déjà arrivée par le flux.
+            Some((id, last)) = quiet.recv() => {
+                if let Entry::Vacant(e) = last_trade.entry(id) {
+                    e.insert(last);
+                    missed(id, None, last + 1);
                 }
             }
             Some(id) = resync.recv() => {
                 if let Some(book) = books.get_mut(&id) {
                     book.restart();
+                }
+                // Une paire calme n'enverrait pas de sitôt la mise à jour attendue.
+                if heard.elapsed() > IDLE {
+                    fetch_snapshot(&mut tasks, id, Duration::ZERO);
                 }
             }
             Some(event) = loaded.recv() => match event {

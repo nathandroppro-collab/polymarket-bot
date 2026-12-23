@@ -5,6 +5,7 @@ import { CommandBar } from "./CommandBar";
 import { Menu } from "./Menu";
 import { activate, attachDock, openPanel, retitlePanels } from "./dock";
 import { formatTime, zoneLabel } from "./format";
+import { Guard } from "./Guard";
 import { errorText } from "./i18n";
 import { listenKeyboard } from "./keyboard";
 import { SOURCE_NAME, useStatus, watchStatus } from "./market/status";
@@ -25,7 +26,9 @@ const PANELS = Object.fromEntries(
         data-id={api.id}
         tabIndex={-1}
       >
-        <Panel id={api.id} params={params} />
+        <Guard>
+          <Panel id={api.id} params={params} />
+        </Guard>
       </div>
     ),
   ]),

@@ -2,6 +2,7 @@
  * Statistiques fabriquées pour tester l'interface, avec « ?donnees-de-test » dans l'adresse.
  * L'écran porte en permanence le bandeau « DONNÉES DE TEST ».
  */
+import { contents as fabricated } from "../pairs/testData";
 import { DAY_MS, shift, today } from "./math";
 import type { Auction, Contents, Page, Query, Question, Series } from "./source";
 
@@ -274,6 +275,10 @@ function answer(q: Query): Partial<Contents> {
           make(k, daily(9, end - 3), (d) => wave(k, d, v, v * 0.12)),
         ),
       );
+    case "pairs":
+    case "tracks":
+    case "coins":
+      return { [q.kind]: fabricated[q.kind] };
     case "closes": {
       const days = Array.from({ length: 2600 }, (_, i) => end - 2599 + i);
       return list([

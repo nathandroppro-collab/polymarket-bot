@@ -1,3 +1,4 @@
+import { findSymbol, isSymbolName } from "../pairs/registry";
 import { SPANS, type Span } from "./frame";
 import { SIGNAL_KINDS, type SignalKind } from "./signals";
 
@@ -6,25 +7,14 @@ export type Interval = (typeof INTERVALS)[number];
 /** Durée de chaque période, en minutes. */
 export const MINUTES = [1, 5, 15, 60, 240, 1440] as const;
 
-/** Instruments ouverts par le moteur, avec leurs noms courts. */
-export const SYMBOLS = { BTCUSDT: ["BTC"], ETHUSDT: ["ETH"] } as const;
-export type MarketSymbol = keyof typeof SYMBOLS;
-export const SYMBOL_LIST = Object.keys(SYMBOLS) as MarketSymbol[];
-
-export function findSymbol(text: string): MarketSymbol | null {
-  const wanted = text.toUpperCase();
-  return (
-    SYMBOL_LIST.find((s) => s === wanted || SYMBOLS[s].some((alias) => alias === wanted)) ?? null
-  );
-}
-
 /** Réglages d'un panneau de marché, enregistrés avec la disposition. */
 export interface MarketParams {
-  symbol: MarketSymbol;
+  /** Paire de Binance ; le moteur l'ouvre à la demande. */
+  symbol: string;
   interval: Interval;
   /** 0 : indépendant. 1 à 3 : suit les panneaux du même groupe. */
   link: number;
-  /** Regroupement des prix du carnet, en ticks. */
+  /** Regroupement des prix du carnet, en ticks ; 0 : adapté au cours. */
   group: number;
   /** Montant minimal affiché dans le tape, en monnaie de cotation. */
   minimum: number;
@@ -112,7 +102,7 @@ export const MOST_COLUMNS = 4;
 export const IMBALANCES = ["diagonal", "horizontal", "off"] as const;
 export const PROFILES = ["volume", "delta", "bidask", "trades", "tpo"] as const;
 export const SCALES = ["log", "percentile", "linear"] as const;
-export const GROUPS = [1, 10, 100, 1000, 10_000] as const;
+export const GROUPS = [0, 1, 10, 100, 1000, 10_000] as const;
 export const CELLS = [0, 1, 10, 50, 100, 500, 1000, 5000, 10_000] as const;
 export const MINIMUMS = [0, 1000, 10_000, 100_000, 1_000_000] as const;
 export const LEAST = [-1, 0, 1000, 10_000, 50_000, 250_000] as const;
@@ -140,7 +130,7 @@ export const DEFAULTS: MarketParams = {
   symbol: "BTCUSDT",
   interval: "1m",
   link: 0,
-  group: 100,
+  group: 0,
   minimum: 0,
   anchor: 1,
   levels: false,
@@ -191,7 +181,6 @@ export const DEFAULTS: MarketParams = {
   sound: false,
 };
 const CHOICES: { [K in keyof MarketParams]?: readonly MarketParams[K][] } = {
-  symbol: SYMBOL_LIST,
   interval: INTERVALS,
   link: LINKS,
   group: GROUPS,
@@ -258,7 +247,8 @@ export function parseParams(raw: unknown): MarketParams {
     if (typeof value === "number" && value >= low && value <= high)
       Object.assign(params, { [key]: value });
   }
-  const { anchor, columns, zone, kinds } = r;
+  const { anchor, columns, zone, kinds, symbol } = r;
+  if (isSymbolName(symbol)) params.symbol = symbol;
   if (Array.isArray(kinds)) params.kinds = SIGNAL_KINDS.filter((k) => kinds.includes(k));
   if (Array.isArray(zone) && zone.length === 2 && zone.every((n) => Number.isSafeInteger(n))) {
     const [from, to] = zone as [number, number];

@@ -83,12 +83,17 @@ function gather(sources: readonly Source[]) {
   // Une source en panne se voit sans défiler.
   return [...byName].sort(([, a], [, b]) => Number(!!b.error) - Number(!!a.error));
 }
-export function Origins(props: { sources: readonly Source[]; estimated?: Text | undefined }) {
+export function Origins(props: {
+  sources: readonly Source[];
+  estimated?: Text | undefined;
+  live?: ReactNode;
+}) {
   const t = useT();
   const settings = useApp((s) => s.settings);
   const tr = (text: Text) => translate(text, settings.language);
   return (
     <div className="origins">
+      {props.live}
       {props.estimated && (
         <span className="quality" data-quality="estimated" title={tr(props.estimated)}>
           {t.quality.estimated} · {tr(props.estimated)}
@@ -137,6 +142,10 @@ export function Frame(props: {
   needed?: readonly Source[];
   /** Ce qui est calculé ici et non publié. */
   estimated?: Text;
+  /** Étiquette d'un flux en direct, avant les autres. */
+  live?: ReactNode;
+  /** Ce que l'écran attend, à la place de son contenu. */
+  waiting?: ReactNode;
   children: ReactNode;
 }) {
   const t = useT();
@@ -171,7 +180,11 @@ export function Frame(props: {
           {tr(props.note)}
         </p>
       )}
-      {missing.length ? (
+      {props.waiting ? (
+        <div className="surface">
+          <div className="missing">{props.waiting}</div>
+        </div>
+      ) : missing.length ? (
         <div className="surface">
           <div className="missing">
             {backend.engine ? (
@@ -193,7 +206,9 @@ export function Frame(props: {
       ) : (
         <div className="blocks">{props.children}</div>
       )}
-      {!missing.length && <Origins sources={sources} estimated={props.estimated} />}
+      {!missing.length && !props.waiting && (
+        <Origins sources={sources} estimated={props.estimated} live={props.live} />
+      )}
     </div>
   );
 }

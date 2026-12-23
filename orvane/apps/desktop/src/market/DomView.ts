@@ -1,4 +1,5 @@
 import { formatNumber, formatQuantity } from "../format";
+import { compact } from "../pairs/format";
 import { app, dictionary } from "../state";
 import { aim, aimed } from "./cursor";
 import { DOM_HEADER, ROW, type ViewData, type ViewRequest } from "./frame";
@@ -19,6 +20,10 @@ const WIDTHS = {
   total: 18,
 };
 type Column = keyof typeof WIDTHS;
+
+/** Regroupement adapté au cours, en ticks : la puissance de dix proche d'un demi-point de base. */
+export const naturalGroup = (ticks: number) =>
+  10 ** Math.max(0, Math.round(Math.log10(ticks * 0.00005)));
 
 export class DomView extends Surface {
   private body: Float64Array | null = null;
@@ -80,17 +85,21 @@ export class DomView extends Surface {
   private get rows(): number {
     return Math.max(1, Math.ceil(this.height / this.rowHeight) - 1);
   }
+  private get group(): number {
+    const best = this.body?.[2];
+    return this.params.group || (best ? naturalGroup(best) : 1);
+  }
   private scroll(rows: number): void {
     const top = this.top ?? this.body?.[0];
     if (top === undefined) return;
-    this.top = top + rows * this.params.group;
+    this.top = top + rows * this.group;
     this.manual = true;
     this.events.onManual(true);
   }
 
   protected ask(): ViewRequest {
-    const { symbol, group } = this.params;
-    return { kind: "dom", symbol, rows: this.rows, group, top: this.top };
+    const { rows, group, top } = this;
+    return { kind: "dom", symbol: this.params.symbol, rows, group, top };
   }
   protected read(body: Float64Array): void {
     this.body = body;
@@ -98,7 +107,8 @@ export class DomView extends Surface {
     // L'échelle reste fixe tant que le prix est dans la moitié centrale.
     const [top, step, bid] = [body[0]!, body[1]!, body[2]!];
     const row = (top - bid) / step;
-    if (!this.manual) this.top = row > this.rows * 0.25 && row < this.rows * 0.75 ? top : null;
+    const steady = step === this.group && row > this.rows * 0.25 && row < this.rows * 0.75;
+    if (!this.manual) this.top = steady ? top : null;
     this.dirty = true;
   }
 
@@ -145,7 +155,12 @@ export class DomView extends Surface {
     const share = names.map((n) => WIDTHS[n]);
     const total = share.reduce((a, b) => a + b);
     const digits = Math.min(3, info.qtyDecimals);
-    const quantity = (q: number) => formatQuantity(q * info.qtyStep, settings, digits);
+    // Des millions de jetons s'écrivent en abrégé ; une fraction de bitcoin, en entier.
+    const large = Math.max(sums.bid, sums.ask, most[BOUGHT]!, most[SOLD]!) * info.qtyStep >= 1e6;
+    const quantity = (q: number) =>
+      large
+        ? compact(q * info.qtyStep, settings)
+        : formatQuantity(q * info.qtyStep, settings, digits);
     const lastRow = Math.round((top - last) / step);
     const label = {
       sold: t.market.sold,

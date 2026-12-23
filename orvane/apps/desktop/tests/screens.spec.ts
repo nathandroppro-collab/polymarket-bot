@@ -36,7 +36,7 @@ for (let part = 0; part < PARTS; part++)
     page.on("console", (m) => m.type() === "error" && errors.push(m.text()));
     await open(page);
     const all = await page.locator(".menu .waiting kbd").allTextContents();
-    expect(all.length).toBe(90);
+    expect(all.length).toBe(78);
     for (const code of all.filter((_, i) => i % PARTS === part)) {
       await command(page, code);
       const screen = panel(page, code).filter({ visible: true });
@@ -90,10 +90,11 @@ test("données de test : tri et filtre d'un tableau", async ({ page }) => {
   await open(page, "/?donnees-de-test");
   await command(page, "LISTE");
   const list = panel(page, "LISTE");
-  await list.getByRole("button", { name: "Symbole" }).click();
-  await expect(list.locator("tbody td").first()).toHaveText("XAUUSD");
-  await list.getByRole("button", { name: "Symbole" }).click();
-  await expect(list.locator("tbody td").first()).toHaveText("6E");
+  const byPair = list.locator("thead").getByRole("button", { name: "Paire" });
+  await byPair.click();
+  await expect(list.locator("tbody td").first()).toHaveText("XRP");
+  await byPair.click();
+  await expect(list.locator("tbody td").first()).toHaveText("AAPL");
   await list.getByLabel("Filtrer").fill("eth");
   await expect(list.locator("tbody tr")).toHaveCount(1);
 });
@@ -142,7 +143,7 @@ test("les pages prêtes ne montrent que des écrans qui marchent ; supprimée, u
   await page.setViewportSize({ width: 1280, height: 800 });
   await open(page, "/?donnees-de-test");
   const nav = page.locator("nav button");
-  const names = ["Principal", "Order flow", "Options", "Économie", "Devises"];
+  const names = ["Principal", "Marchés", "Order flow", "Options", "Économie", "Devises"];
   await expect(nav).toHaveText(names);
   const screens = page.locator("[data-panel]").filter({ visible: true });
   for (const name of names) {
@@ -165,11 +166,11 @@ test("les pages prêtes ne montrent que des écrans qui marchent ; supprimée, u
   const row = panel(page, "ESPACES").locator("tbody tr", { hasText: "Devises" });
   await row.getByRole("button", { name: "Supprimer" }).click();
   await page.getByRole("button", { name: "Confirmer la suppression" }).click();
-  await expect(nav).toHaveText(names.slice(0, 4));
+  await expect(nav).toHaveText(names.slice(0, -1));
   await expect(page.locator("footer [data-save=saved]")).toBeVisible();
   await page.reload();
   await expect(page.locator(".dv-tab").first()).toBeVisible();
-  await expect(nav).toHaveText(names.slice(0, 4));
+  await expect(nav).toHaveText(names.slice(0, -1));
   expect(errors).toEqual([]);
 });
 

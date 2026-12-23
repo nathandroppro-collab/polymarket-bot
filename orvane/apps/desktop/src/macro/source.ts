@@ -1,6 +1,7 @@
 import { useMemo, useSyncExternalStore } from "react";
 import { backend } from "../backend";
 import type { Text } from "../screens/model";
+import type { Track } from "../pairs/stats";
 
 /** `days` : jours depuis 1970, fin de période. Voir `crates/connectors/src/official.rs`. */
 export interface Series {
@@ -62,12 +63,48 @@ export interface News {
   detail: string;
   link: string;
 }
+/** Une paire de Binance en cotation et ses règles. */
+export interface Pair {
+  symbol: string;
+  base: string;
+  quote: string;
+  tick: number;
+  step: number;
+  /** Montant minimal d'un ordre. */
+  least: number | null;
+  /** Jeton qui suit une action ou un fonds coté. */
+  share: boolean;
+  margin: boolean;
+}
+/** Une cryptomonnaie de CoinGecko ; montants en dollars. */
+export interface Coin {
+  id: string;
+  symbol: string;
+  name: string;
+  price: number | null;
+  cap: number;
+  supply: number | null;
+  limit: number | null;
+  peak: number | null;
+  peakDay: string | null;
+}
+export interface Coins {
+  total: number;
+  volume: number;
+  /** Parts de la capitalisation totale, en %. */
+  bitcoin: number | null;
+  ether: number | null;
+  list: Coin[];
+}
 export interface Contents {
   series: Series[];
   auctions: Auction[];
   questions: Question[];
   agenda: Agenda;
   news: News[];
+  pairs: Pair[];
+  tracks: Track[];
+  coins: Coins;
 }
 export interface Page {
   /** 0 : rien n'a encore été reçu. */
@@ -98,7 +135,10 @@ type Whole =
   | "auctions"
   | "agenda"
   | "news"
-  | "labor";
+  | "labor"
+  | "pairs"
+  | "tracks"
+  | "coins";
 export type Query =
   | { kind: Whole }
   | { kind: "curve"; year: number; real: boolean }
@@ -130,6 +170,10 @@ export const ORIGINS: Record<Kind, readonly [Text, "endOfDay" | "delayed"]> = {
   world: ["Banque mondiale|World Bank", "delayed"],
   closes: ["Binance, clôtures|Binance, closes", "endOfDay"],
   questions: ["Polymarket", "delayed"],
+  pairs: ["Binance, règles|Binance, rules", "delayed"],
+  tracks: ["Binance, clôtures|Binance, closes", "endOfDay"],
+  // La mention est demandée par ses conditions.
+  coins: ["Powered by CoinGecko", "delayed"],
 };
 
 export interface Source extends Omit<Page, "data"> {
@@ -187,7 +231,10 @@ class Feed {
     this.value = { ...this.value, ...state };
     if (!data) return;
     const all = data.series ?? [];
-    const last = Math.max(...all.map((s) => s.days.at(-1) ?? -Infinity));
+    const last = Math.max(
+      ...all.map((s) => s.days.at(-1) ?? -Infinity),
+      ...(data.tracks ?? []).map((t) => t.first + t.closes.length - 1),
+    );
     this.value.contents = data;
     this.value.series = new Map(all.map((s) => [s.key, s]));
     this.value.last = Number.isFinite(last) ? last : null;

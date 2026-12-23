@@ -3,7 +3,7 @@
 use std::collections::VecDeque;
 
 use orvane_book::{Book, Heat};
-use orvane_core::{Bar, Event, Instrument, Interval, Price, Stream, Trade};
+use orvane_core::{Bar, Event, Fill, Instrument, Interval, Price, Stream, Trade};
 use orvane_orderflow::{Flow, Series};
 
 const TAPE: usize = 5000;
@@ -143,7 +143,16 @@ impl Market {
                 Stream::Trades => self.lose_trades(),
                 Stream::Book => self.lose_book(),
             },
-            Event::Backfill(_, fills) => self.flow.on_backfill(fills),
+            Event::Backfill(_, fills) => {
+                self.flow.on_backfill(fills);
+                // Une paire calme montre au moins ses dernières transactions.
+                if self.tape.is_empty() {
+                    let last = &fills[fills.len().saturating_sub(TAPE)..];
+                    self.tape.extend(last.iter().map(|f| f.trade.clone()));
+                    let ts = |f: &Fill| f.trade.meta.ts_received_ns;
+                    self.trade_ts_ns = last.last().map_or(0, ts);
+                }
+            }
             Event::Instruments(_) | Event::Connection(..) => {}
         }
         Ok(())

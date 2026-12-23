@@ -2,7 +2,8 @@ import type { DockviewApi, IDockviewPanel, SerializedDockview } from "dockview-r
 import { backend, type Loaded, type Workspace } from "./backend";
 import { errorText } from "./i18n";
 import { MODULES, type ModuleCode } from "./modules";
-import { parseParams, SYMBOLS, type MarketParams } from "./market/instruments";
+import { parseParams, type MarketParams } from "./market/instruments";
+import { shortOf } from "./pairs/registry";
 import { app, dictionary, dismiss, notify } from "./state";
 
 const SAVE_DELAY_MS = 200;
@@ -79,6 +80,20 @@ interface Placed {
 }
 /** Dispositions de départ. L'ordre compte : un panneau se place à côté d'un précédent. */
 export const TEMPLATES = {
+  markets: [
+    { code: "LISTE" },
+    { code: "ACTIFS", by: ["LISTE"] },
+    { code: "MONDE", by: ["LISTE"] },
+    { code: "SCAN", by: ["LISTE"] },
+    { code: "GRAPH", by: ["LISTE", "right"], params: { link: 1 } },
+    { code: "COMPARE", by: ["GRAPH"] },
+    { code: "INFO", by: ["GRAPH"] },
+    { code: "CARTE", by: ["LISTE", "below"] },
+    { code: "AMPLEUR", by: ["CARTE"] },
+    { code: "ROTATION", by: ["CARTE"] },
+    { code: "DOM", by: ["GRAPH", "below"], params: { link: 1 } },
+    { code: "CORR", by: ["DOM"] },
+  ],
   crypto: [
     { code: "GRAPH", params: { link: 1 } },
     { code: "GLOBE", by: ["GRAPH"] },
@@ -154,20 +169,25 @@ export const TEMPLATES = {
 export type Template = keyof typeof TEMPLATES;
 
 /** Pages offertes à côté de la première. */
-const OFFERED: readonly Template[] = ["flow", "options", "macro", "fx"];
+const OFFERED: readonly Template[] = ["markets", "flow", "options", "macro", "fx"];
+/** Celles des premières versions, qui notaient seulement que l'offre était faite. */
+const FIRST: readonly Template[] = ["flow", "options", "macro", "fx"];
 const OFFER = "pages";
-/** Les ajoute une seule fois : supprimées, elles ne reviennent pas. */
+/** Ajoute chacune une seule fois : supprimée, une page ne revient pas. */
 export async function offerPages({ workspaces }: Loaded): Promise<void> {
   try {
-    if (await backend.loadDocument(OFFER)) return;
+    const saved = await backend.loadDocument(OFFER);
+    const done: readonly unknown[] = Array.isArray(saved) ? saved : saved ? FIRST : [];
+    const wanted = OFFERED.filter((t) => !done.includes(t));
+    if (!wanted.length) return;
     const names = dictionary().menu.templates;
     const taken = new Set(workspaces.map((w) => w.name.toLowerCase()));
-    for (const template of OFFERED) {
+    for (const template of wanted) {
       if (taken.has(names[template].toLowerCase())) continue;
       const page = await backend.createWorkspace(names[template], { template });
       app.set((s) => ({ workspaces: [...s.workspaces, page] }));
     }
-    await backend.saveDocument(OFFER, true);
+    await backend.saveDocument(OFFER, [...new Set([...done, ...wanted])]);
   } catch {
     // Base en lecture seule, ou autre fenêtre plus rapide : la liste enregistrée fait foi.
     app.set({ workspaces: (await backend.load()).workspaces });
@@ -212,7 +232,7 @@ function titleOf(p: IDockviewPanel): string {
   const title = dictionary().title[code];
   if (!isMarket(code)) return title;
   const { symbol, interval } = parseParams(p.params);
-  return `${SYMBOLS[symbol][0]}${TIMED.includes(code) ? ` ${interval}` : ""} · ${title}`;
+  return `${shortOf(symbol)}${TIMED.includes(code) ? ` ${interval}` : ""} · ${title}`;
 }
 /** Panneaux dont la période fait partie du titre. */
 const TIMED: readonly ModuleCode[] = ["GRAPH", "FLOW", "CVD", "SIGFLUX"];
@@ -224,7 +244,10 @@ function isMarket(code: ModuleCode): boolean {
 export function updatePanel(id: string, change: Partial<MarketParams>): void {
   const panel = dock?.getPanel(id);
   if (!dock || !panel) return;
-  const next = parseParams({ ...parseParams(panel.params), ...change });
+  const before = parseParams(panel.params);
+  const next = parseParams({ ...before, ...change });
+  // Un regroupement en ticks n'a de sens que pour la paire où il a été choisi.
+  if (next.symbol !== before.symbol && change.group === undefined) next.group = 0;
   const others = dock.panels.filter(
     (p) => p !== panel && isMarket(codeOf(p)) && parseParams(p.params).link === next.link,
   );
@@ -236,11 +259,23 @@ export function updatePanel(id: string, change: Partial<MarketParams>): void {
   const targets: [IDockviewPanel, MarketParams][] = [[panel, next]];
   if (next.link > 0) {
     const { symbol, interval } = next;
-    for (const p of others) targets.push([p, { ...parseParams(p.params), symbol, interval }]);
+    for (const p of others) {
+      const own = parseParams(p.params);
+      const group = own.symbol === symbol ? own.group : 0;
+      targets.push([p, { ...own, symbol, interval, group }]);
+    }
   }
   for (const [p, params] of targets) p.api.updateParameters({ ...params });
   retitlePanels();
   scheduleSave();
+}
+
+/** Montre une paire dans tous les panneaux de marché d'un groupe ; sans effet s'il est vide. */
+export function showPair(symbol: string, link: number): void {
+  const member = dock?.panels.find(
+    (p) => link > 0 && isMarket(codeOf(p)) && parseParams(p.params).link === link,
+  );
+  if (member) updatePanel(member.id, { symbol });
 }
 
 /** Réglages d'un panneau sans instrument, enregistrés avec la disposition. */

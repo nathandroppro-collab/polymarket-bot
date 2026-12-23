@@ -2,11 +2,15 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { updatePanel } from "../dock";
 import { formatTime } from "../format";
 import { app, dictionary, useT } from "../state";
+import { SymbolPick } from "../pairs/SymbolPick";
+import { slashed } from "../pairs/registry";
 import type { Quality, ViewData } from "./frame";
-import { LINKS, SYMBOL_LIST, type MarketParams } from "./instruments";
-import { SOURCE_NAME, useStatus } from "./status";
+import { LINKS, type MarketParams } from "./instruments";
+import { SOURCE_NAME, sourceOf, useStatus } from "./status";
 
 const TAG_MS = 250;
+/** Paires que le moteur ouvre à la demande : voir `crates/engine/src/extra.rs`. */
+const MOST_OPENED = 8;
 
 export function Pick<T extends string | number>(props: {
   label: string;
@@ -67,7 +71,7 @@ function useView<V extends View>(
       tag.current.textContent =
         q === "none"
           ? ""
-          : `${t.quality[q]} · ${SOURCE_NAME} · ${formatTime(updatedMs, app.get().settings)}`;
+          : `${t.quality[q]} · ${sourceOf(latest.current.params.symbol)} · ${formatTime(updatedMs, app.get().settings)}`;
     };
     const v = latest.current.create(element, latest.current.params, onView);
     setView(v);
@@ -89,10 +93,21 @@ function useView<V extends View>(
   return { host, tag, view, quality };
 }
 
-function Missing() {
+function Missing({ symbol }: { symbol: string }) {
   const t = useT();
   const status = useStatus((s) => s.status);
-  if (status?.connection === "connecting" || status?.connection === "live")
+  const opened = status?.opened.find((o) => o.symbol === symbol);
+  const known = opened ?? status?.markets.some((m) => m.symbol === symbol);
+  if (opened?.connection === "interrupted")
+    return (
+      <div className="missing">
+        <strong>{t.market.unavailable(slashed(symbol))}</strong>
+        <span>{opened.reason}</span>
+      </div>
+    );
+  if (status?.connection === "live" && !known && status.opened.length >= MOST_OPENED)
+    return <div className="missing">{t.market.tooMany(MOST_OPENED)}</div>;
+  if (opened || status?.connection === "connecting" || status?.connection === "live")
     return <div className="missing">{t.market.connecting(SOURCE_NAME)}</div>;
   return (
     <div className="missing">
@@ -122,10 +137,9 @@ export function MarketPanel<V extends View>(props: {
   return (
     <div className="market">
       <div className="tools">
-        <Pick
+        <SymbolPick
           label={t.market.symbol}
           value={params.symbol}
-          options={SYMBOL_LIST.map((s) => [s, s] as const)}
           onChange={(symbol) => updatePanel(id, { symbol })}
         />
         {props.controls}
@@ -155,7 +169,7 @@ export function MarketPanel<V extends View>(props: {
           role="img"
           aria-label={`${props.label} ${params.symbol}`}
         >
-          {quality === "none" && <Missing />}
+          {quality === "none" && <Missing symbol={params.symbol} />}
         </div>
         {open && (
           <aside className="drawer" aria-label={t.flow.options}>

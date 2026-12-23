@@ -148,7 +148,11 @@ export abstract class GpuSurface extends Surface {
     { low, high }: { low: number; high: number },
     height: number,
   ): Generator<[number, number]> {
-    const step = niceStep(((high - low) / (height / 52)) * info.priceStep) / info.priceStep;
+    // Jamais deux graduations pour un même prix.
+    const step = Math.max(
+      1,
+      niceStep(((high - low) / (height / 52)) * info.priceStep) / info.priceStep,
+    );
     for (let p = Math.ceil(low / step) * step; p < high; p += step)
       yield [p, ((high - p) / (high - low)) * height];
   }

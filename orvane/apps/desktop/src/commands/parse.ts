@@ -1,4 +1,5 @@
-import { findSymbol, INTERVALS } from "../market/instruments";
+import { INTERVALS } from "../market/instruments";
+import { findSymbol } from "../pairs/registry";
 import { fold } from "./search";
 
 export interface CommandName {

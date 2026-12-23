@@ -2,40 +2,49 @@
 
 Terminal de marché de bureau, mono-utilisateur. Le cahier des charges est dans [SPEC.md](SPEC.md), l'état réel dans [PROGRESS.md](PROGRESS.md), la suite dans [ROADMAP.md](ROADMAP.md).
 
-La version actuelle montre l'interface complète. Les données réelles couvrent Bitcoin et Ether (marché au comptant de Binance et options de Deribit, en direct), et l'économie : taux, inflation, emploi, devises, positions, liquidité, dette et agenda (statistiques officielles). Les autres écrans attendent leur source et l'annoncent. Les données sont publiques et gratuites, sans clé ni compte. **Aucun ordre ne peut être passé.**
+La version actuelle montre l'interface complète. Les données réelles couvrent, en direct, toutes les paires au comptant de Binance (cryptomonnaies, or, et jetons de 128 actions et fonds) et les options de Deribit sur Bitcoin et Ether ; et l'économie : taux, inflation, emploi, devises, positions, liquidité, dette et agenda (statistiques officielles). Les autres écrans attendent leur source et l'annoncent. Les données sont publiques et gratuites, sans clé ni compte. **Aucun ordre ne peut être passé.**
 
 ## Utiliser
 
 Choisis une fonction dans le menu de gauche ou sur le globe, tape une commande n'importe où, ou ouvre la barre avec `Ctrl K`. Dans le menu, un carré plein signale une fonction utilisable, un carré vide une fonction qui attend sa source.
 
-| Commande                 | Effet                                                               |
-| ------------------------ | ------------------------------------------------------------------- |
-| `BTC GRAPH 5m`, `ETH 1h` | Graphique d'un symbole et d'une période (1m, 5m, 15m, 1h, 4h, 1d)   |
-| `BTC DOM`                | Carnet d'ordres                                                     |
-| `BTC TAPE`               | Transactions                                                        |
-| `BTC FLOW`, `HEAT`       | Footprint, heatmap de liquidité                                     |
-| `BTC PROFIL`, `CVD`      | Profil de volume, delta cumulé                                      |
-| `BTC SIGFLUX`            | Liste des signaux d'order flow                                      |
-| `OPTIONS`, `VOL`, `GEX`  | Chaîne d'options, volatilité implicite, exposition au gamma         |
-| `FLUX`                   | Transactions d'options, stratégies reconnues                        |
-| `GLOBE`                  | Pays, bourses ouvertes, onze données à afficher sur la carte        |
-| `PAYS Japon`             | Fiche d'un pays ; `INFLATION Japon` fait de même                    |
-| `BANQUES`, `PROBAS`      | Banques centrales, probabilités de leurs prochaines décisions       |
-| `TAUX`, `REELS`          | Courbe des taux américains depuis 1962, taux réels                  |
-| `MACRO Japon`            | Tous les indicateurs d'un pays, puis comparaison libre              |
-| `CAL`, `DISCOURS`        | Agenda économique, avis des parieurs, discours de la Fed            |
-| `EMPLOI`, `RECESSION`    | Emploi américain, signaux de récession et leur bilan depuis 1962    |
-| `FX`, `COT`              | Devises et leur force, positions des fonds sur 42 marchés           |
-| `LIQUIDITE`, `SAISON`    | Bilans des banques centrales, saisonnalité de 38 marchés            |
-| `PREVISIONS`             | Marchés prédictifs, en lecture seule                                |
-| `STRAT`, `OBLIG`, `VALO` | Calculs d'options, d'obligation et de valorisation                  |
-| `RISQUE`, `JOURNAL`      | Taille de position, journal de trading                              |
-| `SOURCES`                | État réel de la source : délai, coupures, pertes                    |
-| `DIAG`                   | Mesures du moteur et de l'affichage                                 |
-| `REGLAGES`               | Langue, thème, palette pour daltoniens, enregistrement et sa limite |
-| `AIDE`                   | Toutes les commandes et tous les raccourcis                         |
+| Commande                  | Effet                                                               |
+| ------------------------- | ------------------------------------------------------------------- |
+| `BTC GRAPH 5m`, `NVDA 1h` | Graphique d'une paire et d'une période (1m, 5m, 15m, 1h, 4h, 1d)    |
+| `LISTE`, `ACTIFS`         | Listes de surveillance, plus fortes variations                      |
+| `CARTE`, `MONDE`          | Carte du marché, vue d'ensemble : fonds, cryptos, or, devises, taux |
+| `SCAN`, `INFO`            | Recherche par règles, fiche complète d'une paire                    |
+| `COMPARE`, `CORR`         | Rendements comparés, corrélations ; `REGRESSION` pour le bêta       |
+| `AMPLEUR`, `ROTATION`     | Santé du marché, secteurs qui mènent                                |
+| `BTC DOM`                 | Carnet d'ordres                                                     |
+| `BTC TAPE`                | Transactions                                                        |
+| `BTC FLOW`, `HEAT`        | Footprint, heatmap de liquidité                                     |
+| `BTC PROFIL`, `CVD`       | Profil de volume, delta cumulé                                      |
+| `BTC SIGFLUX`             | Liste des signaux d'order flow                                      |
+| `OPTIONS`, `VOL`, `GEX`   | Chaîne d'options, volatilité implicite, exposition au gamma         |
+| `FLUX`                    | Transactions d'options, stratégies reconnues                        |
+| `GLOBE`                   | Pays, bourses ouvertes, onze données à afficher sur la carte        |
+| `PAYS Japon`              | Fiche d'un pays ; `INFLATION Japon` fait de même                    |
+| `BANQUES`, `PROBAS`       | Banques centrales, probabilités de leurs prochaines décisions       |
+| `TAUX`, `REELS`           | Courbe des taux américains depuis 1962, taux réels                  |
+| `MACRO Japon`             | Tous les indicateurs d'un pays, puis comparaison libre              |
+| `CAL`, `DISCOURS`         | Agenda économique, avis des parieurs, discours de la Fed            |
+| `EMPLOI`, `RECESSION`     | Emploi américain, signaux de récession et leur bilan depuis 1962    |
+| `FX`, `COT`               | Devises et leur force, positions des fonds sur 42 marchés           |
+| `LIQUIDITE`, `SAISON`     | Bilans des banques centrales, saisonnalité de 38 marchés            |
+| `PREVISIONS`              | Marchés prédictifs, en lecture seule                                |
+| `STRAT`, `OBLIG`, `VALO`  | Calculs d'options, d'obligation et de valorisation                  |
+| `RISQUE`, `JOURNAL`       | Taille de position, journal de trading                              |
+| `SOURCES`                 | État réel de la source : délai, coupures, pertes                    |
+| `DIAG`                    | Mesures du moteur et de l'affichage                                 |
+| `REGLAGES`                | Langue, thème, palette pour daltoniens, enregistrement et sa limite |
+| `AIDE`                    | Toutes les commandes et tous les raccourcis                         |
 
-La barre du haut propose cinq pages : Principal, Order flow, Options, Économie et Devises. Chacune se modifie ou se supprime ; `ESPACES` en crée d'autres, vides ou à partir d'un modèle.
+La barre du haut propose six pages : Principal, Marchés, Order flow, Options, Économie et Devises. Chacune se modifie ou se supprime ; `ESPACES` en crée d'autres, vides ou à partir d'un modèle.
+
+Dans un panneau de marché, le nom de la paire ouvre la recherche : un code ou un nom suffit (`SOL`, `or`, `NVIDIA`). Dans `LISTE`, `ACTIFS`, `CARTE` et `SCAN`, un clic montre la paire dans les panneaux du groupe choisi. Bitcoin et Ether sont enregistrés en continu ; la heatmap d'une autre paire commence quand son panneau s'ouvre.
+
+Les actions sont des jetons de Binance (« bStocks ») : ils suivent leur titre jour et nuit, mais leurs volumes et leur carnet sont ceux du jeton.
 
 Les panneaux d'un même groupe de couleur changent de symbole ensemble. L'interface annonce toujours la qualité de la donnée, sa source et son heure ; sans connexion, elle affiche « Source non connectée » ou `INTERROMPU`.
 

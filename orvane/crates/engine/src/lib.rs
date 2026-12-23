@@ -3,6 +3,7 @@
 //! L'interface demande une image d'état quand elle est prête à dessiner. Les
 //! calculs voient donc tous les événements, et l'affichage n'en accumule aucun.
 
+mod extra;
 mod frame;
 mod market;
 mod marks;
@@ -19,11 +20,13 @@ use std::time::Duration;
 use crossbeam_channel::{Receiver, RecvTimeoutError, bounded};
 pub use orvane_connectors::deribit::{Answer, Query};
 pub use orvane_connectors::official::{Page, Query as StatisticsQuery};
-use orvane_connectors::{binance, deribit::Deribit, official::Official};
+pub use orvane_connectors::quotes::Board;
+use orvane_connectors::{binance, deribit::Deribit, official::Official, quotes::Quotes};
 use orvane_core::{ConnectionState, Event, Instrument, InstrumentId, Source, Stream, now_ns};
 use serde::Serialize;
 use tokio::sync::mpsc;
 
+use extra::Extras;
 pub use frame::View;
 use market::{Market, NeedsBook};
 use recording::{Order, Writer};
@@ -37,6 +40,9 @@ const LOSSES: usize = 100;
 const RATE_SECONDS: usize = 10;
 const SECOND: i64 = 1_000_000_000;
 const SILENCE: i64 = 5 * SECOND;
+/// Une paire peu échangée n'envoie rien pendant des minutes ; la bourse, elle, donne signe de
+/// vie toutes les 20 s.
+const CALM_SILENCE: i64 = 45 * SECOND;
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -58,6 +64,16 @@ pub struct MarketStatus {
     book_synced: bool,
     book_sequence: f64,
     book_levels: usize,
+    /// Écrit sur le disque ; les paires ouvertes à la demande ne le sont pas.
+    recorded: bool,
+}
+
+/// Liaison d'une paire ouverte à la demande.
+#[derive(Debug, Serialize)]
+pub struct Opened {
+    symbol: String,
+    connection: &'static str,
+    reason: Option<String>,
 }
 
 #[derive(Debug, Serialize)]
@@ -79,6 +95,7 @@ pub struct Status {
     lost_book_updates: f64,
     losses: Vec<Loss>,
     markets: Vec<MarketStatus>,
+    opened: Vec<Opened>,
     queue: usize,
     queue_max: usize,
     queue_capacity: usize,
@@ -95,6 +112,8 @@ impl Status {
 
 /// Tout ce que l'interface peut lire.
 struct State {
+    /// Durée sans message au bout de laquelle la liaison n'est plus présumée vivante.
+    silence: i64,
     connection: ConnectionState,
     since_ns: i64,
     markets: Vec<Market>,
@@ -113,8 +132,9 @@ struct State {
 }
 
 impl State {
-    fn new() -> Self {
+    fn new(silence: i64) -> Self {
         Self {
+            silence,
             connection: ConnectionState::Connecting,
             since_ns: now_ns(),
             markets: Vec::new(),
@@ -195,6 +215,9 @@ impl State {
             // Pendant une nouvelle tentative, la cause de la coupure reste affichée.
             self.connection = state.clone();
         }
+        if *state == ConnectionState::Live {
+            self.last_message_ns = now_ns();
+        }
     }
 
     fn on_loss(&mut self, g: &orvane_core::Gap) {
@@ -222,20 +245,26 @@ impl State {
         });
     }
 
-    fn frame(&mut self, views: &[View]) -> Vec<f64> {
-        let oldest = self.oldest_unseen_ns.take().map_or(0.0, frame::ms);
-        let mut out = vec![frame::ms(now_ns()), oldest];
-        // Sans message depuis 5 s, la liaison n'est plus présumée vivante.
-        let silent = now_ns() - self.last_message_ns > SILENCE;
-        let live = self.connection == ConnectionState::Live && !silent;
-        for view in views {
-            let market = self
-                .markets
-                .iter()
-                .find(|m| m.instrument.symbol == view.symbol());
-            frame::encode(&mut out, market, live, view);
+    /// Ajoute une vue. `oldest` garde la réception du plus ancien événement jamais montré.
+    fn show(&mut self, out: &mut Vec<f64>, view: &View, oldest: &mut Option<i64>) {
+        if let Some(unseen) = self.oldest_unseen_ns.take() {
+            *oldest = Some(oldest.map_or(unseen, |o| o.min(unseen)));
         }
-        out
+        let silent = now_ns() - self.last_message_ns > self.silence;
+        let live = self.connection == ConnectionState::Live && !silent;
+        let market = self
+            .markets
+            .iter()
+            .find(|m| m.instrument.symbol == view.symbol());
+        frame::encode(out, market, live, view);
+    }
+
+    fn connection(&self) -> (&'static str, Option<String>) {
+        match &self.connection {
+            ConnectionState::Connecting => ("connecting", None),
+            ConnectionState::Live => ("live", None),
+            ConnectionState::Interrupted { reason } => ("interrupted", Some(reason.clone())),
+        }
     }
 }
 
@@ -252,6 +281,8 @@ pub struct Engine {
     threads: Mutex<Vec<JoinHandle<()>>>,
     options: Deribit,
     official: Official,
+    quotes: Quotes,
+    extras: Extras,
 }
 
 impl Engine {
@@ -273,7 +304,11 @@ impl Engine {
                 }
             },
         )?;
-        Self::run(events, resync, root, config)
+        let engine = Self::run(events, resync, root, config)?;
+        Ok(Self {
+            extras: Extras::new(true),
+            ..engine
+        })
     }
 
     /// Même moteur, alimenté par n'importe quelle suite d'événements.
@@ -283,7 +318,7 @@ impl Engine {
         root: PathBuf,
         config: Recording,
     ) -> std::io::Result<Self> {
-        let state = Arc::new(Mutex::new(State::new()));
+        let state = Arc::new(Mutex::new(State::new(SILENCE)));
         let stop = Arc::new(AtomicBool::new(false));
         // À côté du marché enregistré, dont la taille est limitée.
         let official = Official::new(root.with_file_name("officiel"));
@@ -309,6 +344,8 @@ impl Engine {
             threads: Mutex::new(vec![calculation, writer]),
             options: Deribit::default(),
             official,
+            quotes: Quotes::default(),
+            extras: Extras::default(),
         })
     }
 
@@ -326,10 +363,32 @@ impl Engine {
         self.official.ask(query, known).await
     }
 
-    /// Voir [`frame`] pour le format.
+    /// Cours de toutes les paires changés depuis `after` ; 0 : tous. Le flux s'ouvre à la
+    /// première demande et se ferme quand plus aucun écran ne le lit.
+    pub async fn quotes(&self, after: u64) -> Board {
+        self.quotes.ask(after)
+    }
+
+    /// Voir [`frame`] pour le format. Une paire inconnue est ouverte à cette occasion.
     pub fn frame(&self, views: &[View]) -> Vec<u8> {
-        let numbers = lock(&self.state).frame(views);
-        numbers.iter().flat_map(|n| n.to_le_bytes()).collect()
+        let mut out = vec![frame::ms(now_ns()), 0.0];
+        let mut oldest = None;
+        for view in views {
+            let symbol = view.symbol();
+            let is_main = SYMBOLS.contains(&symbol) || {
+                let main = lock(&self.state);
+                main.markets.iter().any(|m| m.instrument.symbol == symbol)
+            };
+            if is_main {
+                lock(&self.state).show(&mut out, view, &mut oldest);
+            } else if let Some(extra) = self.extras.get(symbol) {
+                lock(&extra).show(&mut out, view, &mut oldest);
+            } else {
+                frame::encode(&mut out, None, false, view);
+            }
+        }
+        out[1] = oldest.map_or(0.0, frame::ms);
+        out.iter().flat_map(|n| n.to_le_bytes()).collect()
     }
 
     pub fn status(&self) -> Status {
@@ -341,11 +400,18 @@ impl Engine {
             let rank = (delays.len() * p).div_ceil(100).max(1);
             delays.get(rank - 1).map(|d| frame::ms(*d))
         };
-        let (connection, reason) = match &s.connection {
-            ConnectionState::Connecting => ("connecting", None),
-            ConnectionState::Live => ("live", None),
-            ConnectionState::Interrupted { reason } => ("interrupted", Some(reason.clone())),
-        };
+        let (connection, reason) = s.connection();
+        let mut markets: Vec<_> = s.markets.iter().map(|m| market_status(m, true)).collect();
+        let mut opened = Vec::new();
+        self.extras.each(|symbol, s| {
+            markets.extend(s.markets.iter().map(|m| market_status(m, false)));
+            let (connection, reason) = s.connection();
+            opened.push(Opened {
+                symbol: symbol.to_owned(),
+                connection,
+                reason,
+            });
+        });
         // Seules les secondes entières écoulées comptent.
         let now = now_ns() / SECOND;
         let window = now - RATE_SECONDS as i64;
@@ -364,7 +430,8 @@ impl Engine {
             lost_trades: s.lost_trades as f64,
             lost_book_updates: s.lost_book_updates as f64,
             losses: s.losses.iter().rev().cloned().collect(),
-            markets: s.markets.iter().map(market_status).collect(),
+            markets,
+            opened,
             queue: self.events.len(),
             queue_max: s.queue_max,
             queue_capacity: QUEUE,
@@ -376,6 +443,7 @@ impl Engine {
 
     /// Termine les calculs et écrit sur le disque ce qui est encore en mémoire.
     pub fn stop(&self) {
+        self.extras.stop();
         self.stop.store(true, Ordering::Relaxed);
         let threads = std::mem::take(&mut *lock(&self.threads));
         for t in threads {
@@ -384,7 +452,7 @@ impl Engine {
     }
 }
 
-fn market_status(m: &Market) -> MarketStatus {
+fn market_status(m: &Market, recorded: bool) -> MarketStatus {
     let Instrument {
         symbol, price, qty, ..
     } = &m.instrument;
@@ -400,6 +468,7 @@ fn market_status(m: &Market) -> MarketStatus {
             .book
             .as_ref()
             .map_or(0, |b| b.bids().count() + b.asks().count()),
+        recorded,
     }
 }
 
@@ -493,6 +562,18 @@ mod tests {
 
     const ID: InstrumentId = InstrumentId(0);
 
+    impl State {
+        fn frame(&mut self, views: &[View]) -> Vec<f64> {
+            let mut out = vec![0.0, 0.0];
+            let mut oldest = None;
+            for view in views {
+                self.show(&mut out, view, &mut oldest);
+            }
+            out[1] = oldest.map_or(0.0, frame::ms);
+            out
+        }
+    }
+
     fn meta(sequence: u64, ts: i64) -> Meta {
         Meta {
             instrument: ID,
@@ -547,7 +628,7 @@ mod tests {
         }
     }
     fn state(events: &[Event]) -> State {
-        let mut s = State::new();
+        let mut s = State::new(SILENCE);
         for e in events {
             assert_eq!(s.on_event(e), None);
             s.last_message_ns = now_ns();
@@ -629,7 +710,7 @@ mod tests {
 
     #[test]
     fn an_unknown_market_has_no_data() {
-        let mut s = State::new();
+        let mut s = State::new(SILENCE);
         assert_eq!(s.frame(&[dom(3, 1, None)])[2..], [3.0, 0.0, 0.0]);
     }
 

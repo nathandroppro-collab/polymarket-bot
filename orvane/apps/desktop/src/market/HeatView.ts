@@ -402,7 +402,9 @@ export class HeatView extends GpuSurface {
     });
     const middle = (f.bid + f.ask) / 2;
     if (!Number.isNaN(middle)) {
-      if (this.ticks === 0) this.ticks = (middle * 0.004) / Math.max(100, this.height);
+      // Une paire dont le pas de cotation est gros s'ouvre sur assez de lignes pour se lire.
+      if (this.ticks === 0)
+        this.ticks = Math.max(middle * 0.004, this.bin * 48) / Math.max(100, this.height);
       // Le prix est recentré quand il approche d'un bord, sauf si l'utilisateur l'a placé.
       const reach = this.ticks * this.height * 0.3;
       if (this.center === null) this.center = middle;

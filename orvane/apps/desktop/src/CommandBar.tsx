@@ -5,7 +5,8 @@ import { focusActivePanel } from "./dock";
 import type { Dictionary } from "./i18n";
 import { COUNTRIES } from "./globe/countries";
 import { areaName } from "./macro/areas";
-import { findSymbol, parseMarketArgs } from "./market/instruments";
+import { parseMarketArgs } from "./market/instruments";
+import { findSymbol } from "./pairs/registry";
 import { app, useApp, useT } from "./state";
 
 interface Suggestion {

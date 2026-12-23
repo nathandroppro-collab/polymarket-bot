@@ -36,6 +36,10 @@ function cell(kind: Kind, r: Random, i: number): Cell {
     case "change":
     case "percent":
       return kind.around * signed(r) * 1.6;
+    case "price":
+      return [100 * (1 + signed(r) * 0.1), 2, 0, 0];
+    case "amount":
+      return 10 ** (6 + 4 * r());
     case "part":
       return r();
     case "spark":

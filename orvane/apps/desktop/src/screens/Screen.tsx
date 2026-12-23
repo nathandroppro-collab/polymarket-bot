@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { backend } from "../backend";
 import { formatNumber, formatTime } from "../format";
+import { compact } from "../pairs/format";
 import { useApp, useT } from "../state";
-import { Matrix, Plot, Scatter, Spark, Surface, Tree, type CellPick } from "./charts";
+import { Matrix, Plot, Scatter, Spark, Surface, Tree, type CellPick, type KeyPick } from "./charts";
 import {
   tr,
   type Block,
@@ -30,6 +31,15 @@ const isNumber = (k: Kind) => !["text", "part", "spark"].includes(k.type);
 function Value({ kind, cell }: { kind: Kind; cell: Cell | undefined }) {
   const settings = useApp((s) => s.settings);
   if (cell === null || cell === undefined) return <span className="dim">–</span>;
+  if (kind.type === "price" && Array.isArray(cell)) {
+    const [value = 0, digits = 2, way = 0, turn = 0] = cell;
+    // Une clé neuve à chaque changement : l'éclat se rejoue.
+    return (
+      <span key={turn} className={way ? `tick ${way > 0 ? "rise" : "fall"}` : undefined}>
+        {formatNumber(value, settings, digits)}
+      </span>
+    );
+  }
   if (Array.isArray(cell)) return <Spark values={cell} />;
   if (typeof cell === "string") return tr(cell, settings.language);
   switch (kind.type) {
@@ -48,6 +58,8 @@ function Value({ kind, cell }: { kind: Kind; cell: Cell | undefined }) {
     }
     case "rate":
       return `${formatNumber(cell, settings, kind.digits)} %`;
+    case "amount":
+      return compact(cell, settings);
     case "part":
       return (
         <span className="part">
@@ -100,9 +112,11 @@ function Table(props: { block: TableBlock; rows: Cell[][] | null; pick?: RowPick
         )
       : all;
     if (!order) return kept;
+    const isPrice = columns[order.column]?.kind.type === "price";
     const key = (r: Cell[]) => {
       const c = r[order.column];
-      return Array.isArray(c) ? c.at(-1)! / c[0]! : (c ?? null);
+      if (Array.isArray(c)) return isPrice ? c[0]! : c.at(-1)! / c[0]!;
+      return c ?? null;
     };
     const sign = order.down ? -1 : 1;
     return [...kept].sort((a, b) => {
@@ -212,6 +226,8 @@ export function Content(props: {
   data: BlockData | null;
   pick?: RowPick | undefined;
   cell?: CellPick | undefined;
+  /** Choix dans une carte ou un nuage. */
+  choose?: KeyPick | undefined;
 }) {
   const { block, data } = props;
   const language = useApp((s) => s.settings.language);
@@ -231,9 +247,13 @@ export function Content(props: {
         />
       );
     case "tree":
-      return <Tree block={block} items={data?.type === "tree" ? data.items : null} />;
+      return (
+        <Tree block={block} items={data?.type === "tree" ? data.items : null} pick={props.choose} />
+      );
     case "scatter":
-      return <Scatter block={block} points={data?.type === "scatter" ? data.points : null} />;
+      return (
+        <Scatter block={block} data={data?.type === "scatter" ? data : null} pick={props.choose} />
+      );
     case "news":
       return <News items={data?.type === "news" ? data.items : null} />;
     case "surface":
@@ -297,6 +317,7 @@ export function Put(props: {
   fixed?: boolean;
   pick?: RowPick;
   cell?: CellPick;
+  choose?: KeyPick;
 }) {
   return (
     <Section
@@ -304,7 +325,13 @@ export function Put(props: {
       width={props.width ?? 1}
       {...(props.fixed && { fixed: true })}
     >
-      <Content block={props.block} data={props.data} pick={props.pick} cell={props.cell} />
+      <Content
+        block={props.block}
+        data={props.data}
+        pick={props.pick}
+        cell={props.cell}
+        choose={props.choose}
+      />
     </Section>
   );
 }

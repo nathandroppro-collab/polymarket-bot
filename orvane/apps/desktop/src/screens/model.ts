@@ -13,6 +13,10 @@ export type Kind =
   | { type: "percent"; digits: number; around: number }
   /** Niveau en %, sans signe ni couleur. */
   | { type: "rate"; digits: number; around: number }
+  /** Cours en direct : `[cours, décimales, sens du dernier changement, rang de ce changement]`. */
+  | { type: "price" }
+  /** Montant en trois ou quatre chiffres : 1,43 Md. */
+  | { type: "amount" }
   | { type: "part" }
   | { type: "spark" }
   | { type: "date" }
@@ -72,6 +76,8 @@ export interface TreeBlock {
   type: "tree";
   title: Text;
   groups: Text[];
+  /** Variation à partir de laquelle la teinte est pleine, en %. */
+  full?: number;
 }
 export interface FactsBlock {
   type: "facts";
@@ -116,15 +122,36 @@ export type BlockData =
       marks?: [number, Text][];
     }
   | { type: "matrix"; values: (number | null)[][] }
-  | { type: "tree"; items: { label: string; group: number; size: number; value: number }[] }
+  | { type: "tree"; items: Leaf[] }
   | { type: "facts"; values: Cell[] }
   | { type: "news"; items: NewsItem[] }
   | { type: "surface"; values: (number | null)[][] }
-  | { type: "scatter"; points: ScatterPoint[] };
+  | {
+      type: "scatter";
+      points: ScatterPoint[];
+      /** Droite : ordonnée à l'origine et pente. */
+      line?: readonly [number, number];
+      /** Deux axes qui séparent le nuage en quatre. */
+      cross?: readonly [number, number];
+    };
 export interface ScatterPoint {
   label: string;
   x: number;
   y: number;
+  /** Rang d'une couleur de série. */
+  tone?: number;
+  /** Positions précédentes, de la plus ancienne à la plus récente. */
+  trail?: readonly (readonly [number, number])[];
+}
+export interface Leaf {
+  label: string;
+  group: number;
+  size: number;
+  /** Variation, en %. */
+  value: number;
+  /** Donnée à celui qui clique. */
+  key?: string;
+  hint?: string;
 }
 
 export interface Tab {
@@ -143,7 +170,10 @@ export interface Screen {
   tabs: Tab[];
 }
 
-/** « Libellé:genre@ordre de grandeur » : n2@100, c2, p1, r1, part, spark, date, time, t@a,b, ou cut@12. */
+/**
+ * « Libellé:genre@ordre de grandeur » : n2@100, c2, p1, r1, price, amount, part, spark, date,
+ * time, t@a,b, ou cut@12.
+ */
 export function column(spec: string): Column {
   const cut = spec.lastIndexOf(":");
   const label = cut < 0 ? spec : spec.slice(0, cut);
@@ -159,6 +189,8 @@ export function column(spec: string): Column {
       return { label, kind: { type: "percent", digits, around: Number(hint) || 2 } };
     case "r":
       return { label, kind: { type: "rate", digits, around: Number(hint) || 2 } };
+    case "price":
+    case "amount":
     case "part":
     case "spark":
     case "date":
@@ -235,10 +267,11 @@ export const scatter = (
   };
 };
 export const news = (title: Text): NewsBlock => ({ type: "news", title });
-export const tree = (title: Text, groups: string): TreeBlock => ({
+export const tree = (title: Text, groups: string, full?: number): TreeBlock => ({
   type: "tree",
   title,
   groups: list(groups),
+  ...(full && { full }),
 });
 export const surface = (title: Text, rows: string, cols: string): SurfaceBlock => ({
   type: "surface",

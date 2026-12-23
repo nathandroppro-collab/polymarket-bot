@@ -70,6 +70,7 @@ fn main() {
             commands::market_status,
             commands::options,
             commands::statistics,
+            commands::quotes,
             commands::diagnostics,
             commands::uptime_ms,
             commands::channel_benchmark,

@@ -40,6 +40,11 @@ impl BookSync {
         }
     }
 
+    /// Aucune mise à jour n'est encore arrivée : rien n'a demandé d'instantané.
+    pub fn is_idle(&self) -> bool {
+        matches!(&self.phase, Phase::Waiting { pending } if pending.is_empty())
+    }
+
     /// Le carnet n'est plus sûr : la prochaine mise à jour demandera un instantané.
     pub fn restart(&mut self) {
         *self = Self::new();

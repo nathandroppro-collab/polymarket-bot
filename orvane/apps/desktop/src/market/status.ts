@@ -1,7 +1,11 @@
 import { create } from "zustand";
 import { backend } from "../backend";
+import { isShare } from "../pairs/registry";
 
 export const SOURCE_NAME = backend.testData ? "TEST" : "Binance Spot";
+/** Un jeton d'action suit son titre sans être coté en Bourse : l'étiquette le dit. */
+export const sourceOf = (symbol: string) =>
+  isShare(symbol) ? `${SOURCE_NAME}, bStock` : SOURCE_NAME;
 
 export interface MarketStatus {
   source: string;
@@ -18,6 +22,12 @@ export interface MarketStatus {
   lostBookUpdates: number;
   losses: { atMs: number; symbol: string; stream: "trades" | "book"; missing: number }[];
   markets: InstrumentStatus[];
+  /** Liaisons des paires ouvertes à la demande. */
+  opened: {
+    symbol: string;
+    connection: "connecting" | "live" | "interrupted";
+    reason: string | null;
+  }[];
   queue: number;
   queueMax: number;
   queueCapacity: number;
@@ -42,6 +52,8 @@ export interface InstrumentStatus {
   bookSynced: boolean;
   bookSequence: number;
   bookLevels: number;
+  /** Écrit sur le disque ; une paire ouverte à la demande ne l'est pas. */
+  recorded: boolean;
 }
 
 /** `null` : aucun moteur, donc aucune source (navigateur). */
@@ -59,7 +71,9 @@ export function watchStatus(): () => void {
     if (stopped) return;
     if (status || useStatus.getState().status) useStatus.setState({ status });
     // Rapide jusqu'à l'arrivée des instruments, dont dépend l'écriture des prix.
-    timer = setTimeout(() => void read(), status?.markets.length ? 1000 : 200);
+    const known = new Set(status?.markets.map((m) => m.symbol));
+    const waits = !known.size || status?.opened.some((o) => !known.has(o.symbol));
+    timer = setTimeout(() => void read(), waits ? 200 : 1000);
   };
   void read();
   return () => {

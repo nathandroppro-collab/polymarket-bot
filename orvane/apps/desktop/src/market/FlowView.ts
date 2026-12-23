@@ -1,3 +1,4 @@
+import { compact } from "../pairs/format";
 import { formatNumber, formatQuantity, formatTime } from "../format";
 import { app, dictionary } from "../state";
 import { BarSurface } from "./BarSurface";
@@ -596,9 +597,10 @@ export class FlowView extends BarSurface {
   }
 }
 
-/** Écriture courte d'une quantité : trois chiffres utiles, puis k et M. */
-export function short(value: number, s: Parameters<typeof formatNumber>[1]): string {
+/** Écriture courte d'une quantité : trois chiffres utiles, puis k, M et milliards. */
+export function short(value: number, s: Parameters<typeof compact>[1]): string {
   const size = Math.abs(value);
+  if (size >= 1e9) return compact(value, s);
   if (size >= 1e6) return `${formatNumber(value / 1e6, s, 1)}M`;
   if (size >= 10_000) return `${formatNumber(value / 1000, s, 0)}k`;
   if (size >= 1000) return `${formatNumber(value / 1000, s, 1)}k`;

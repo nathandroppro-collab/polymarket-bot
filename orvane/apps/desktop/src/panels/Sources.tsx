@@ -259,7 +259,10 @@ function Open() {
     [s.lost, s.lostValue(n(status.lostTrades), n(status.lostBookUpdates))],
     ...status.markets.map((m): [string, ReactNode] => [
       m.symbol,
-      m.bookSynced ? s.synced(n(m.bookLevels)) : s.waiting,
+      [
+        m.bookSynced ? s.synced(n(m.bookLevels)) : s.waiting,
+        ...(m.recorded ? [] : [s.unrecorded]),
+      ].join(", "),
     ]),
     [s.gives, s.givesValue],
     [s.cost, s.free0],

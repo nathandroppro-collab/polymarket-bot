@@ -8,6 +8,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use super::Error;
+use super::coins::{Coins, Pair, Track};
 
 /// Une série datée. `days` compte les jours depuis 1970 et désigne la fin de la période :
 /// le 31 octobre pour un mois d'octobre. Une valeur absente n'a pas de ligne.
@@ -35,6 +36,9 @@ pub enum Content {
     Questions(Vec<Question>),
     Agenda(Agenda),
     News(Vec<News>),
+    Pairs(Vec<Pair>),
+    Tracks(Vec<Track>),
+    Coins(Coins),
 }
 
 /// Une adjudication du Trésor américain. Parts en fraction de ce que les offres

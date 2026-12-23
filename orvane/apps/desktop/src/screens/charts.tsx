@@ -5,6 +5,8 @@ import { create } from "zustand";
 import { useApp } from "../state";
 import {
   tr,
+  type BlockData,
+  type Leaf,
   type MatrixBlock,
   type PlotBlock,
   type ScatterBlock,
@@ -215,20 +217,38 @@ export function Plot({
 }
 
 /** Deux mesures, un repère par point ; le plus proche du curseur donne ses valeurs. */
-export function Scatter({ block, points }: { block: ScatterBlock; points: ScatterPoint[] | null }) {
+/** Choix d'un élément nommé : une case de la carte, un point du nuage. */
+export interface KeyPick {
+  on: (key: string) => void;
+  is: (key: string) => boolean;
+}
+
+export function Scatter({
+  block,
+  data,
+  pick,
+}: {
+  block: ScatterBlock;
+  data: Extract<BlockData, { type: "scatter" }> | null;
+  pick?: KeyPick | undefined;
+}) {
   const { ref, width, height } = useSize<HTMLDivElement>();
   const settings = useApp((s) => s.settings);
   const { language } = settings;
   const [at, setAt] = useState<number | null>(null);
-  const list = points ?? [];
+  const points = data?.points ?? null;
+  const list: readonly ScatterPoint[] = points ?? [];
+  const { line, cross } = data ?? {};
   const bounds = (values: number[]): [number, number] => {
     if (!values.length) return [0, 1];
     const [low, high] = [Math.min(...values), Math.max(...values)];
     const margin = (high - low || 1) * 0.08;
     return [low - margin, high + margin];
   };
-  const [x0, x1] = bounds(list.map((p) => p.x));
-  const [y0, y1] = bounds(list.map((p) => p.y));
+  const all = [...list.map((p) => [p.x, p.y] as const), ...list.flatMap((p) => p.trail ?? [])];
+  if (cross && all.length) all.push(cross);
+  const [x0, x1] = bounds(all.map((p) => p[0]));
+  const [y0, y1] = bounds(all.map((p) => p[1]));
   const [w, h] = [Math.max(1, width - LEFT - RIGHT), Math.max(1, height - 24 - 36)];
   const px = (v: number) => LEFT + ((v - x0) / (x1 - x0)) * w;
   const py = (v: number) => 24 + h - ((v - y0) / (y1 - y0)) * h;
@@ -271,6 +291,8 @@ export function Scatter({ block, points }: { block: ScatterBlock; points: Scatte
         setAt(far.length ? far.indexOf(Math.min(...far)) : null);
       }}
       onPointerLeave={() => setAt(null)}
+      onClick={() => near && pick?.on(near.label)}
+      style={pick && { cursor: "pointer" }}
     >
       {width > 0 && (
         <svg width={width} height={height} role="img" aria-label={tr(block.title, language)}>
@@ -306,13 +328,40 @@ export function Scatter({ block, points }: { block: ScatterBlock; points: Scatte
               <line x1={LEFT} x2={LEFT + w} y1={py(near.y)} y2={py(near.y)} className="zero" />
             </>
           )}
+          {cross && (
+            <>
+              <line x1={px(cross[0])} x2={px(cross[0])} y1={24} y2={24 + h} className="zero" />
+              <line x1={LEFT} x2={LEFT + w} y1={py(cross[1])} y2={py(cross[1])} className="zero" />
+            </>
+          )}
+          {line && (
+            <path
+              d={cut(line, [x0, x1], [y0, y1])
+                .map(([x, y], i) => `${i ? "L" : "M"}${px(x)},${py(y)}`)
+                .join("")}
+              className="fit"
+            />
+          )}
+          {list.map(
+            (p, i) =>
+              p.trail && (
+                <path
+                  key={`${p.label} trace`}
+                  d={[...p.trail, [p.x, p.y] as const]
+                    .map(([x, y], k) => `${k ? "L" : "M"}${px(x)},${py(y)}`)
+                    .join("")}
+                  className="trail"
+                  data-on={i === at || (pick?.is(p.label) ?? false)}
+                />
+              ),
+          )}
           {list.map((p, i) => (
             <g key={i}>
               <circle
                 cx={px(p.x)}
                 cy={py(p.y)}
-                r={i === at ? 6 : 4}
-                fill={SERIES[0]}
+                r={i === at || pick?.is(p.label) ? 6 : 4}
+                fill={SERIES[p.tone ?? 0]}
                 stroke="var(--panel)"
                 strokeWidth="1"
               />
@@ -428,12 +477,28 @@ export function Matrix(props: {
   );
 }
 
+/** Morceau d'une droite qui tient dans le cadre. */
+function cut(
+  [start, slope]: readonly [number, number],
+  [x0, x1]: readonly [number, number],
+  [y0, y1]: readonly [number, number],
+): [number, number][] {
+  let [a, b] = [x0, x1];
+  if (slope !== 0) {
+    const ends = [(y0 - start) / slope, (y1 - start) / slope].sort((p, q) => p - q);
+    [a, b] = [Math.max(a, ends[0]!), Math.min(b, ends[1]!)];
+  } else if (start < y0 || start > y1) return [];
+  return a < b ? [a, b].map((x): [number, number] => [x, start + slope * x]) : [];
+}
+
 export function Tree({
   block,
   items,
+  pick,
 }: {
   block: TreeBlock;
-  items: { label: string; group: number; size: number; value: number }[] | null;
+  items: Leaf[] | null;
+  pick?: KeyPick | undefined;
 }) {
   const { ref, width, height } = useSize<HTMLDivElement>();
   const settings = useApp((s) => s.settings);
@@ -454,23 +519,38 @@ export function Tree({
           <b>{g.name}</b>
           {squarify(g.items, { x: 0, y: 18, w: w - 1, h: h - 19 }).map(({ item, ...b }) => (
             <span
-              key={item.label}
+              key={item.key ?? item.label}
               className="leaf"
-              title={`${item.label} ${formatNumber(item.value, settings, 2)} %`}
+              title={
+                item.hint ??
+                `${tr(item.label, settings.language)} ${formatNumber(item.value, settings, 2)} %`
+              }
+              {...(pick &&
+                item.key && {
+                  role: "button",
+                  "aria-pressed": pick.is(item.key),
+                  onClick: () => pick.on(item.key!),
+                })}
               style={{
                 left: b.x,
                 top: b.y,
                 width: b.w - 1,
                 height: b.h - 1,
-                background: tint(item.value >= 0 ? "buy" : "sell", 0.12 + Math.abs(item.value) / 5),
+                background: tint(
+                  item.value >= 0 ? "buy" : "sell",
+                  0.12 + (Math.abs(item.value) / (block.full ?? 5)) * 0.7,
+                ),
               }}
             >
-              {b.w > 52 && b.h > 34 && (
+              {b.w > 40 && b.h > 30 ? (
                 <>
-                  {item.label}
+                  <b>{tr(item.label, settings.language)}</b>
                   <br />
-                  {formatNumber(item.value, settings, 2)} %
+                  {item.value > 0 && "+"}
+                  {formatNumber(item.value, settings, 1)} %
                 </>
+              ) : (
+                b.w > 26 && b.h > 14 && tr(item.label, settings.language)
               )}
             </span>
           ))}

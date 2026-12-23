@@ -7,6 +7,14 @@ const command = async (page: Page, line: string) => {
   await page.locator(".command input").fill(line);
   await page.keyboard.press("Enter");
 };
+/** Choisit une paire dans la recherche d'un panneau. */
+const choose = async (page: Page, code: string, pair: string) => {
+  await panel(page, code).getByLabel("Symbole").click();
+  const finder = page.getByRole("dialog", { name: "Choisir une paire" });
+  await finder.getByLabel("Chercher une paire").fill(pair);
+  await expect(finder.getByRole("option").first()).toContainText(pair);
+  await page.keyboard.press("Enter");
+};
 /** Nombre de couleurs différentes dans un canevas 2D : 1 s'il est vide. */
 const colors = (page: Page, code: string) =>
   panel(page, code)
@@ -40,11 +48,11 @@ test("les données de test portent un bandeau et jamais la mention LIVE", async 
 
 test("symbole, période et groupes de liaison", async ({ page }) => {
   await page.goto("/?donnees-de-test");
-  await panel(page, "DOM").getByLabel("Symbole").selectOption({ label: "ETHUSDT" });
+  await choose(page, "DOM", "ETH");
   for (const name of ["ETH 1m · Graphique", "ETH · Carnet", "ETH · Transactions"])
     await expect(tab(page, name)).toBeVisible();
   await panel(page, "TAPE").getByLabel("Groupe de liaison").selectOption({ label: "Libre" });
-  await panel(page, "GRAPH").getByLabel("Symbole").selectOption({ label: "BTCUSDT" });
+  await choose(page, "GRAPH", "BTC");
   await expect(tab(page, "BTC · Carnet")).toBeVisible();
   await expect(tab(page, "ETH · Transactions")).toBeVisible();
 

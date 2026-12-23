@@ -12,7 +12,8 @@
 //! | CFTC | <https://publicreporting.cftc.gov/> |
 //! | BLS | <https://www.bls.gov/developers/api_signature.htm> |
 //! | Polymarket | <https://docs.polymarket.com/> |
-//! | Binance (clôtures quotidiennes) | <https://developers.binance.com/docs/binance-spot-api-docs/rest-api> |
+//! | Binance (clôtures quotidiennes, règles des paires) | <https://developers.binance.com/docs/binance-spot-api-docs/rest-api> |
+//! | CoinGecko (capitalisations) | <https://docs.coingecko.com/docs/keyless-public-api> |
 //!
 //! Rien n'est demandé tant qu'aucun écran ne le montre. Chaque réponse est gardée sur le
 //! disque avec son heure : elle s'affiche tout de suite, puis se renouvelle à son rythme.
@@ -33,6 +34,7 @@ use tokio::time::sleep;
 use crate::binance::REST as BINANCE;
 use crate::explain;
 
+mod coins;
 mod read;
 use read::{CONTRACT, Content, REPORTED, REPORTS, Turn, civil, day};
 
@@ -159,26 +161,75 @@ pub enum Query {
     Closes {
         symbol: String,
     },
+    /// Toutes les paires de Binance en cotation, et leurs règles.
+    Pairs,
+    /// Mille jours de clôtures de chaque paire contre USDT.
+    Tracks,
+    /// Capitalisation des 750 plus grosses cryptomonnaies.
+    Coins,
 }
 
 struct Call {
     url: String,
     body: Option<Value>,
+    /// Jeton d'action : un fractionnement peut couper son histoire en deux.
+    share: bool,
 }
 impl From<String> for Call {
     fn from(url: String) -> Self {
-        Self { url, body: None }
+        Self {
+            url,
+            body: None,
+            share: false,
+        }
     }
 }
 type Read = fn(&[Vec<u8>]) -> Result<Content, Error>;
 struct Plan {
     /// Nom du fichier gardé ; vide : la réponse change trop vite pour être gardée.
     name: String,
-    /// Durée pendant laquelle une réponse est tenue pour fraîche.
-    every: Duration,
+    rhythm: Rhythm,
     calls: Vec<Call>,
+    follow: Option<Follow>,
     read: Read,
 }
+/// Durée pendant laquelle une réponse est tenue pour fraîche.
+#[derive(Clone, Copy)]
+enum Rhythm {
+    Every(Duration),
+    /// Jusqu'à la clôture suivante, à minuit UTC.
+    Close,
+}
+type Deduce = fn(&[Vec<u8>]) -> Result<Vec<Call>, Error>;
+type Shorten = fn(&Call, &[u8], i32) -> Result<Vec<u8>, Error>;
+/// Longue série de demandes, déduite des premières réponses et envoyée une à une pour
+/// respecter les limites de la source. Un refus isolé laisse une réponse vide.
+#[derive(Clone, Copy)]
+struct Follow {
+    source: Paced,
+    calls: Deduce,
+    /// Ne garde d'une réponse que l'utile, dès son arrivée ; reçoit le jour courant.
+    shorten: Shorten,
+}
+/// Sources lues par longues séries : une seule série à la fois pour chacune.
+#[derive(Clone, Copy)]
+enum Paced {
+    /// Un appel pèse 2 ; à ce rythme, 600 par minute sur les 6000 permis.
+    Binance,
+    /// Sans clé, environ cinq demandes par minute.
+    CoinGecko,
+}
+impl Paced {
+    const fn pause(self) -> Duration {
+        match self {
+            Self::Binance => Duration::from_millis(200),
+            Self::CoinGecko => Duration::from_secs(15),
+        }
+    }
+}
+/// Un refus pour excès de demandes : la source compte par minute.
+const NEXT_MINUTE: Duration = Duration::from_secs(62);
+const TRIES: usize = 3;
 
 fn today() -> i32 {
     i32::try_from(now_ns() / 86_400_000_000_000).unwrap_or(i32::MAX)
@@ -301,8 +352,9 @@ impl Query {
         let plan = |name: &str, every: Duration, calls: Vec<Call>, read: Read| {
             Some(Plan {
                 name: name.to_owned(),
-                every,
+                rhythm: Rhythm::Every(every),
                 calls,
+                follow: None,
                 read,
             })
         };
@@ -565,6 +617,7 @@ impl Query {
                         "startyear": (year - 9).to_string(),
                         "endyear": year.to_string(),
                     })),
+                    share: false,
                 }],
                 |b| Ok(Content::Series(read::labor(&b[0])?)),
             ),
@@ -604,6 +657,31 @@ impl Query {
                     |b| Ok(Content::Series(read::closes(b, today())?)),
                 )
             }
+            Self::Pairs => plan("paires", 6 * HOUR, vec![coins::pairs_call()], |b| {
+                Ok(Content::Pairs(coins::pairs(&b[0])?))
+            }),
+            Self::Tracks => Some(Plan {
+                name: "historique-paires".into(),
+                rhythm: Rhythm::Close,
+                calls: vec![coins::pairs_call()],
+                follow: Some(Follow {
+                    source: Paced::Binance,
+                    calls: coins::track_calls,
+                    shorten: coins::shorten,
+                }),
+                read: |b| Ok(Content::Tracks(coins::tracks(b)?)),
+            }),
+            Self::Coins => Some(Plan {
+                name: "capitalisations".into(),
+                rhythm: Rhythm::Every(HOUR),
+                calls: Vec::new(),
+                follow: Some(Follow {
+                    source: Paced::CoinGecko,
+                    calls: coins::coins_calls,
+                    shorten: |_, b, _| Ok(b.to_vec()),
+                }),
+                read: |b| Ok(Content::Coins(coins::coins(b)?)),
+            }),
         }
     }
 }
@@ -639,9 +717,16 @@ struct Kept {
     refreshing: bool,
 }
 impl Kept {
-    fn due(&self, every: Duration) -> bool {
+    fn due(&self, rhythm: Rhythm) -> bool {
         let now = now_ms();
-        let old = now - self.received_ms > every.as_secs_f64() * 1000.0;
+        let old = match rhythm {
+            Rhythm::Every(time) => now - self.received_ms > time.as_secs_f64() * 1000.0,
+            // Une minute après minuit, la clôture de la veille est publiée.
+            Rhythm::Close => {
+                let day = |ms: f64| ((ms - 60_000.0) / 86_400_000.0).floor();
+                day(now) > day(self.received_ms)
+            }
+        };
         (old || self.data.is_none()) && now >= self.not_before_ms
     }
     fn settle(&mut self, result: Result<Arc<RawValue>, Error>) {
@@ -682,6 +767,8 @@ struct Hub {
     root: PathBuf,
     http: reqwest::Client,
     slots: Semaphore,
+    /// Une série à la fois, dans l'ordre de [`Paced`].
+    lanes: [tokio::sync::Mutex<()>; 2],
     desks: Mutex<HashMap<Query, Desk>>,
 }
 #[derive(Clone)]
@@ -700,6 +787,7 @@ impl Official {
             root,
             http,
             slots: Semaphore::new(AT_ONCE),
+            lanes: Default::default(),
             desks: Mutex::default(),
         }))
     }
@@ -734,10 +822,11 @@ impl Official {
                 kept.data = Some(saved.data.into());
             }
         }
-        if !kept.due(plan.every) || kept.refreshing {
+        if !kept.due(plan.rhythm) || kept.refreshing {
             return kept.page();
         }
-        if kept.data.is_none() {
+        // Une longue série ne fait jamais attendre l'interface.
+        if kept.data.is_none() && plan.follow.is_none() {
             let result = self.0.fetch(&plan).await;
             kept.settle(result);
             return kept.page();
@@ -792,6 +881,10 @@ impl Hub {
             let (i, body) = done.map_err(|e| Error::Refused(e.to_string()))?;
             bodies[i] = body?;
         }
+        if let Some(follow) = plan.follow {
+            let calls = (follow.calls)(&bodies)?;
+            bodies.extend(self.one_by_one(calls, follow).await?);
+        }
         let read = plan.read;
         // Jusqu'à 13 Mo de texte à lire : pas sur le fil qui répond à l'interface.
         let content = tokio::task::spawn_blocking(move || read(&bodies))
@@ -803,9 +896,56 @@ impl Hub {
         }
         Ok(data)
     }
-    /// Une seconde tentative si la source ne répond pas ou répond par une panne.
+    async fn one_by_one(
+        self: &Arc<Self>,
+        calls: Vec<Call>,
+        follow: Follow,
+    ) -> Result<Vec<Vec<u8>>, Error> {
+        let _lane = self.lanes[follow.source as usize].lock().await;
+        let mut bodies = vec![Vec::new(); calls.len()];
+        let mut running = JoinSet::new();
+        for (i, call) in calls.into_iter().enumerate() {
+            if i > 0 {
+                sleep(follow.source.pause()).await;
+            }
+            let hub = Arc::clone(self);
+            running.spawn(async move {
+                let mut tries = 1;
+                let body = loop {
+                    match hub.twice(&call.url, call.body.as_ref()).await {
+                        Err(Error::Status(429)) if tries < TRIES => {
+                            tries += 1;
+                            sleep(NEXT_MINUTE).await;
+                        }
+                        done => break done,
+                    }
+                };
+                (i, body.and_then(|b| (follow.shorten)(&call, &b, today())))
+            });
+        }
+        let (mut refused, mut last) = (0, None);
+        while let Some(done) = running.join_next().await {
+            let (i, body) = done.map_err(|e| Error::Refused(e.to_string()))?;
+            match body {
+                Ok(body) => bodies[i] = body,
+                Err(e) => {
+                    refused += 1;
+                    last = Some(e);
+                }
+            }
+        }
+        match last {
+            Some(e) if refused * 10 > bodies.len() => Err(e),
+            _ => Ok(bodies),
+        }
+    }
+    /// Une place parmi les demandes ouvertes en même temps, puis deux tentatives.
     async fn call(&self, url: &str, body: Option<&Value>) -> Result<Vec<u8>, Error> {
         let _slot = self.slots.acquire().await;
+        self.twice(url, body).await
+    }
+    /// Une seconde tentative si la source ne répond pas ou répond par une panne.
+    async fn twice(&self, url: &str, body: Option<&Value>) -> Result<Vec<u8>, Error> {
         match self.once(url, body).await {
             Err(Error::Http(_) | Error::Status(500..)) => {
                 sleep(RETRY).await;

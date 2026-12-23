@@ -3,7 +3,9 @@
  * « ?donnees-de-test » dans l'adresse. Tout est fabriqué et l'écran le dit en
  * permanence. L'application de bureau ne charge jamais ce fichier.
  */
-import { INTERVALS, SYMBOL_LIST } from "./instruments";
+import { MAIN } from "../pairs/registry";
+import { contents } from "../pairs/testData";
+import { INTERVALS } from "./instruments";
 import type {
   DotsRequest,
   FlowRequest,
@@ -23,9 +25,20 @@ function noise(n: number): number {
   const x = Math.sin(n * 12.9898 + 4.1414) * 43758.5453;
   return x - Math.floor(x);
 }
-function base(symbol: string): number {
-  return symbol === "BTCUSDT" ? 10_000_000 : 400_000;
+/** Paires déjà demandées, avec leur cours en ticks et leurs pas. */
+const opened = new Map<string, { base: number; tick: number; step: number }>([
+  ["BTCUSDT", { base: 10_000_000, tick: 0.01, step: 0.00001 }],
+  ["ETHUSDT", { base: 400_000, tick: 0.01, step: 0.00001 }],
+]);
+function open(symbol: string): boolean {
+  if (opened.has(symbol)) return true;
+  const pair = contents.pairs.find((p) => p.symbol === symbol);
+  const close = contents.tracks.find((t) => t.key === symbol)?.closes.at(-1);
+  if (!pair || !close) return false;
+  opened.set(symbol, { base: Math.round(close / pair.tick), tick: pair.tick, step: pair.step });
+  return true;
 }
+const base = (symbol: string) => opened.get(symbol)!.base;
 /** Prix à cet instant, le même pour tous les panneaux : une somme d'ondes, de la seconde à la semaine. */
 function priceAt(symbol: string, ms: number): number {
   const wave =
@@ -42,6 +55,7 @@ function priceAt(symbol: string, ms: number): number {
 /** Une transaction toutes les 100 ms. */
 const tick = () => Math.floor(Date.now() / 100);
 
+const decimals = (step: number) => Math.max(0, Math.round(-Math.log10(step)));
 const minutes = (interval: string) => MINUTES[INTERVALS.findIndex((i) => i === interval)]!;
 interface Bar {
   start: number;
@@ -344,6 +358,10 @@ function content(v: ViewRequest): number[] {
 export function frame(views: ViewRequest[]): Float64Array {
   const out: number[] = [Date.now(), Date.now()];
   for (const v of views) {
+    if (!open(v.symbol)) {
+      out.push(3, 0, 0);
+      continue;
+    }
     const body = content(v);
     // Jamais « LIVE » : la qualité annoncée est « ESTIMÉ ».
     out.push(body.length + 3, 4, Date.now(), ...body);
@@ -366,12 +384,14 @@ export function status(): MarketStatus {
     lostTrades: 0,
     lostBookUpdates: 0,
     losses: [],
-    markets: SYMBOL_LIST.map((symbol) => ({
+    opened: [],
+    markets: [...opened].map(([symbol, steps]) => ({
       symbol,
-      priceStep: 0.01,
-      priceDecimals: 2,
-      qtyStep: 0.00001,
-      qtyDecimals: 5,
+      recorded: MAIN.some((s) => s === symbol),
+      priceStep: steps.tick,
+      priceDecimals: decimals(steps.tick),
+      qtyStep: steps.step,
+      qtyDecimals: decimals(steps.step),
       bookSynced: true,
       bookSequence: tick(),
       bookLevels: 120,

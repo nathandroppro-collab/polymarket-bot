@@ -1,0 +1,190 @@
+//! Paires ouvertes à la demande. Chacune a sa liaison, son calcul et son état ; elle se ferme
+//! seule quand plus aucun panneau ne la lit. Elles ne sont pas enregistrées sur le disque.
+
+use std::collections::HashMap;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+use crossbeam_channel::{Receiver, RecvTimeoutError, bounded};
+use orvane_connectors::binance;
+use orvane_core::{Event, InstrumentId};
+use tokio::sync::mpsc::{self, UnboundedSender};
+
+use crate::{BATCH, CALM_SILENCE, State, lock};
+
+/// Paires ouvertes en même temps, en plus de celles qui sont enregistrées.
+pub const MOST: usize = 8;
+/// Une paire reste prête ce temps après la dernière lecture.
+const KEEP: Duration = Duration::from_secs(180);
+/// Lue plus récemment, une paire ne laisse pas sa place.
+const BUSY: Duration = Duration::from_secs(5);
+const QUEUE: usize = 16_384;
+
+struct Extra {
+    state: Arc<Mutex<State>>,
+    read: Arc<Mutex<Instant>>,
+    closed: Arc<AtomicBool>,
+}
+
+#[derive(Default)]
+pub struct Extras {
+    open: Mutex<HashMap<String, Extra>>,
+    /// Un moteur alimenté à la main n'ouvre aucune liaison.
+    allowed: bool,
+}
+
+/// Un nom qui peut aller dans une adresse. Binance en a quelques-uns en chinois.
+fn is_name(symbol: &str) -> bool {
+    (5..=24).contains(&symbol.chars().count()) && symbol.chars().all(char::is_alphanumeric)
+}
+
+impl Extras {
+    pub fn new(allowed: bool) -> Self {
+        Self {
+            allowed,
+            ..Self::default()
+        }
+    }
+
+    /// État de cette paire, ouverte au besoin. `None` : nom impossible, ou plus de place.
+    pub fn get(&self, symbol: &str) -> Option<Arc<Mutex<State>>> {
+        let mut open = lock(&self.open);
+        open.retain(|_, e| !e.closed.load(Ordering::Relaxed));
+        if let Some(e) = open.get(symbol) {
+            *lock(&e.read) = Instant::now();
+            return Some(Arc::clone(&e.state));
+        }
+        if !self.allowed || !is_name(symbol) {
+            return None;
+        }
+        if open.len() >= MOST {
+            let age = |e: &Extra| lock(&e.read).elapsed();
+            let oldest = open.iter().max_by_key(|(_, e)| age(e))?;
+            if age(oldest.1) < BUSY {
+                return None;
+            }
+            let name = oldest.0.clone();
+            if let Some(e) = open.remove(&name) {
+                e.closed.store(true, Ordering::Relaxed);
+            }
+        }
+        let extra = start(symbol.to_owned()).ok()?;
+        let state = Arc::clone(&extra.state);
+        open.insert(symbol.to_owned(), extra);
+        Some(state)
+    }
+
+    /// Paires encore ouvertes, dans l'ordre alphabétique.
+    pub fn each(&self, mut f: impl FnMut(&str, &State)) {
+        let open = lock(&self.open);
+        let mut names: Vec<_> = open
+            .iter()
+            .filter(|(_, e)| !e.closed.load(Ordering::Relaxed))
+            .collect();
+        names.sort_unstable_by_key(|(name, _)| *name);
+        for (name, e) in names {
+            f(name, &lock(&e.state));
+        }
+    }
+
+    pub fn stop(&self) {
+        for e in lock(&self.open).values() {
+            e.closed.store(true, Ordering::Relaxed);
+        }
+    }
+}
+
+fn start(symbol: String) -> std::io::Result<Extra> {
+    let (tx, events) = bounded(QUEUE);
+    let (resync, wanted) = mpsc::unbounded_channel();
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()?;
+    let extra = Extra {
+        state: Arc::new(Mutex::new(State::new(CALM_SILENCE))),
+        read: Arc::new(Mutex::new(Instant::now())),
+        closed: Arc::new(AtomicBool::new(false)),
+    };
+    let (state, read, closed) = (
+        Arc::clone(&extra.state),
+        Arc::clone(&extra.read),
+        Arc::clone(&extra.closed),
+    );
+    let name = symbol.to_lowercase();
+    // Ce fil s'arrête seul quand le suivant ne lit plus.
+    std::thread::Builder::new().name(name).spawn(move || {
+        if let Ok(http) = binance::client() {
+            runtime.block_on(binance::run(http, &[&symbol], tx, wanted));
+        }
+    })?;
+    std::thread::Builder::new()
+        .name("calcul-paire".into())
+        .spawn(move || {
+            work(&state, &events, &resync, || {
+                closed.load(Ordering::Relaxed) || lock(&read).elapsed() > KEEP
+            });
+            closed.store(true, Ordering::Relaxed);
+        })?;
+    Ok(extra)
+}
+
+fn work(
+    state: &Mutex<State>,
+    events: &Receiver<Event>,
+    resync: &UnboundedSender<InstrumentId>,
+    is_over: impl Fn() -> bool,
+) {
+    while !is_over() {
+        let first = match events.recv_timeout(Duration::from_millis(200)) {
+            Ok(e) => e,
+            Err(RecvTimeoutError::Timeout) => continue,
+            Err(RecvTimeoutError::Disconnected) => return,
+        };
+        let mut s = lock(state);
+        for e in std::iter::once(first).chain(events.try_iter().take(BATCH)) {
+            if let Some(id) = s.on_event(&e) {
+                let _ = resync.send(id);
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_names_of_pairs_are_opened() {
+        for name in ["SOLUSDT", "1INCHUSDT", "币安人生USDT", "NVDABUSDT"] {
+            assert!(is_name(name), "{name}");
+        }
+        let long = "A".repeat(25);
+        for name in [
+            "",
+            "BTC",
+            "BTC/USDT",
+            "BTC USDT",
+            "A&b=cUSDT",
+            "../USDT",
+            &long,
+        ] {
+            assert!(!is_name(name), "{name}");
+        }
+        assert!(Extras::new(false).get("SOLUSDT").is_none());
+        assert!(Extras::new(true).get("BTC/USDT").is_none());
+    }
+
+    #[test]
+    fn events_are_absorbed_until_the_pair_is_closed() {
+        let state = Mutex::new(State::new(CALM_SILENCE));
+        let (tx, rx) = bounded(4);
+        let (resync, _wanted) = mpsc::unbounded_channel();
+        let live = orvane_core::ConnectionState::Live;
+        tx.send(Event::Connection(orvane_core::Source::BinanceSpot, live))
+            .unwrap();
+        drop(tx);
+        work(&state, &rx, &resync, || false);
+        assert_eq!(lock(&state).connection, orvane_core::ConnectionState::Live);
+    }
+}

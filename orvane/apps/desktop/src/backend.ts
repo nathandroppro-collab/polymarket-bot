@@ -5,6 +5,7 @@ import type { ViewRequest } from "./market/frame";
 import type { MarketStatus } from "./market/status";
 import type { Page, Query as StatisticsQuery } from "./macro/source";
 import type { Answers, Query } from "./options/source";
+import type { RawBoard } from "./pairs/quote";
 
 /** Page jamais ouverte : le modèle qui la remplira. */
 export interface Unopened {
@@ -62,6 +63,8 @@ export interface Backend {
   options(query: Query): Promise<Answers[keyof Answers] | null>;
   /** Statistiques officielles ; `known` : heure de la réponse déjà affichée. */
   statistics(query: StatisticsQuery, known: number): Promise<Page | null>;
+  /** Cours de toutes les paires, changés depuis `after` ; 0 : tous. */
+  quotes(after: number): Promise<RawBoard | null>;
   channelBenchmark(blocks: number, blockBytes: number): Promise<ChannelResult | null>;
   toggleFullscreen(): Promise<void>;
   beforeClose(flush: () => Promise<void>): Promise<void>;
@@ -89,6 +92,7 @@ const desktop: Backend = {
   marketStatus: () => invoke("market_status"),
   options: (query) => invoke("options", { query }),
   statistics: (query, known) => invoke("statistics", { query, known }),
+  quotes: (after) => invoke("quotes", { after }),
   async channelBenchmark(blocks, blockBytes) {
     const channel = new Channel<ArrayBuffer>();
     let received = 0;
@@ -161,6 +165,7 @@ function served(): Backend {
     marketStatus: () => call("market_status"),
     options: (query) => call("options", query),
     statistics: (query, known) => call("statistics", { query, known }),
+    quotes: (after) => call("quotes", { after }),
     channelBenchmark: () => Promise.resolve(null),
     toggleFullscreen,
     beforeClose(flush) {
@@ -201,6 +206,7 @@ function browserBackend(): Backend {
   const engine = testData ? import("./market/testData") : Promise.resolve(null);
   const desk = testData ? import("./options/testData") : Promise.resolve(null);
   const statistics = testData ? import("./macro/testData") : Promise.resolve(null);
+  const pairs = testData ? import("./pairs/testData") : Promise.resolve(null);
   type Db = Omit<Loaded, "quarantined"> & { nextId: number };
   const read = (): Db => {
     const text = localStorage.getItem(KEY);
@@ -281,6 +287,7 @@ function browserBackend(): Backend {
     marketStatus: async () => (await engine)?.status() ?? null,
     options: async (query) => (await desk)?.options(query) ?? null,
     statistics: async (query, known) => (await statistics)?.statistics(query, known) ?? null,
+    quotes: async (after) => (await pairs)?.quotes(after) ?? null,
     channelBenchmark: () => Promise.resolve(null),
     toggleFullscreen,
     beforeClose(flush) {

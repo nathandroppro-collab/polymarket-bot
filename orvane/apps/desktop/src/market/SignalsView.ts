@@ -5,7 +5,8 @@ import { aim } from "./cursor";
 import { short } from "./FlowView";
 import { Footprints } from "./footprint";
 import type { ViewData, ViewRequest } from "./frame";
-import { INTERVALS, MINUTES, SYMBOLS, type MarketParams } from "./instruments";
+import { shortOf } from "../pairs/registry";
+import { INTERVALS, MINUTES, type MarketParams } from "./instruments";
 import { Orders } from "./orders";
 import { cellGroup } from "./scale";
 import { Side } from "./side";
@@ -184,7 +185,7 @@ export class SignalsView extends Surface {
     const [prices, notes, end] = [share(far ? 0.56 : 0.66), share(far ? 0.84 : 1), share(1)];
     const today = formatTime(Date.now(), settings, "day");
     const last = this.prints.bars.at(-1)?.close ?? NaN;
-    const base = SYMBOLS[params.symbol][0];
+    const base = shortOf(params.symbol);
     const dated = this.list.slice(this.top, this.top + this.rows + 1);
     const old = dated.some((s) => formatTime(s.ms, settings, "day") !== today);
     const left = 16 + ctx.measureText(old ? "00/00/0000 00:00:00" : "00:00:00").width;

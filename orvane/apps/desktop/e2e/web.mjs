@@ -74,6 +74,22 @@ try {
   console.log(live ? "données réelles :" : "marché non reçu :", await tag.textContent());
   if (process.env.ORVANE_E2E_MARKET) {
     assert.ok(live, "La source devait être joignable");
+    // Une paire ouverte à la demande, ici un jeton d'action.
+    await page.keyboard.press("Control+k");
+    await page.locator(".command input").fill("NVDA GRAPH 5m");
+    await page.keyboard.press("Enter");
+    const share = page.locator("[data-panel=GRAPH] .quality").filter({ hasText: "bStock" });
+    await share.filter({ hasText: "LIVE" }).waitFor({ timeout: 30_000 });
+    console.log("à la demande :", await share.textContent());
+    await page.keyboard.press("Control+w");
+    // Toutes les paires à la fois.
+    await page.keyboard.press("Control+k");
+    await page.locator(".command input").fill("LISTE");
+    await page.keyboard.press("Enter");
+    const list = page.locator("[data-panel=LISTE]");
+    await list.locator(".quality").filter({ hasText: "LIVE" }).waitFor({ timeout: 30_000 });
+    assert.match(await list.locator("tbody tr").first().textContent(), /BTC.*\d/);
+    await page.keyboard.press("Control+w");
     // Les options viennent d'une autre bourse, Deribit.
     await page.keyboard.press("Control+k");
     await page.locator(".command input").fill("OPTIONS");
