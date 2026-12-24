@@ -11,7 +11,7 @@ Deuxième bloc de la phase 7. Le menu compte **163 fonctions** : 124 utilisables
 - **`RESULTATS`, `CALRES`** : chaque trimestre et l'heure de son annonce ; prochaines annonces des plus grandes sociétés, estimées.
 - **`DIVIDENDES`, `RACHATS`, `DETTE`, `DEFAUT`** : ce que la société rend, ce qu'elle doit, et la solidité de ses comptes.
 - **`DOCS`, `EVENTS`** : ses mille derniers dépôts, ses événements et ses opérations sur titres, avec leur adresse sur sec.gov.
-- **`SECTORIEL`, `ACTSCAN`** : 72 secteurs comparés, et une recherche par règles parmi 4 450 sociétés à la fois.
+- **`SECTORIEL`, `ACTSCAN`** : 72 secteurs comparés, et une recherche par règles parmi 4 270 sociétés à la fois.
 - **`VALO`, `CMPC`, `SANTE`** reprennent les comptes d'une société d'un clic. `VALO` dit aussi la croissance que le cours suppose.
 - Page **« Entreprises »**, et commandes `MSFT FUND`, `FUND MSFT` ou un simple nom.
 

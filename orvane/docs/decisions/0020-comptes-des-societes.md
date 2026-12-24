@@ -26,7 +26,7 @@ L'ordre vient du flottant déclaré, sinon du total des actifs. Il ne sert qu'à
 
 `SECTORIEL` et `ACTSCAN` emploient les tableaux « frames » de la même interface : [un montant par déclarant](https://www.sec.gov/search-filings/edgar-application-programming-interfaces), pour un poste et une année. Une centaine de demandes, une fois par jour, en un quart de minute ; les exercices de plus de trois ans ne sont lus qu'une fois.
 
-- 4 450 sociétés de plus de 5 millions de dollars de ventes, ou de 50 millions d'actifs, qui publient en dollars. TSMC, ASML ou Alibaba n'y sont donc pas.
+- 4 270 sociétés, fonds et coquilles exclus, de plus de 5 millions de dollars de ventes, ou de 50 millions d'actifs, qui publient en dollars. TSMC, ASML ou Alibaba n'y sont donc pas.
 - Ces tableaux ne disent pas de quel formulaire vient un montant. Les erreurs d'unité ou de période s'y reconnaissent à leur taille, face aux ventes et au résultat opérationnel. Un montant douteux est remplacé par l'autre nom du même poste, sinon laissé vide.
 - L'exercice est rattaché à l'année civile la plus proche ; le bilan est le dernier publié.
 - Soixante-douze secteurs regroupent les quelque quatre cents activités de la nomenclature SIC. Chaque société garde l'activité qu'elle a déclarée : Meta est dans l'informatique, 3M dans le matériel médical.

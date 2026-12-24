@@ -54,7 +54,7 @@ Choisis une fonction dans le menu de gauche ou sur le globe, tape une commande n
 | `DIVIDENDES`, `RACHATS`   | Ce que la société rend à ses actionnaires                              |
 | `DETTE`, `DEFAUT`         | Échéances, solidité des comptes                                        |
 | `DOCS`, `EVENTS`          | Dépôts à la SEC, événements et opérations sur titres                   |
-| `SECTORIEL`, `ACTSCAN`    | Secteurs comparés, recherche par règles parmi 4 450 sociétés           |
+| `SECTORIEL`, `ACTSCAN`    | Secteurs comparés, recherche par règles parmi 4 270 sociétés           |
 | `CALRES`                  | Prochains résultats, estimés, et ceux qui viennent de paraître         |
 | `PREVISIONS`              | Marchés prédictifs, en lecture seule                                   |
 | `STRAT`, `OBLIG`          | Calculs d'options et d'obligation                                      |
