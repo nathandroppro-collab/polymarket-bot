@@ -16,9 +16,13 @@ import {
   valuation,
   type Values,
 } from "./book";
+import { announced, expected, momentOf } from "./agenda";
 import { parseShared } from "./chosen";
 import { dealsOf, familyOf, formName, itemsOf, linkOf, nextRelease, releaseOf } from "./filings";
+import { industryOf } from "./industries";
 import { labelOf } from "./labels";
+import { FIELD_IDS, median, PRESETS, sectors, sheets } from "./market";
+import { match, parseRules, writeRules } from "../screens/rules";
 import { findCompany, parseList, peersOf, searchCompanies } from "./list";
 
 vi.mock("../backend", () => ({ backend: {} }));
@@ -331,4 +335,105 @@ test("les comptes fabriqués se tiennent", () => {
     );
     expect(assets! - liabilities! - equity!).toBeCloseTo(0, 3);
   }
+});
+
+describe("toutes les sociétés à la fois", () => {
+  const list = parseList(
+    "AAA|Un|1|7372|\nBBB|Deux|2|3674|\nCCC|Trois|3|7372|\nFND|Fonds|4|6221|\nDDD|Quatre|5|7372|\n",
+  );
+  const lines = {
+    revenue: [
+      [100, 50, null, 1, 10],
+      [110, 60, 30, 1, 10],
+      [120, 66, 33, 1, 0],
+      [150, null, 40, 1, 20],
+    ],
+    gross: [[], [], [], [90, null, 20, 1, 5]],
+    operating: [[], [], [], [45, null, 4, 1, 1]],
+    net: [[], [], [], [30, -5, -2, 1, 1]],
+    operations: [[], [], [], [40, null, null, 1, 2]],
+    capex: [[], [], [], [10, null, 1, 1, 1]],
+    dividends: [[], [], [], [5, null, null, null, null]],
+    buybacks: [[], [], [], [10, null, null, null, null]],
+  };
+  const all = sheets(
+    {
+      ...{ years: [2022, 2023, 2024, 2025], ciks: [1, 2, 3, 4, 5], lines },
+      ...{ assets: [200, 100, null, 1, 50], equity: [100, -10, 5, 1, 40] },
+      lately: [[on("2026-09-30"), 12.5], null, null, null, null],
+    },
+    list,
+  );
+  const of = (ticker: string) => all.find((s) => s.listed.ticker === ticker)!;
+  test("mesures du dernier exercice connu, et rien d'absurde", () => {
+    // Un fonds de matières premières n'a pas de secteur.
+    expect(all.map((s) => s.listed.ticker)).toEqual(["AAA", "BBB", "CCC", "DDD"]);
+    expect(of("AAA")).toMatchObject({
+      ...{ year: 2025, revenue: 150, growth: 25, lately: 12.5, gross: 60, operating: 30, net: 20 },
+      ...{ free: 20, roe: 30, debt: 50, returned: 50 },
+    });
+    expect(of("AAA").pace).toBeCloseTo((1.5 ** (1 / 3) - 1) * 100);
+    // Ventes inconnues, capitaux négatifs : pas de rapport.
+    expect(of("BBB")).toMatchObject({ year: 2025, growth: null, net: null, roe: null });
+    expect(of("BBB").debt).toBeCloseTo(110);
+    // Une perte n'a rien à rendre ; des ventes nulles n'ont pas de croissance.
+    expect(of("CCC").returned).toBeNull();
+    expect(of("DDD").growth).toBeNull();
+  });
+  test("secteurs : le plus grand d'abord, et pas de milieu sous trois sociétés", () => {
+    const groups = sectors(all);
+    expect(groups.map((g) => [g.industry.id, g.members.length])).toEqual([
+      ["software", 3],
+      ["chips", 1],
+    ]);
+    expect(median(groups[0]!.members.map((m) => m.gross))).toBe(50);
+    expect([median([1, 2]), median([4, null, 1, 3, 2])]).toEqual([null, 2.5]);
+  });
+  test("chaque activité de la liste a son secteur, sauf les fonds et les coquilles", async () => {
+    const real = parseList((await import("./list.txt?raw")).default);
+    const lost = real.filter((c) => c.sic && !industryOf(c.sic)).map((c) => c.sic);
+    expect(new Set(lost)).toEqual(new Set(["6221", "6770"]));
+    const names = ["3674", "3690", "2834", "2836", "6324", "4953"].map((c) => industryOf(c)?.id);
+    expect(names).toEqual(["chips", "electrical", "drugs", "biotech", "healthplans", "waste"]);
+  });
+  test("règles : toutes respectées, une mesure absente n'en respecte aucune", () => {
+    const rules = parseRules("growth>10;roe>5;faux>1", FIELD_IDS);
+    expect(rules).toHaveLength(2);
+    const values = all.map((s) => match(rules, (f) => s[f]));
+    expect(values).toEqual([[25, 30], null, null, null]);
+    for (const [, text] of PRESETS) expect(writeRules(parseRules(text, FIELD_IDS))).toBe(text);
+  });
+});
+
+describe("calendrier des résultats", () => {
+  const at = (day: string, hour = "21:30") => Date.parse(`${day}T${hour}:00Z`);
+  const told: [number, number][] = [
+    [on("2025-12-31"), at("2026-01-29")],
+    [on("2026-03-31"), at("2026-04-30")],
+    [on("2026-06-30"), at("2026-07-30")],
+    [on("2026-09-30"), at("2026-10-29", "11:00")],
+  ];
+  test("une annonce attendue vient un an après, et reste une semaine si elle tarde", () => {
+    const next = at("2027-01-28");
+    const days = (now: string) => expected([[7, told]], at(now), 45).map((e) => e.ms);
+    expect([days("2026-12-24"), days("2027-02-03"), days("2027-02-10")]).toEqual([
+      [next],
+      [next],
+      [],
+    ]);
+    expect(days("2026-12-01")).toEqual([]);
+    // Un seul trimestre connu ne dit rien du suivant.
+    expect(expected([[7, told.slice(-1)]], at("2026-12-24"), 45)).toEqual([]);
+  });
+  test("annonces passées, et leur place dans la séance de New York", () => {
+    const past = announced([[7, told]], at("2026-11-01"), 100);
+    expect(past.map((a) => a.end)).toEqual([on("2026-09-30"), on("2026-06-30")]);
+    expect(
+      [at("2026-10-29", "11:00"), at("2026-10-29", "15:00"), at("2026-10-29")].map(momentOf),
+    ).toEqual(["before", "during", "after"]);
+    // L'heure d'hiver décale l'ouverture : 14 h 15 UTC, c'est encore avant.
+    expect([momentOf(at("2026-12-10", "14:15")), momentOf(at("2026-07-10", "14:15"))]).toEqual([
+      ...["before", "during"],
+    ]);
+  });
 });

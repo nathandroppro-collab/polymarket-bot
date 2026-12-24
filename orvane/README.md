@@ -8,60 +8,70 @@ La version actuelle montre l'interface complète. Les données réelles couvrent
 
 Choisis une fonction dans le menu de gauche ou sur le globe, tape une commande n'importe où, ou ouvre la barre avec `Ctrl K`. Dans le menu, un carré plein signale une fonction utilisable, un carré vide une fonction qui attend sa source.
 
-| Commande                  | Effet                                                               |
-| ------------------------- | ------------------------------------------------------------------- |
-| `BTC GRAPH 5m`, `NVDA 1h` | Graphique d'une paire et d'une période (1m, 5m, 15m, 1h, 4h, 1d)    |
-| `OR FLOW`, `SP500 HEAT`   | Order flow de l'or, du S&P 500, du pétrole (`WTI`), de l'euro…      |
-| `LISTE`, `ACTIFS`         | Listes de surveillance, plus fortes variations                      |
-| `CARTE`, `MONDE`          | Carte du marché, vue d'ensemble : fonds, cryptos, or, devises, taux |
-| `SCAN`, `INFO`            | Recherche par règles, fiche complète d'une paire                    |
-| `COMPARE`, `CORR`         | Rendements comparés, corrélations ; `REGRESSION` pour le bêta       |
-| `AMPLEUR`, `ROTATION`     | Santé du marché, secteurs qui mènent                                |
-| `BTC DOM`                 | Carnet d'ordres                                                     |
-| `BTC TAPE`                | Transactions                                                        |
-| `BTC FLOW`, `HEAT`        | Footprint, heatmap de liquidité                                     |
-| `BTC PROFIL`, `CVD`       | Profil de volume, delta cumulé                                      |
-| `BTC SIGFLUX`             | Liste des signaux d'order flow                                      |
-| `OPTIONS`, `VOL`, `GEX`   | Chaîne d'options, volatilité implicite, exposition au gamma         |
-| `FLUX`                    | Transactions d'options, stratégies reconnues                        |
-| `CRYPTO`, `BASE`          | Positions ouvertes, financement, futures datés                      |
-| `LIQUID`                  | Liquidations d'OKX, notées en direct                                |
-| `ARBITRAGE`, `AGREGE`     | Écarts et flux entre plateformes                                    |
-| `SENTIMENT`, `ONCHAIN`    | Peur et avidité, réseaux Bitcoin et Ethereum, mineurs               |
-| `STABLES`, `DEFI`         | Stablecoins, finance décentralisée, rendements                      |
-| `METAUX`, `ENERGIE`       | Or, argent, pétrole, gaz ; `MATIERES` pour l'ensemble               |
-| `GLOBE`                   | Pays, bourses ouvertes, onze données à afficher sur la carte        |
-| `PAYS Japon`              | Fiche d'un pays ; `INFLATION Japon` fait de même                    |
-| `BANQUES`, `PROBAS`       | Banques centrales, probabilités de leurs prochaines décisions       |
-| `TAUX`, `REELS`           | Courbe des taux américains depuis 1962, taux réels                  |
-| `MACRO Japon`             | Tous les indicateurs d'un pays, puis comparaison libre              |
-| `CAL`, `DISCOURS`         | Agenda économique, avis des parieurs, discours de la Fed            |
-| `EMPLOI`, `RECESSION`     | Emploi américain, signaux de récession et leur bilan depuis 1962    |
-| `ALERTES`                 | Alertes à plusieurs conditions, essayées d'abord sur le passé       |
-| `BTC TICKET`              | Compte simulé : ordres, positions, risque, historique               |
-| `EXECUTION`, `ALGOS`      | Coût d'un ordre avant et après l'envoi, ordres découpés             |
-| `REPLAY`                  | Rejoue un jour enregistré, avec son propre compte simulé            |
-| `BTC ICEBERG`             | Niveaux qui se rechargent, ordres cachés estimés                    |
-| `FX`, `COT`               | Devises et leur force, positions des fonds sur 42 marchés           |
-| `LIQUIDITE`, `SAISON`     | Bilans des banques centrales, saisonnalité de 38 marchés            |
-| `VIX`, `SOUVERAINS`       | Indices de volatilité depuis 1990, dettes d'État de quinze pays     |
-| `CONSENSUS`, `ACTU`       | Projections de la Fed, de la BCE et du monde ; annonces officielles |
-| `STOCKS`, `ELECTRICITE`   | Pétrole et gaz en stock, prix et production d'électricité           |
-| `AGRI`, `METEO`           | Récoltes du monde, chauffage et météo des marchés                   |
-| `DECOUVERT`               | Ventes à découvert, à partir des relevés que tu ajoutes             |
-| `PREVISIONS`              | Marchés prédictifs, en lecture seule                                |
-| `STRAT`, `OBLIG`, `VALO`  | Calculs d'options, d'obligation et de valorisation                  |
-| `RISQUE`, `JOURNAL`       | Taille de position, journal de trading                              |
-| `SOURCES`                 | État réel de la source : délai, coupures, pertes                    |
-| `DIAG`                    | Mesures du moteur et de l'affichage                                 |
-| `REGLAGES`                | Langue, thème, palette pour daltoniens, enregistrement et sa limite |
-| `AIDE`                    | Toutes les commandes et tous les raccourcis                         |
+| Commande                  | Effet                                                                  |
+| ------------------------- | ---------------------------------------------------------------------- |
+| `BTC GRAPH 5m`, `NVDA 1h` | Graphique d'une paire et d'une période (1m, 5m, 15m, 1h, 4h, 1d)       |
+| `OR FLOW`, `SP500 HEAT`   | Order flow de l'or, du S&P 500, du pétrole (`WTI`), de l'euro…         |
+| `LISTE`, `ACTIFS`         | Listes de surveillance, plus fortes variations                         |
+| `CARTE`, `MONDE`          | Carte du marché, vue d'ensemble : fonds, cryptos, or, devises, taux    |
+| `SCAN`, `INFO`            | Recherche par règles, fiche complète d'une paire                       |
+| `COMPARE`, `CORR`         | Rendements comparés, corrélations ; `REGRESSION` pour le bêta          |
+| `AMPLEUR`, `ROTATION`     | Santé du marché, secteurs qui mènent                                   |
+| `BTC DOM`                 | Carnet d'ordres                                                        |
+| `BTC TAPE`                | Transactions                                                           |
+| `BTC FLOW`, `HEAT`        | Footprint, heatmap de liquidité                                        |
+| `BTC PROFIL`, `CVD`       | Profil de volume, delta cumulé                                         |
+| `BTC SIGFLUX`             | Liste des signaux d'order flow                                         |
+| `OPTIONS`, `VOL`, `GEX`   | Chaîne d'options, volatilité implicite, exposition au gamma            |
+| `FLUX`                    | Transactions d'options, stratégies reconnues                           |
+| `CRYPTO`, `BASE`          | Positions ouvertes, financement, futures datés                         |
+| `LIQUID`                  | Liquidations d'OKX, notées en direct                                   |
+| `ARBITRAGE`, `AGREGE`     | Écarts et flux entre plateformes                                       |
+| `SENTIMENT`, `ONCHAIN`    | Peur et avidité, réseaux Bitcoin et Ethereum, mineurs                  |
+| `STABLES`, `DEFI`         | Stablecoins, finance décentralisée, rendements                         |
+| `METAUX`, `ENERGIE`       | Or, argent, pétrole, gaz ; `MATIERES` pour l'ensemble                  |
+| `GLOBE`                   | Pays, bourses ouvertes, onze données à afficher sur la carte           |
+| `PAYS Japon`              | Fiche d'un pays ; `INFLATION Japon` fait de même                       |
+| `BANQUES`, `PROBAS`       | Banques centrales, probabilités de leurs prochaines décisions          |
+| `TAUX`, `REELS`           | Courbe des taux américains depuis 1962, taux réels                     |
+| `MACRO Japon`             | Tous les indicateurs d'un pays, puis comparaison libre                 |
+| `CAL`, `DISCOURS`         | Agenda économique, avis des parieurs, discours de la Fed               |
+| `EMPLOI`, `RECESSION`     | Emploi américain, signaux de récession et leur bilan depuis 1962       |
+| `ALERTES`                 | Alertes à plusieurs conditions, essayées d'abord sur le passé          |
+| `BTC TICKET`              | Compte simulé : ordres, positions, risque, historique                  |
+| `EXECUTION`, `ALGOS`      | Coût d'un ordre avant et après l'envoi, ordres découpés                |
+| `REPLAY`                  | Rejoue un jour enregistré, avec son propre compte simulé               |
+| `BTC ICEBERG`             | Niveaux qui se rechargent, ordres cachés estimés                       |
+| `FX`, `COT`               | Devises et leur force, positions des fonds sur 42 marchés              |
+| `LIQUIDITE`, `SAISON`     | Bilans des banques centrales, saisonnalité de 38 marchés               |
+| `VIX`, `SOUVERAINS`       | Indices de volatilité depuis 1990, dettes d'État de quinze pays        |
+| `CONSENSUS`, `ACTU`       | Projections de la Fed, de la BCE et du monde ; annonces officielles    |
+| `STOCKS`, `ELECTRICITE`   | Pétrole et gaz en stock, prix et production d'électricité              |
+| `AGRI`, `METEO`           | Récoltes du monde, chauffage et météo des marchés                      |
+| `DECOUVERT`               | Ventes à découvert, à partir des relevés que tu ajoutes                |
+| `FUND AAPL`, `KO RATIOS`  | Comptes d'une société cotée aux États-Unis, sur vingt ans              |
+| `PAIRS`, `RESULTATS`      | Sociétés comparables, résultats trimestriels et leur heure             |
+| `DIVIDENDES`, `RACHATS`   | Ce que la société rend à ses actionnaires                              |
+| `DETTE`, `DEFAUT`         | Échéances, solidité des comptes                                        |
+| `DOCS`, `EVENTS`          | Dépôts à la SEC, événements et opérations sur titres                   |
+| `SECTORIEL`, `ACTSCAN`    | Secteurs comparés, recherche par règles parmi 4 450 sociétés           |
+| `CALRES`                  | Prochains résultats, estimés, et ceux qui viennent de paraître         |
+| `PREVISIONS`              | Marchés prédictifs, en lecture seule                                   |
+| `STRAT`, `OBLIG`          | Calculs d'options et d'obligation                                      |
+| `VALO`, `CMPC`, `SANTE`   | Valeur, coût du capital, solidité : à partir des comptes d'une société |
+| `RISQUE`, `JOURNAL`       | Taille de position, journal de trading                                 |
+| `SOURCES`                 | État réel de la source : délai, coupures, pertes                       |
+| `DIAG`                    | Mesures du moteur et de l'affichage                                    |
+| `REGLAGES`                | Langue, thème, palette pour daltoniens, enregistrement et sa limite    |
+| `AIDE`                    | Toutes les commandes et tous les raccourcis                            |
 
-La barre du haut propose dix pages : Principal, Marchés, Order flow, Options, Économie, Devises, Crypto, Matières premières, Trading et Replay. Chacune se modifie ou se supprime ; `ESPACES` en crée d'autres, vides ou à partir d'un modèle.
+La barre du haut propose onze pages : Principal, Marchés, Order flow, Options, Économie, Devises, Crypto, Matières premières, Entreprises, Trading et Replay. Chacune se modifie ou se supprime ; `ESPACES` en crée d'autres, vides ou à partir d'un modèle.
 
 Dans un panneau de marché, le nom de la paire ouvre la recherche : un code ou un nom suffit (`SOL`, `or`, `NVIDIA`). Dans `LISTE`, `ACTIFS`, `CARTE` et `SCAN`, un clic montre la paire dans les panneaux du groupe choisi. Bitcoin et Ether sont enregistrés en continu ; la heatmap d'une autre paire commence quand son panneau s'ouvre.
 
 Les actions sont des jetons de Binance (« bStocks ») ou des contrats perpétuels d'OKX et d'Hyperliquid. Comme les contrats d'or, d'indices ou de pétrole, ils suivent le marché officiel jour et nuit, mais leurs volumes et leur carnet sont ceux de la plateforme ([décision 0013](docs/decisions/0013-plusieurs-plateformes.md)).
+
+Les écrans d'entreprise suivent tous la même société ; « Épingler » en garde une autre dans un panneau. La SEC demande à tout programme une adresse où le joindre : `REGLAGES` permet de la saisir, et elle n'est envoyée qu'à elle ([décision 0020](docs/decisions/0020-comptes-des-societes.md)).
 
 Les panneaux d'un même groupe de couleur changent de symbole ensemble. L'interface annonce toujours la qualité de la donnée, sa source et son heure ; sans connexion, elle affiche « Source non connectée » ou `INTERROMPU`.
 

@@ -4,6 +4,7 @@ import type { Company, Source } from "../macro/source";
 import type { Text } from "../screens/model";
 import { Line } from "../screens/Screen";
 import { useCompany } from "./chosen";
+import { industryOf } from "./industries";
 import type { Listed } from "./list";
 import { CompanyPick } from "./Pick";
 
@@ -31,7 +32,7 @@ export function CompanyFrame<T extends Own>(props: {
   children: (c: Company, listed: Listed) => ReactNode;
 }) {
   const { desk } = props;
-  const { tr, params, date } = desk;
+  const { tr, params, date, language } = desk;
   const change = desk.change as (c: Partial<Own>) => void;
   const { ticker, listed, source, company, ready, share } = useCompany(params.own);
   const last = company && (company.quarters.at(-1) ?? company.years.at(-1));
@@ -92,7 +93,9 @@ export function CompanyFrame<T extends Own>(props: {
               <span>
                 {[
                   company.exchanges[0],
-                  company.activity,
+                  language === "fr"
+                    ? (industryOf(listed.sic)?.name.split("|")[0] ?? company.activity)
+                    : company.activity,
                   tr(
                     `comptes en ${company.currency || "–"}|accounts in ${company.currency || "–"}`,
                   ),

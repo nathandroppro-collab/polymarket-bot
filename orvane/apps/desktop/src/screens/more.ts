@@ -418,23 +418,6 @@ export const MORE_SCREENS: readonly Screen[] = [
     ),
   ),
   screen(
-    "CALRES",
-    "EARNINGSCAL",
-    7,
-    "Sociétés et SEC EDGAR (publics)|Companies and SEC EDGAR (public)",
-    tab(
-      "Agenda|Schedule",
-      row(
-        1,
-        table(
-          "Publications à venir|Upcoming reports",
-          "Date:date;Moment|Time:t@Avant ouverture,Après clôture;Société|Company:t@Société A,Société B;Capitalisation, Md|Market cap, bn:n0@200;BPA attendu|Expected EPS:n2@2;Mouvement attendu|Expected move:r1@6;Mouvement moyen passé|Average past move:r1@5;Surprises positives|Beats:part",
-          24,
-        ),
-      ),
-    ),
-  ),
-  screen(
     "TRANSCRITS",
     "TRANSCRIPTS",
     7,
@@ -557,37 +540,6 @@ export const MORE_SCREENS: readonly Screen[] = [
           "Société|Company:t@Société A,Société B;Prix d'introduction|Offer price:n2@20;Premier jour|First day:p1@18;Depuis|Since:p1@30;Fin de blocage|Lock-up end:date",
           14,
         ),
-      ),
-    ),
-  ),
-  screen(
-    "SECTORIEL",
-    "BI INDUSTRIE",
-    7,
-    "SEC EDGAR et statistiques publiques|SEC EDGAR and public statistics",
-    tab(
-      "Secteur|Industry",
-      row(
-        1,
-        table(
-          "Sociétés|Companies",
-          "Société|Company:t@Société A,Société B,Société C;Capitalisation, Md|Market cap, bn:n0@300;Part de marché|Market share:part;Croissance|Growth:p1@9;Marge|Margin:r1@22;PER|P/E:n1@22;Année|YTD:p1@14",
-          12,
-        ),
-        scatter(
-          "Croissance et marge|Growth and margin",
-          "Croissance, %|Growth, %",
-          "Marge, %|Margin, %",
-          "A;B;C;D;E;F;G;H;I;J",
-          20,
-        ),
-      ),
-      row(
-        1,
-        plot("Marge du secteur|Industry margin", "Brute|Gross;Opérationnelle|Operating;Nette|Net", {
-          around: 24,
-          unit: "%",
-        }),
       ),
     ),
   ),

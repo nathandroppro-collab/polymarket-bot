@@ -208,3 +208,78 @@ test("adresse pour la SEC : enregistrée complète seulement, et gardée", async
   await page.reload();
   await expect(field).toHaveValue("nom@exemple.fr");
 });
+
+test("secteurs : un clic choisit le secteur, puis la société de tous les écrans", async ({
+  page,
+}) => {
+  await start(page);
+  const screen = await open(page, "SECTORIEL");
+  const list = await rows(block(screen, "secteurs,"));
+  expect(list.length).toBeGreaterThan(40);
+  await block(screen, "secteurs,").getByRole("button", { name: "Semi-conducteurs" }).click();
+  await expect(block(screen, "Semi-conducteurs : marge")).toBeVisible();
+  await screen.getByRole("tab", { name: "Sociétés" }).click();
+  const members = block(screen, "Semi-conducteurs :").first();
+  const found = await rows(members);
+  // Les parts d'un secteur font cent, et la plus grande vient d'abord.
+  const count = number(list.find((r) => r[0] === "Semi-conducteurs")?.[1]);
+  expect(found.length).toBe(count);
+  await members.getByRole("button", { name: "NVDA", exact: true }).click();
+  await command(page, "FUND");
+  await expect(identity(panel(page, "FUND"))).toHaveText(/Nvidia/);
+  await expect(panel(page, "FUND").locator(".identity")).toContainText("Semi-conducteurs");
+});
+
+test("recherche d'actions : chaque société affichée respecte toutes les règles", async ({
+  page,
+}) => {
+  await start(page);
+  const screen = await open(page, "ACTSCAN");
+  const table = screen.locator("section", { hasText: "sociétés sur" }).last();
+  const check = async (limits: number[]) => {
+    for (const row of await rows(table))
+      limits.forEach((limit, i) => expect(number(row[3 + i])).toBeGreaterThanOrEqual(limit));
+  };
+  await check([500, 15, 15, 15]);
+  const before = await table.locator("tbody tr").count();
+  await screen.getByLabel("Seuil 2").fill("25");
+  await expect.poll(() => table.locator("tbody tr").count()).toBeLessThan(before);
+  await check([500, 25, 15, 15]);
+  await expect(screen.getByLabel("Modèle de règles")).toContainText("Mes règles");
+  // Un secteur filtre, et le même clic le retire.
+  const side = block(screen, "Par secteur");
+  const first = side.locator("tbody").getByRole("button").first();
+  const name = await first.innerText();
+  await first.click();
+  await expect(screen.getByRole("combobox", { name: "Secteur" })).toHaveValue(/^[1-9]/);
+  expect(new Set((await rows(table)).map((r) => r[2]))).toEqual(new Set([name]));
+  // « EQS » mène ici.
+  await page.keyboard.press("Control+w");
+  await command(page, "EQS");
+  await expect(panel(page, "ACTSCAN")).toBeVisible();
+});
+
+test("calendrier des résultats : à venir estimé, passé daté, et un clic mène à la société", async ({
+  page,
+}) => {
+  await start(page);
+  const screen = await open(page, "CALRES");
+  await expect(screen.locator(".origins")).toContainText("Dates à venir");
+  const coming = await rows(block(screen, "Attendues, de la plus proche"));
+  const day = (text: string | undefined) => (text ?? "").split("/").reverse().join("");
+  const days = coming.map((r) => day(r[0]));
+  expect(days).toEqual([...days].sort());
+  await screen.getByRole("tab", { name: "Publiés" }).click();
+  const past = await rows(block(screen, "Publiées, la plus récente"));
+  expect(past.map((r) => day(r[0]))).toEqual(
+    past
+      .map((r) => day(r[0]))
+      .sort()
+      .reverse(),
+  );
+  expect(past.every((r) => /^\d\d:\d\d$/.test(r[1]!))).toBe(true);
+  const ticker = past[0]![2]!;
+  await screen.getByRole("button", { name: past[0]![0]! }).first().click();
+  await command(page, "RESULTATS");
+  await expect(identity(panel(page, "RESULTATS"))).toContainText(ticker);
+});

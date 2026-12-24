@@ -3,7 +3,7 @@
  * L'écran porte en permanence le bandeau « DONNÉES DE TEST ».
  */
 import * as chain from "../chain/testData";
-import { company } from "../companies/testData";
+import { companies, company, releases } from "../companies/testData";
 import { curves, depths, derivatives, predicted, spots } from "../derivs/testData";
 import { contents as fabricated } from "../pairs/testData";
 import { venueOf } from "../pairs/venue";
@@ -271,6 +271,10 @@ function answer(q: Query): Partial<Contents> {
       return street.answer(q);
     case "company":
       return { company: company(q.cik) };
+    case "companies":
+      return { companies: companies() };
+    case "releases":
+      return { releases: releases() };
     case "spots":
       return { spots };
     case "depths":

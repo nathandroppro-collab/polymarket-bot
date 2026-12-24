@@ -1,6 +1,6 @@
 # 0020. Comptes et publications des sociétés : SEC EDGAR
 
-Date : 23 décembre 2026. Dix écrans d'entreprise ont une source : `FUND`, `RATIOS`, `PAIRS`, `RESULTATS`, `DIVIDENDES`, `RACHATS`, `DETTE`, `DEFAUT`, `DOCS` et `EVENTS`. `VALO`, `CMPC` et `SANTE` peuvent reprendre les mêmes comptes.
+Date : 24 décembre 2026. Treize écrans d'entreprise ont une source : `FUND`, `RATIOS`, `PAIRS`, `RESULTATS`, `DIVIDENDES`, `RACHATS`, `DETTE`, `DEFAUT`, `DOCS`, `EVENTS`, `SECTORIEL`, `ACTSCAN` et `CALRES`. `VALO`, `CMPC` et `SANTE` peuvent reprendre les mêmes comptes.
 
 ## Source
 
@@ -17,9 +17,22 @@ L'ordre vient du flottant déclaré, sinon du total des actifs. Il ne sert qu'à
 ## Lecture des comptes
 
 - Chaque poste a plusieurs noms possibles, américains ou IFRS. Orvane prend le premier connu, période par période. Un poste absent reste vide ; il n'est calculé que si les autres le déterminent : marge brute, dettes, résultat opérationnel.
-- Le dernier dépôt l'emporte : une correction remplace le premier chiffre.
+- Le dernier dépôt l'emporte : une correction remplace le premier chiffre. Deux exceptions, trouvées sur de vrais comptes. Les convocations à l'assemblée redonnent le résultat net, parfois en millions sans le dire (Arista) : elles ne comptent pas. Un rapport trimestriel donne parfois à un trimestre les dates de l'année entière (Comfort Systems) : il ne corrige jamais un exercice.
+- Les contrats d'une banque avec ses clients ne sont que des commissions : ils ne tiennent pas lieu de chiffre d'affaires.
 - Un exercice ne vient que d'un rapport annuel. Le quatrième trimestre n'est jamais publié seul : c'est l'année moins les trois autres.
 - Une **division d'actions** se reconnaît aux comptes qui publient de nouveau les mêmes périodes avec un autre nombre d'actions. Il faut deux indices concordants. Les montants par action d'avant sont ajustés. La date affichée est celle des premiers comptes qui la montrent.
+
+## Toutes les sociétés à la fois
+
+`SECTORIEL` et `ACTSCAN` emploient les tableaux « frames » de la même interface : [un montant par déclarant](https://www.sec.gov/search-filings/edgar-application-programming-interfaces), pour un poste et une année. Une centaine de demandes, une fois par jour, en un quart de minute ; les exercices de plus de trois ans ne sont lus qu'une fois.
+
+- 4 450 sociétés de plus de 5 millions de dollars de ventes, ou de 50 millions d'actifs, qui publient en dollars. TSMC, ASML ou Alibaba n'y sont donc pas.
+- Ces tableaux ne disent pas de quel formulaire vient un montant. Les erreurs d'unité ou de période s'y reconnaissent à leur taille, face aux ventes et au résultat opérationnel. Un montant douteux est remplacé par l'autre nom du même poste, sinon laissé vide.
+- L'exercice est rattaché à l'année civile la plus proche ; le bilan est le dernier publié.
+- Soixante-douze secteurs regroupent les quelque quatre cents activités de la nomenclature SIC. Chaque société garde l'activité qu'elle a déclarée : Meta est dans l'informatique, 3M dans le matériel médical.
+- Un secteur est décrit par sa société du milieu, jamais par une moyenne qu'une seule société déplacerait. Il en faut trois.
+
+`CALRES` lit les dépôts des deux cents plus grandes sociétés. L'annonce d'un trimestre est le premier rapport 8-K, rubrique 2.02, déposé plus de huit jours après sa fin : avant, c'est un chiffre provisoire, comme les livraisons de Tesla.
 
 ## Calculs
 

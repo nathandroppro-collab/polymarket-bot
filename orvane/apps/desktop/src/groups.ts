@@ -113,6 +113,7 @@ export const GROUPS = {
     "SANTE",
     "PAIRS",
     "SECTORIEL",
+    "ACTSCAN",
     "RESULTATS",
     "ESTIMATIONS",
     "CALRES",

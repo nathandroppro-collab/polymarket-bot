@@ -6,14 +6,14 @@
 //!
 //! La SEC demande aux programmes de se nommer, avec une adresse de contact : voir [`Hub::agent`].
 
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 use serde::{Deserialize, Serialize};
 
 use super::read::period;
 use super::{Call, Error};
 
-const DATA: &str = "https://data.sec.gov";
+pub const DATA: &str = "https://data.sec.gov";
 
 /// Une société, ses comptes ramenés aux mêmes postes, et ses publications.
 #[derive(Debug, Clone, Default, PartialEq, Serialize)]
@@ -86,7 +86,7 @@ pub fn company(bodies: &[Vec<u8>]) -> Result<Company, Error> {
 
 /* ---------- Fiche et publications ---------- */
 
-fn read_profile(body: &[u8]) -> Result<Company, Error> {
+pub fn read_profile(body: &[u8]) -> Result<Company, Error> {
     #[derive(Deserialize)]
     #[serde(rename_all = "camelCase")]
     struct Profile {
@@ -481,6 +481,10 @@ fn read_accounts(body: &[u8], company: &mut Company) -> Result<(), Error> {
             Kind::Average => "shares",
         };
         for name in if is_us { *american } else { *international } {
+            // Les contrats d'une banque avec ses clients ne sont que des commissions.
+            if company.sic.starts_with("60") && name.starts_with("RevenueFromContract") {
+                continue;
+            }
             let mut list = of(name, unit);
             for p in &mut list {
                 match kind {
@@ -498,7 +502,10 @@ fn read_accounts(body: &[u8], company: &mut Company) -> Result<(), Error> {
             }
             let whole = |p: &&Point| p.start.is_some_and(|s| YEAR.contains(&(p.end - s)));
             let reported = list.iter().filter(whole).filter(|p| p.is_annual);
-            closings.extend(reported.map(|p| p.end));
+            let audited: HashSet<_> = reported.map(|p| (p.start, p.end)).collect();
+            closings.extend(audited.iter().map(|(_, end)| end));
+            // Un rapport trimestriel donne parfois à un trimestre les dates de l'année entière.
+            list.retain(|p| p.is_annual || !audited.contains(&(p.start, p.end)));
             let spans = over_spans(&list);
             let found = [yearly(&spans), quarterly(&spans, *kind != Kind::Average)];
             for (line, found) in flows.entry(key).or_default().iter_mut().zip(found) {

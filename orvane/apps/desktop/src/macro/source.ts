@@ -1,3 +1,4 @@
+import { DAY_MS } from "./math";
 import { useMemo, useSyncExternalStore } from "react";
 import { backend } from "../backend";
 import type { Text } from "../screens/model";
@@ -283,7 +284,22 @@ export interface Contents {
   crops: Crop[];
   weather: Weather;
   company: Company;
+  companies: Companies;
+  releases: Release[];
 }
+/** Toutes les sociétés à la fois, en millions de dollars : voir `official/frames.rs`. */
+export interface Companies {
+  years: number[];
+  ciks: number[];
+  /** Montants par année, dans l'ordre de `ciks` ; vide pour une année qui n'est pas lue. */
+  lines: Record<string, (number | null)[][]>;
+  assets: (number | null)[];
+  equity: (number | null)[];
+  /** Fin du dernier trimestre publié, et ses ventes contre celles d'un an avant, en %. */
+  lately: ([number, number] | null)[];
+}
+/** Société, puis chaque trimestre clos et l'instant de son annonce. */
+export type Release = [cik: number, told: [end: number, ms: number][]];
 /** Une société cotée aux États-Unis : voir `official/filings.rs`. */
 export interface Company {
   cik: number;
@@ -466,7 +482,9 @@ type Whole =
   | "oil"
   | "gas"
   | "crops"
-  | "weather";
+  | "weather"
+  | "companies"
+  | "releases";
 /** Demandes sur une cryptomonnaie. */
 type OfCoin = "interest" | "ratio" | "fundings" | "flows" | "basis" | "depths";
 /** Bourses de contrats à terme. */
@@ -556,6 +574,8 @@ const ORIGINS: Record<Kind, readonly [Text, "live" | "endOfDay" | "delayed"]> = 
   crops: ["USDA, PSD", "delayed"],
   weather: ["NOAA, Open-Meteo", "delayed"],
   company: ["SEC, EDGAR", "delayed"],
+  companies: ["SEC, EDGAR", "delayed"],
+  releases: ["SEC, EDGAR", "delayed"],
 };
 
 export const PLACE_NAMES: Record<Place, string> = {
@@ -602,6 +622,9 @@ const PERIODS: Partial<Record<Kind, number>> = {
 function made(kind: Kind, data: Partial<Contents>): number | undefined {
   if (data.rounds) return data.rounds.at(-1)?.day;
   if (data.shorts) return data.shorts.days.at(-1);
+  if (data.companies) return Math.max(...data.companies.lately.map((l) => l?.[0] ?? 0));
+  if (data.releases)
+    return Math.floor(Math.max(...data.releases.map((r) => r[1].at(-1)?.[1] ?? 0)) / DAY_MS);
   if (data.company) return data.company.quarters.at(-1) ?? data.company.years.at(-1);
   if (kind === "prospects") return data.series?.find((s) => s.key === "updated")?.days[0];
   if (kind !== "projections") return undefined;

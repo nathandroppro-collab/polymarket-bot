@@ -239,3 +239,34 @@ fn a_proxy_statement_never_replaces_the_accounts() {
     );
     assert_eq!(c.lines["net"].years, [Some(351_000_000.0)]);
 }
+
+#[test]
+fn a_quarter_filed_with_the_dates_of_the_year_changes_nothing() {
+    let c = read(
+        json!({"cik": 1234, "entityName": "x", "facts": {"us-gaap": {
+            "Assets": usd(vec![fact("", "2025-12-31", 900.0, "2026-02-10")]),
+            "Revenues": usd(vec![
+                fact("2025-01-01", "2025-12-31", 9_101.0, "2026-02-19"),
+                fact("2025-01-01", "2025-12-31", 1_831.0, "2026-04-23"),
+            ]),
+        }}}),
+    );
+    assert_eq!(c.lines["revenue"].years, [Some(9_101.0)]);
+}
+
+#[test]
+fn the_fees_of_a_bank_are_not_its_sales() {
+    let accounts = json!({"cik": 1234, "entityName": "x", "facts": {"us-gaap": {
+        "Assets": usd(vec![fact("", "2025-12-31", 900.0, "2026-02-10")]),
+        "NetIncomeLoss": usd(vec![fact("2025-01-01", "2025-12-31", 80.0, "2026-02-10")]),
+        "RevenueFromContractWithCustomerExcludingAssessedTax":
+            usd(vec![fact("2025-01-01", "2025-12-31", 30.0, "2026-02-10")]),
+    }}});
+    let mut bank = profile();
+    bank["sic"] = "6022".into();
+    let read = |p: Value| {
+        company(&[p, accounts.clone()].map(|v| serde_json::to_vec(&v).unwrap())).unwrap()
+    };
+    assert!(!read(bank).lines.contains_key("revenue"));
+    assert_eq!(read(profile()).lines["revenue"].years, [Some(30.0)]);
+}

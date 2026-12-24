@@ -51,6 +51,7 @@ mod chain;
 mod coins;
 mod crypto;
 mod filings;
+mod frames;
 mod goods;
 mod outlook;
 mod read;
@@ -289,6 +290,10 @@ pub enum Query {
     Company {
         cik: u32,
     },
+    /// Ventes, marges et bilans de toutes les sociétés cotées, sur six exercices.
+    Companies,
+    /// Annonces de résultats des deux cents plus grandes sociétés, depuis trois ans.
+    Releases,
 }
 
 struct Call {
@@ -363,6 +368,8 @@ enum Paced {
     Llama,
     /// Une page par réunion, lue une seule fois.
     Fed,
+    /// Dix demandes par seconde au plus : voir [`SEC_PAUSE`].
+    Sec,
     /// Refuse les demandes trop groupées, d'un 429 ou d'un 503.
     Energy,
 }
@@ -374,6 +381,7 @@ impl Paced {
             Self::Okx => Duration::from_millis(70),
             Self::OkxShort => Duration::from_millis(100),
             Self::Llama | Self::Fed => Duration::from_millis(200),
+            Self::Sec => SEC_PAUSE,
             Self::Energy => Duration::from_millis(700),
             Self::Hyperliquid => Duration::from_millis(2700),
         }
@@ -897,6 +905,26 @@ impl Query {
                 })
             }
             Self::Company { .. } => None,
+            Self::Companies => Some(Plan {
+                follow: Some(Follow {
+                    source: Paced::Sec,
+                    calls: frames::calls,
+                    shorten: frames::shorten,
+                }),
+                ..plan("sec-societes", DAY, Vec::new(), |b| {
+                    Ok(Content::Companies(frames::companies(b)?))
+                })?
+            }),
+            Self::Releases => Some(Plan {
+                follow: Some(Follow {
+                    source: Paced::Sec,
+                    calls: frames::release_calls,
+                    shorten: frames::shorten_releases,
+                }),
+                ..plan("sec-annonces", 12 * HOUR, Vec::new(), |b| {
+                    Ok(Content::Releases(frames::releases(b)?))
+                })?
+            }),
             Self::Closes { symbol } => {
                 let safe = |c: char| c.is_ascii_uppercase() || c.is_ascii_digit();
                 if symbol.is_empty() || symbol.len() > 20 || !symbol.chars().all(safe) {
@@ -1432,8 +1460,13 @@ impl Hub {
             }
             let hub = Arc::clone(self);
             running.spawn(async move {
-                let body = hub.patiently(&call.url, call.body.as_ref(), TRIES).await;
-                let body = body.and_then(|b| (follow.shorten)(&call, &b, today()));
+                let body = match hub.patiently(&call.url, call.body.as_ref(), TRIES).await {
+                    // La SEC répond ainsi quand personne n'a publié ce poste pour cette période.
+                    Err(Error::Status(404)) if matches!(follow.source, Paced::Sec) => {
+                        return (i, Ok(Vec::new()));
+                    }
+                    body => body.and_then(|b| (follow.shorten)(&call, &b, today())),
+                };
                 if let (Ok(body), false) = (&body, call.keep.is_empty()) {
                     let _ = hub.write(&hub.page(&call.keep), body);
                 }

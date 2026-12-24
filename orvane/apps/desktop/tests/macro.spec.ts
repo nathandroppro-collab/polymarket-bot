@@ -63,6 +63,9 @@ const SCREENS = {
   DEFAUT: "SEC, EDGAR",
   DOCS: "SEC, EDGAR",
   EVENTS: "SEC, EDGAR",
+  SECTORIEL: "SEC, EDGAR",
+  ACTSCAN: "SEC, EDGAR",
+  CALRES: "SEC, EDGAR",
 };
 /** Les écrans se partagent entre plusieurs tests, qui avancent en même temps. */
 const PARTS = 9;

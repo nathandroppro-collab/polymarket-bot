@@ -15,7 +15,8 @@ import {
 } from "./registry";
 import { groupIndex, quadrant, rotation } from "./rotation";
 import { coinSector, SECTOR_LISTS } from "./sectors";
-import { match, parseRules, writeRules } from "./scan";
+import { parseRules, writeRules } from "../screens/rules";
+import { FIELD_IDS, match } from "./scan";
 import {
   average,
   closeOn,
@@ -315,7 +316,7 @@ suite("contrats perpétuels", () => {
 
 suite("recherche et listes", () => {
   test("une règle illisible est ignorée, les autres restent", () => {
-    const rules = parseRules("rsi<30;volume>1.5;rien>2;week>-3;rm -rf;day>");
+    const rules = parseRules("rsi<30;volume>1.5;rien>2;week>-3;rm -rf;day>", FIELD_IDS);
     expect(rules).toEqual([
       { field: "rsi", above: false, value: 30 },
       { field: "volume", above: true, value: 1.5 },
@@ -327,9 +328,12 @@ suite("recherche et listes", () => {
     const asset = describe([pair("AUSDT", "A")], undefined, new Map())[0]!;
     const quote = { last: 11, open: 10, high: 11, low: 10, volume: 3e6, ms: 0, way: 0, turn: 0 };
     const row = { asset, base: null, quote: { ...quote, way: 0 as const } };
-    expect(match(row, parseRules("day>5;volume>1"), undefined)).toEqual([expect.closeTo(10), 3]);
-    expect(match(row, parseRules("day>5;rsi<99"), undefined)).toBeNull();
-    expect(match(row, parseRules("day<5"), undefined)).toBeNull();
+    expect(match(row, parseRules("day>5;volume>1", FIELD_IDS), undefined)).toEqual([
+      expect.closeTo(10),
+      3,
+    ]);
+    expect(match(row, parseRules("day>5;rsi<99", FIELD_IDS), undefined)).toBeNull();
+    expect(match(row, parseRules("day<5", FIELD_IDS), undefined)).toBeNull();
   });
   test("une liste abîmée garde ce qui est lisible", () => {
     expect(parseWatch(null).lists[0]!.symbols).toContain("BTCUSDT");

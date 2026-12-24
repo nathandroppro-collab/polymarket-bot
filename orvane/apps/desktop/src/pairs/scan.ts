@@ -1,13 +1,10 @@
 import type { Text } from "../screens/model";
+import { match as matchAll, type Measure, type Rule } from "../screens/rules";
 import { activity, capOf, moveOf } from "./cells";
 import { average, correlation, paired, place, rsi, type Base } from "./stats";
 import type { Row } from "./assets";
 
-interface Field {
-  name: Text;
-  unit: string;
-  /** Valeur proposée pour une nouvelle règle. */
-  usual: number;
+interface Field extends Measure {
   read: (r: Row, bitcoin: Base | undefined) => number | null;
 }
 const versus = (n: 20 | 50 | 200) => (r: Row) => {
@@ -106,41 +103,9 @@ export const FIELDS = {
 export type FieldId = keyof typeof FIELDS;
 export const FIELD_IDS = Object.keys(FIELDS) as FieldId[];
 
-export interface Rule {
-  field: FieldId;
-  above: boolean;
-  value: number;
-}
-export const MOST_RULES = 6;
-/** « rsi<30;volume>5 » ; une règle illisible est ignorée. */
-export function parseRules(text: string): Rule[] {
-  return text
-    .split(";")
-    .flatMap((t): Rule[] => {
-      const m = /^([a-z0-9]+)([<>])(-?\d+(?:\.\d+)?)$/.exec(t.trim());
-      const field = FIELD_IDS.find((f) => f === m?.[1]);
-      return m && field ? [{ field, above: m[2] === ">", value: Number(m[3]) }] : [];
-    })
-    .slice(0, MOST_RULES);
-}
-export const writeRules = (rules: readonly Rule[]) =>
-  rules.map((r) => `${r.field}${r.above ? ">" : "<"}${r.value}`).join(";");
-
 /** Valeurs lues par chaque règle, ou `null` si la paire n'en respecte pas une. */
-export function match(
-  row: Row,
-  rules: readonly Rule[],
-  bitcoin: Base | undefined,
-): number[] | null {
-  const out: number[] = [];
-  for (const { field, above, value } of rules) {
-    const v = FIELDS[field].read(row, bitcoin);
-    // Une mesure inconnue ne respecte aucune règle.
-    if (v === null || !(above ? v > value : v < value)) return null;
-    out.push(v);
-  }
-  return out;
-}
+export const match = (row: Row, rules: readonly Rule<FieldId>[], bitcoin: Base | undefined) =>
+  matchAll(rules, (field) => FIELDS[field].read(row, bitcoin));
 
 export const PRESETS: readonly (readonly [Text, string])[] = [
   ["Survendues|Oversold", "rsi<30;volume>1"],

@@ -1,5 +1,45 @@
 # État réel du projet
 
+## Sociétés cotées aux États-Unis — 24 décembre 2026
+
+Deuxième bloc de la phase 7. Le menu compte **163 fonctions** : 124 utilisables et 39 qui attendent une source.
+
+### Ce qui fonctionne
+
+- **`FUND`** : compte de résultat, bilan et trésorerie de 5 944 sociétés, sur vingt exercices et quarante-huit trimestres.
+- **`RATIOS`, `PAIRS`** : quinze rapports sur dix ans ; sociétés comparables, choisies par Orvane ou par toi.
+- **`RESULTATS`, `CALRES`** : chaque trimestre et l'heure de son annonce ; prochaines annonces des plus grandes sociétés, estimées.
+- **`DIVIDENDES`, `RACHATS`, `DETTE`, `DEFAUT`** : ce que la société rend, ce qu'elle doit, et la solidité de ses comptes.
+- **`DOCS`, `EVENTS`** : ses mille derniers dépôts, ses événements et ses opérations sur titres, avec leur adresse sur sec.gov.
+- **`SECTORIEL`, `ACTSCAN`** : 72 secteurs comparés, et une recherche par règles parmi 4 450 sociétés à la fois.
+- **`VALO`, `CMPC`, `SANTE`** reprennent les comptes d'une société d'un clic. `VALO` dit aussi la croissance que le cours suppose.
+- Page **« Entreprises »**, et commandes `MSFT FUND`, `FUND MSFT` ou un simple nom.
+
+### Défauts trouvés et corrigés
+
+- La marge nette d'Arista s'affichait à zéro : les convocations à l'assemblée redonnent le résultat en millions sans le dire. Elles ne comptent plus.
+- L'année 2025 de Comfort Systems valait un trimestre : un rapport trimestriel s'était trompé de dates. Il ne corrige plus jamais un exercice.
+- Une banque affichait 90 % de marge opérationnelle, puis 136 % de marge nette : les intérêts de ses dépôts étaient ajoutés à son résultat, et ses commissions tenaient lieu de revenus.
+- Les livraisons de Tesla, publiées deux jours après le trimestre, passaient pour ses résultats.
+
+### Tests
+
+| Suite                         | Résultat                                                                                                                                |
+| ----------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
+| Rust                          | 288 réussis, clippy sans avertissement                                                                                                  |
+| Unitaires TypeScript          | 364 réussis                                                                                                                             |
+| Interface dans Chromium       | 138 réussis                                                                                                                             |
+| Navigateur sur le vrai marché | réussi, SEC comprise. Deux sources en panne, mises de côté : la BRI (`ENDETTEMENT`) et Energy-Charts (`ELECTRICITE`), qui répondent 503 |
+| Application de bureau         | réussi sous Linux                                                                                                                       |
+
+### Limites
+
+- Pas de cours officiel des actions : celui d'un jeton ou d'un contrat perpétuel, sinon celui que tu tapes.
+- `SECTORIEL` et `ACTSCAN` ne couvrent que les comptes en dollars. TSMC, ASML ou Alibaba se lisent un par un.
+- La liste des sociétés date du 23 décembre 2026 ; une société cotée depuis n'y est pas.
+- `INITIES`, `ACTIONNAIRES`, `GERANTS`, `IPO`, `FUSIONS`, `DIRIGEANTS` et `SEGMENTS` attendent l'adresse de contact que demande `www.sec.gov`.
+- Ni attente des analystes, ni ventes par activité, ni dates de détachement.
+
 ## Neuf écrans de données publiques — 23 décembre 2026
 
 Premier bloc de la phase 7, avancé à ta demande : les sources gratuites d'abord. Le menu compte **162 fonctions** : 111 utilisables et 51 qui attendent une source.
@@ -37,7 +77,7 @@ Premier bloc de la phase 7, avancé à ta demande : les sources gratuites d'abor
 
 ### Limites
 
-- Les prévisions d'Open-Meteo n'ont pas encore été vues avec de vrais chiffres : la limite quotidienne de l'adresse d'essai était épuisée. L'écran l'annonce et réessaie.
+- Les prévisions d'Open-Meteo n'ont pas encore été vues avec de vrais chiffres : la limite quotidienne est épuisée pour l'adresse des essais, partagée avec d'autres machines. L'écran l'annonce et réessaie.
 - `ELECTRICITE` demande jusqu'à sept minutes pour remplir ses treize zones la première fois : la source accepte deux demandes par minute.
 - Pas de rendement quotidien pour la France, l'Italie ou l'Espagne : seulement la moyenne du mois.
 - Pas d'attente du marché avant une publication de l'EIA ou de l'USDA : elle est payante.

@@ -3,8 +3,10 @@
  * TEST » : les noms existent, aucun chiffre n'est vrai.
  */
 import { noise, seed, wave } from "../macro/made";
-import { DAY_MS, today, yearOf } from "../macro/math";
-import type { Company, Filing, Line } from "../macro/source";
+import { DAY_MS, noon, today, yearOf } from "../macro/math";
+import type { Companies, Company, Filing, Line, Release } from "../macro/source";
+import { parseList } from "./list";
+import text from "./list.txt?raw";
 
 const QUARTERS = 60;
 const KEPT = 48;
@@ -128,4 +130,69 @@ function filings(cik: number, steps: readonly { quarter: number; day: number }[]
     if (quarter === 3) add("SC 13G/A", day + 44, 15, null);
   });
   return out.sort((a, b) => b[1] - a[1]);
+}
+
+/** Chiffres inventés pour les 1 200 premières sociétés de la liste. */
+export function companies(): Companies {
+  const list = parseList(text).slice(0, 1200);
+  const year = yearOf(today() - 200);
+  const years = Array.from({ length: 6 }, (_, i) => year - 5 + i);
+  const lines: Companies["lines"] = Object.fromEntries(
+    "revenue gross operating net operations capex research dividends buybacks"
+      .split(" ")
+      .map((k) => [k, years.map(() => [])]),
+  );
+  const out: Companies = { years, ciks: [], lines, assets: [], equity: [], lately: [] };
+  const quarter = endOf(
+    yearOf(today() - 45),
+    Math.floor(new Date(noon(today() - 45)).getUTCMonth() / 3) - 1,
+  );
+  list.forEach(({ cik }, rank) => {
+    const s = seed(`tableau-${cik}`);
+    const size = (400_000 / (rank + 3) ** 0.7) * (0.4 + noise(s));
+    const pace = 0.3 * noise(s + 1) - 0.05;
+    const margin = 0.45 * noise(s + 2) - 0.08;
+    // Une société sur huit n'a pas encore publié son dernier exercice, une sur dix pas ses ventes.
+    const isLate = noise(s + 3) < 0.125;
+    const isQuiet = noise(s + 4) < 0.1;
+    out.ciks.push(cik);
+    years.forEach((_, y) => {
+      const isKnown = !(isLate && y === 5);
+      const sales = size * (1 + pace) ** y * (1 + 0.05 * wave(`tableau-${cik}`, y * 90, 0, 1));
+      const amounts: Record<string, number> = {
+        ...{ revenue: sales, gross: sales * (margin + 0.3), operating: sales * margin },
+        ...{ net: sales * margin * 0.78, operations: sales * (margin + 0.06), capex: sales * 0.05 },
+        ...{ research: sales * 0.15 * noise(s + 5), dividends: sales * 0.02 },
+        ...{ buybacks: sales * 0.04 * noise(s + 6) },
+      };
+      for (const [k, v] of Object.entries(amounts)) {
+        const isOld = !["revenue", "gross", "operating", "net"].includes(k) && y < 4;
+        if (!isOld) lines[k]![y]!.push(isKnown && !(isQuiet && k !== "net") ? v : null);
+      }
+    });
+    out.assets.push(size * 1.8);
+    out.equity.push(size * 1.8 * (0.1 + 0.7 * noise(s + 7)));
+    out.lately.push(
+      isQuiet ? null : [quarter, Math.round((pace * 100 + 8 * noise(s + 8)) * 10) / 10],
+    );
+  });
+  return out;
+}
+/** Annonces inventées des deux cents premières. */
+export function releases(): Release[] {
+  const first = today() - 3 * 365;
+  return parseList(text)
+    .slice(0, 200)
+    .map(({ cik }): Release => {
+      const s = seed(`annonce-${cik}`);
+      const shift = Math.round(14 + 30 * noise(s));
+      const hour = noise(s + 1) < 0.5 ? 12 : 21.1;
+      const told: Release[1] = [];
+      for (let q = 0; q < 20; q++) {
+        const end = endOf(yearOf(first) + Math.floor(q / 4), q % 4);
+        const ms = (end + shift) * DAY_MS + hour * 3_600_000;
+        if (ms < Date.now()) told.push([end, ms]);
+      }
+      return [cik, told];
+    });
 }

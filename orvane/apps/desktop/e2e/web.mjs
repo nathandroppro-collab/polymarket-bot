@@ -188,6 +188,8 @@ try {
       CONSENSUS: "Fed, projections",
       ACTU: "Annonces officielles",
       "FUND KO": "SEC, EDGAR",
+      SECTORIEL: "SEC, EDGAR",
+      CALRES: "SEC, EDGAR",
     };
     // Un organisme en panne se met de côté à la main, et l'essai le dit.
     const aside = (process.env.ORVANE_E2E_SANS ?? "").split(",");

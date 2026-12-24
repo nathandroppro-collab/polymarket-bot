@@ -62,6 +62,7 @@ export const MORE_TITLES = {
   METEO: "Météo des marchés|Market weather",
   ELECTRICITE: "Électricité|Power",
   RATIOS: "Ratios historiques|Historical ratios",
+  ACTSCAN: "Recherche d'actions|Stock screener",
   SEGMENTS: "Ventes par activité|Revenue by segment",
   ESTIMATIONS: "Estimations de résultats|Earnings estimates",
   CALRES: "Agenda des résultats|Earnings calendar",

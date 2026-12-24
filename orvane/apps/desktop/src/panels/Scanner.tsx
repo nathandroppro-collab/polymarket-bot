@@ -20,17 +20,7 @@ import {
 import { Open, Star } from "../pairs/Details";
 import { ClassPick, LinkPick, PairFrame, VenuePick } from "../pairs/Frame";
 import { slashed } from "../pairs/registry";
-import {
-  FIELD_IDS,
-  FIELDS,
-  match,
-  MOST_RULES,
-  parseRules,
-  PRESETS,
-  writeRules,
-  type FieldId,
-  type Rule,
-} from "../pairs/scan";
+import { FIELD_IDS, FIELDS, match, PRESETS } from "../pairs/scan";
 import { SECTORS } from "../pairs/sectors";
 import { average, correlation, drawdown, paired, place, regress, rsi } from "../pairs/stats";
 import { SymbolPick } from "../pairs/SymbolPick";
@@ -38,6 +28,8 @@ import { useBook } from "../pairs/useBook";
 import { useUniverse } from "../pairs/universe";
 import { VENUE_KINDS, venueOf, VENUES, type Venue } from "../pairs/venue";
 import { facts, matrix, table, type Cell, type Text } from "../screens/model";
+import { parseRules, writeRules } from "../screens/rules";
+import { Rules } from "../screens/RuleList";
 import { Line, Put, Section } from "../screens/Screen";
 
 const SHOWN = 120;
@@ -52,67 +44,6 @@ const SCAN = {
   chosen: "",
 };
 
-function Rules(props: {
-  rules: Rule[];
-  onChange: (rules: Rule[]) => void;
-  tr: (t: Text) => string;
-}) {
-  const { rules, onChange, tr } = props;
-  const edit = (i: number, change: Partial<Rule>) =>
-    onChange(rules.map((r, k) => (k === i ? { ...r, ...change } : r)));
-  return (
-    <div className="rules">
-      {rules.map((r, i) => {
-        const field = FIELDS[r.field];
-        return (
-          <span key={i} className="rule">
-            <Pick
-              label={`${tr("Mesure|Measure")} ${i + 1}`}
-              value={r.field}
-              options={FIELD_IDS.map((f) => [f, tr(FIELDS[f].name)] as const)}
-              onChange={(f: FieldId) => edit(i, { field: f, value: FIELDS[f].usual })}
-            />
-            <button
-              aria-label={`${tr("Sens de la règle|Rule direction")} ${i + 1}`}
-              onClick={() => edit(i, { above: !r.above })}
-            >
-              {r.above ? ">" : "<"}
-            </button>
-            <input
-              type="number"
-              step="any"
-              value={r.value}
-              aria-label={`${tr("Seuil|Threshold")} ${i + 1}`}
-              onChange={(e) => {
-                const value = Number(e.target.value);
-                if (Number.isFinite(value)) edit(i, { value });
-              }}
-            />
-            <span className="dim">{field.unit}</span>
-            <button
-              aria-label={`${tr("Retirer la règle|Remove rule")} ${i + 1}`}
-              onClick={() => onChange(rules.filter((_, k) => k !== i))}
-            >
-              ×
-            </button>
-          </span>
-        );
-      })}
-      {rules.length < MOST_RULES && (
-        <button
-          className="toggle"
-          onClick={() => {
-            const free = FIELD_IDS.find((f) => !rules.some((r) => r.field === f))!;
-            onChange([...rules, { field: free, above: true, value: FIELDS[free].usual }]);
-          }}
-        >
-          {tr("+ Ajouter une règle|+ Add a rule")}
-        </button>
-      )}
-    </div>
-  );
-}
-
 function Scan(props: PanelProps) {
   const desk = useDesk(props, SCAN, {
     tab: [0],
@@ -122,7 +53,7 @@ function Scan(props: PanelProps) {
   });
   const { params, change: set, tr } = desk;
   const universe = useUniverse([params.venue as Venue]);
-  const rules = parseRules(params.rules);
+  const rules = parseRules(params.rules, FIELD_IDS);
   const bitcoin = BITCOIN.map((s) => universe.bases.get(s)).find(Boolean);
   const pool = universe.rows.filter((r) => inClass(r.asset, params.kind as ClassId));
   const found = pool
@@ -161,7 +92,12 @@ function Scan(props: PanelProps) {
     >
       <Line fixed>
         <Section fixed title="Règles|Rules">
-          <Rules rules={rules} onChange={(r) => set({ rules: writeRules(r) })} tr={tr} />
+          <Rules
+            fields={FIELDS}
+            rules={rules}
+            onChange={(r) => set({ rules: writeRules(r) })}
+            tr={tr}
+          />
         </Section>
       </Line>
       <Line>
@@ -476,6 +412,6 @@ function Info(props: PanelProps) {
 }
 
 export const modules: PanelModule[] = [
-  { code: "SCAN", aliases: ["SCREENER", "EQS"], Panel: Scan, flush: true },
+  { code: "SCAN", aliases: ["SCREENER"], Panel: Scan, flush: true },
   { code: "INFO", aliases: ["DES", "FICHE"], Panel: Info, flush: true },
 ];

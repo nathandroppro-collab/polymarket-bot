@@ -181,15 +181,27 @@ export function releaseOf(c: Company, quarter: number): Filing | null {
     ([form, ms, , items]) =>
       form.startsWith("8-K") && items.includes("2.02") && ms > from && ms < from + 80 * 86_400_000,
   );
-  // Du plus récent au plus ancien : la première annonce est la dernière de la liste.
-  return near.at(-1) ?? null;
+  // Du plus récent au plus ancien : la première annonce est la dernière de la liste. Dans les huit
+  // premiers jours, c'est plutôt un chiffre provisoire, comme les livraisons de Tesla.
+  const early = from + 9 * 86_400_000;
+  return near.findLast((f) => f[1] >= early) ?? near.at(-1) ?? null;
 }
-/** Prochaine publication, d'après celle d'il y a un an ; `null` : rien à quoi se fier. */
-export function nextRelease(c: Company): number | null {
-  const last = c.quarters.at(-1);
+/** Trimestre clos, et instant de son annonce. */
+export type Told = readonly [end: number, ms: number];
+/** Prochaine annonce, d'après celle d'il y a un an ; `null` : rien à quoi se fier. */
+export function nextOf(told: readonly Told[]): number | null {
+  const last = told.at(-1)?.[0];
   if (last === undefined) return null;
-  const again = c.quarters.findLast((q) => last - q > 250 && last - q < 290);
-  const then = again === undefined ? null : releaseOf(c, again);
+  const again = told.findLast(([end]) => last - end > 250 && last - end < 290);
   // Cinquante-deux semaines plus tard : le même jour de la semaine.
-  return then ? then[1] + 364 * 86_400_000 : null;
+  return again ? again[1] + 364 * 86_400_000 : null;
+}
+export function nextRelease(c: Company): number | null {
+  return nextOf(
+    c.quarters.flatMap((end, i) => {
+      const release = releaseOf(c, end);
+      // Le dernier trimestre compte même si son annonce n'est pas parmi les dépôts lus.
+      return release ? [[end, release[1]] as const] : i === c.quarters.length - 1 ? [[end, 0]] : [];
+    }),
+  );
 }

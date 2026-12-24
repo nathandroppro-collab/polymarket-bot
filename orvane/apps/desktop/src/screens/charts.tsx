@@ -271,7 +271,8 @@ export function Scatter({
   const write = (v: number) => formatNumber(v, settings, Math.abs(x1 - x0) < 8 ? 1 : 0);
   const near = at === null ? null : list[at];
   /** Chaque nom prend la première place libre autour de son point ; sans place, le survol le donne. */
-  const placed: { x: number; y: number; w: number }[] = [];
+  // Un nom ne recouvre ni un autre nom, ni un point.
+  const placed = list.map((p) => ({ x: px(p.x) - 4, y: py(p.y) + 5, w: 8 }));
   const labels = list.map((p) => {
     const text = tr(p.short ?? p.label, language);
     if (!block.names || !text) return null;
@@ -428,6 +429,8 @@ export function Scatter({
 }
 
 export function Spark({ values }: { values: number[] }) {
+  // Une seule valeur ne fait pas une courbe.
+  if (values.length < 2) return "–";
   const [low, high] = [Math.min(...values), Math.max(...values)];
   const points = values.map(
     (v, i) =>
